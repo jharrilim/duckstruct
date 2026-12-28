@@ -28,7 +28,11 @@ Event::CloseRequested
 [Event::Composing { text: "", caret: 0 }]
 [true, false, true, true, true]
 [true, true, true]
+[false, false, true, true, true]
+(1, Option::Some { value: SystemWindow::X11 { display: 139637976731755, window: 107 } })
+[false, true, true]
 [true, false, true]
+Option::None
 --- SDL ---
 init 20
 window 7 one 🦆 320x240 2020

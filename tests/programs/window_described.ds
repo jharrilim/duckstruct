@@ -1,0 +1,21 @@
+// What a window is said to have in it, and what's asked of that, in one that's only in memory: the parts come back as they were.
+use window::{ Ask, Event, Node, Role, Window }
+let win = Window::hidden(100, 50)
+print((win.described(), win.described_focus()))
+let nodes = [
+  Node { id: "a", role: Role::Label, name: "Hé 🎧\u{1f}x", x: 1.5, y: 2, width: 3, height: 4 },
+  Node { id: "b", role: Role::Slider { value: 0.5, from: -1, to: 1, step: 0 }, name: "", x: 0, y: 0, width: 0, height: 0, inside: "a" },
+  Node { id: "c", role: Role::TextInput { text: "two\nlines", caret: 3, anchor: 0, lines: true, hint: "h" }, name: "n", x: 0, y: 0, width: 0, height: 0 },
+]
+print(win.describe(nodes, "b"))
+print(win.described())
+print(win.described()[1] == nodes[1])
+print(win.described_focus())
+win.send(Event::Asked { id: "b", what: Ask::Slide { to: 0.25 } })
+win.send(Event::Asked { id: "c", what: Ask::Write { from: 1, to: 2, text: "é" } })
+win.send(Event::Asked { id: "c", what: Ask::Focus })
+win.send(Event::Asked { id: "a", what: Ask::Press })
+print(win.events())
+print((win.keep_described(), win.descriptions(), win.system()))
+win.close()
+print((win.describe([]), win.described()))

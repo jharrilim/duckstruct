@@ -73,6 +73,15 @@ selects, menus, sliders, text inputs, text of several lines, images, columns and
     wide took 104 ms for each frame of scrolling, and takes 7 after the first. In JavaScript it's 15, and the first is 1.7 seconds. It's let go of once it's out of sight.
     An image is held against the last frame's by the bytes it is, not by what's in them, unless they're others.
 
+21. **What a screen reader needs is said beside what's drawn** ([#286](https://github.com/jharrilim/duckstruct/issues/286)). Each widget adds a `Node` to the frame: what it
+    is, its name, how it is and where, by the id it has already. `end` gives them to the window when they aren't the last frame's, with the keyboard as the next
+    frame will have it. A real native window wants none, so nothing is made there. What's asked for comes as an event, which each widget handles where
+    it handles a click: so it's in order with the rest, a slider keeps to its steps, and what a tool writes can be undone.
+22. **A widget's name is the label before it, when it says nothing itself.** Most forms are written that way already, so
+    they're read right without a word more. A `name` is for the rest. An image without one isn't mentioned, since "image" alone says nothing.
+23. **An open list is said last, as it's drawn last,** and the keyboard is on the option that's lit. Radio buttons are one stop for Tab, and
+    the keyboard is on the one that's chosen.
+
 15. **The caret goes by what `unicode` calls characters and words,** and is put where `font` says each is on the line. So
     a line that goes both ways needs nothing here but filling more than one stretch of what's selected. Left and right go by
     the paragraph: in one from right to left, left goes on.
@@ -108,17 +117,23 @@ their pictures would save.
 In JavaScript, a letter typed in `examples/todo` at 200% takes 21 ms, for 3 natively, in Node and a window that's only in
 memory.
 
+What's said for screen readers takes 0.4 to 0.7 ms more for 100 of the rows above, in a page of Chromium, in a frame that's the same, and 4 to 5 ms for 1,000. Scrolling
+100 rows takes no longer, and 1,000 takes 46 ms, for 25 without it.
+
 ## Tests
 
 - `tests/programs/ui.ds`: each widget, with the mouse and the keyboard, in hidden windows; `ui_text_area.ds`: several lines, undoing,
   and that painting only what's changed comes to the same; `ui_scripts.ds`: accents, words, and Arabic; `ui_unended_row.ds` and
   `ui_slider_ends.ds` stop the program.
 - `tests/programs/ui_choices.ds`: radio buttons, selects, menus, columns and images; `ui_past_columns.ds` stops the program.
+- `tests/programs/ui_described.ds`: what each widget is said to be, what each does when it's asked, open lists, and what's out of sight.
 - `examples/todo` has its own.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: `examples/todo`, typed into, scrolled, selected
   in, resized, and left alone; and text copied, cut and pasted between it and `xclip`. Not on a real screen, nor on macOS.
 - By hand, in a page of Chromium at 200%: the same list with a font it fetched, typed into, cut from, pasted into and clicked. And a menu dragged through, and a select, radio buttons
   and an image in columns, by the mouse and the keyboard.
+- By hand, with what Chromium tells screen readers (its accessibility tree): every widget, pressed, slid and typed into by way of its element, an input method, and a text put
+  right by a script. Not with a screen reader, nor in Firefox or Safari.
 
 ## Later
 
@@ -126,5 +141,7 @@ memory.
 - Scrolling while a selection is dragged past the edge, and keeping the letters' pictures.
 - Going from right to left as a whole, with the buttons and boxes turned round too, for a program in Arabic or Hebrew.
 - Lists that only go through the rows in sight.
-- Accessibility.
-- Doing without the picture in a page: its own elements, which a screen reader can read.
+- Screen readers natively: a package over AccessKit, or each system's own interface, by what `window` has for one.
+- With a screen reader: finding widgets by touch on a phone, a list as a list, and saying a slider's value as the program would, "50%" say.
+- A theme with more contrast, and following the system's settings for that and for the size of text.
+- Doing without the picture in a page: its own elements.

@@ -1,0 +1,81 @@
+// What a window is said to have in it, in a page: elements over its canvas for a screen reader, and what's done with those.
+use browser::{ document, Element, FocusEvent, HTMLElement, HTMLInputElement, HTMLTextAreaElement, InputEvent }
+use window::{ Ask, Event, Node, Role, Window }
+
+let win = Window::open("Order", 100, 80)?
+let canvas = document.query_selector("canvas").expect("it's in the page")
+let area = document.query_selector("textarea").expect("where it's typed")
+f found(what: string): Element = document.query_selector("canvas + div ${what}").expect("${what} is there")
+f said(what: string) = {
+  print("-- " + what)
+  for e in win.events() where match e { Event::Asked {} => true, Event::Text {} => true, Event::Focus {} => true, _ => false } { print(e) }
+}
+let _ = win.events()
+
+f add(name: string): Node = Node { id: "add", role: Role::Button, name, x: 10, y: 5, width: 30, height: 20 }
+let level = Node { id: "level", role: Role::Slider { value: 0.5, from: 0, to: 1, step: 0.25 }, name: "Level", x: 0, y: 30, width: 100, height: 10 }
+f name(text: string, caret: i32, anchor: i32): Node =
+  Node { id: "name", role: Role::TextInput { text, caret, anchor, lines: false, hint: "Yours" }, name: "Name", x: 0, y: 40, width: 100, height: 10 }
+let list = [
+  Node { id: "l", role: Role::Choices, name: "Size", x: 20, y: 50, width: 30, height: 20 },
+  Node { id: "l1", role: Role::Choice { chosen: true }, name: "S", x: 22, y: 60, width: 26, height: 10, inside: "l" },
+]
+f title(text: string): Node = Node { id: "t", role: Role::Heading, name: text, x: 0, y: 0, width: 100, height: 5 }
+
+print(win.describe([title("Two"), add("Add"), Node { ...add("Done"), id: "done", role: Role::Checkbox { checked: true } }, level, name("abc", 0, 0)] + list, "add"))
+print((found("[role=heading]").text_content, found("[role=checkbox]").get_attribute("aria-checked"), found("[role=textbox]").text_content))
+print((found("[role=listbox] > [role=option]").get_attribute("aria-label"), found("[role=option]").get_attribute("aria-selected"), area.get_attribute("aria-hidden")))
+let place = canvas.get_bounding_client_rect()
+f placed(what: string) = { let at = found(what).get_bounding_client_rect(); (at.x - place.x, at.y - place.y, at.width, at.height) }
+print((placed("[role=button]"), placed("[role=option]")))
+
+// The keyboard is where it's said to be, and an element stays the same for as long as its node does.
+let button = found("[role=button]")
+f has_keys(e: Element): boolean = document.active_element == Option::Some { value: e }
+print((has_keys(button), win.describe([title("Three"), level, add("Add one"), name("abc", 0, 0)], "add"), has_keys(button), button.get_attribute("aria-label")))
+print((document.query_selector("canvas + div [role=option]") == Option::None, found("[role=heading]").text_content))
+said("that's nothing that was asked for")
+
+f html(e: Element): HTMLElement = match e { HTMLElement => e, _ => __stop("it's an element of HTML's") }
+html(button).click()
+html(found("[role=textbox]")).focus()
+said("pressed, and another given the keyboard")
+let slider = found("input")
+match slider { HTMLInputElement => { slider.value = "0.75"; slider.dispatch_event(InputEvent::new("input", { bubbles: true })); print(slider.value) }, _ => {} }
+said("slid: it's where the program says")
+
+// A text input that has the keyboard is what's typed into, with its text.
+win.describe([name("a🦆c", 2, 1)], "name")
+win.text_input(true)
+f typing(): (string, number, number) = match area { HTMLTextAreaElement => (area.value, area.selection_start, area.selection_end), _ => ("", 0, 0) }
+print((has_keys(area), typing(), area.get_attribute("aria-label"), area.get_attribute("aria-hidden")))
+print(found("[role=group]").get_attribute("aria-owns") == Option::Some { value: area.id })
+f typed(text: string) = match area {
+  HTMLTextAreaElement => { area.value = text; area.dispatch_event(InputEvent::new("input", { bubbles: true })) },
+  _ => false,
+}
+typed("aéc")
+typed("aé!c")
+said("typed over what's selected, and after it")
+win.describe([name("one two", 7, 7)], "name")
+typed("one, two")
+typed("one, too")
+said("put right by something else")
+win.describe([name("one, too", 1, 1)], "name")
+print(typing())
+
+win.text_input(false)
+win.describe([])
+print((has_keys(canvas), typing(), area.get_attribute("aria-hidden"), document.query_selector("canvas + div").expect("it stays").child_element_count))
+win.close()
+print(document.query_selector("div") == Option::None)
+
+// One that's opened out of sight has no canvas to be seen until it's shown, and then the keyboard.
+let unseen = Window::open("Later", 30, 20, visible=false)?
+f there(): (boolean, number, boolean) = {
+  let canvas = document.query_selector("canvas").expect("it's in the page")
+  (unseen.is_visible(), canvas.get_bounding_client_rect().width, has_keys(canvas))
+}
+print((there(), unseen.size(), unseen.system()))
+unseen.set_visible(true)
+print(there())

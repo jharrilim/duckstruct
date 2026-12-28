@@ -1,0 +1,107 @@
+// What `ui` says is in a window for those who can't see it, and what's asked of it by way of that: in windows that are only in memory.
+// Its font is `tiny` of tests/fonts/tiny.py.
+use font
+use font::{ Font }
+use gfx::{ Image }
+use hex
+use ui::{ Ui }
+use window::{ Ask, Window, Event, Key, Modifiers, Node, Role }
+
+let tiny = "00010000000900800003001047504f536b927ab9000003a4000000f84f532f32448a42f60000011800000060636d617001e4ff4d000001a0000000dc676c7966ba8d78dc000002940000011068656164c807ff880000009c000000366868656106d90294000000d400000024686d74781356012000000178000000266c6f6361019e01650000027c000000166d61787000140020000000f80000002000010000000100009c29b6495f0f3cf5000103e800000000b2d05e0000000000b2d05e000000ffec035202bc000000030002000000000000000100000320ff38006403840000ffce035200010000000000000000000000000000000900010000000a00080002001400050002000000000000000000000000000200020004022b0190000500040000000000000000000000000000000000000000000000000000000000000000000000830200000000000000000000003f3f3f3f00800020ffff02eeff060000000000000000000000000000000000000000002000020258006400fa000002580000025800320258003200c80000025800320384000d025800190000000000000003000000030000001c000300010000001c0003000a0000006c0004005000000010001000030000002000410056006f00b000f3039bffff0000002000410056006f00b000f3039bffffffe1ffc1ffadff95ff58ff13fc6e000100000000000000000000000000000000000c00000000007000000000000000080000002000000020000000010000004100000041000000020000005600000056000000030000006f0000006f00000004000000b0000000b000000008000000f3000000f3000000060000039b0000039b000000090001f6000001f6000000000700000013001300250037004b005800640074007e0088000000020064000001f402bc0003000700003311211125331123640190fed4c8c802bcfd446401f4000100000000025802bc0006000031133313230303fa64fa64c8c802bcfd440230fdd000000100000000025802bc000600001133131333032364c8c864fa6402bcfdd00230fd4400000200320000022601f400030007000032102010242010203201f4fe70012cfed401f4fe0c64012c00010000022600c802bc00030000113733076464780226969600ffff00320000022602bc0026000400000007000500e60000ffff000dffec0352028a00670006012cffec4000300000460008000020004000ffff001901900113028a000f0004000001902000ffff00000000025802bc000f0003025802bcc0000001000000120026000a0003004000300038000344464c5400466772656b00426c61746e004600036b65726e00366b65726e004274657374003c0002000000010036000200000001003a000200000002003e005e004000000046000000000001000000000001000200000002000000010001004c00040000000100520001004c00040000000100520001004c00040000000100520000ffff0002000100020000ffff0002000000020002003c0004000000380044000100020000ffce00010001000900010003ff3800010001000400010003fed400010001000200010003ff9c000200000001000200030009000100040003000100000001"
+
+f k(key: Key): Event = Event::KeyDown { key, held: Modifiers::none(), repeat: false }
+f ask(id: string, what: Ask): Event = Event::Asked { id, what }
+
+f decoded(text: string): bytes = match hex::decode(text) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }
+
+struct Form { done: boolean, size: i32, colour: i32, level: f64, name: string, notes: string, log: [string] }
+let empty = Form { done: false, size: 0, colour: -1, level: 0.5, name: "", notes: "a\nb", log: [] }
+let dot = Image { width: 1, height: 1, rgba: decoded("ff0000ff") }
+
+f form(ui: Ui, was: Form): (Ui, Form) = {
+  let ui = ui.heading("Order").image(dot).image(dot, name="A red dot")
+  let (ui, add) = ui.button("x", id="add", name="Add")
+  let (ui, done) = ui.checkbox("Done", was.done)
+  let (ui, size) = ui.radios("size", ["A", "V"], was.size)
+  let (ui, colour) = ui.label("Colour").select("colour", ["red", "green"], was.colour, hint="any")
+  let (ui, picked) = ui.menu("More", ["Copy", "Drop"])
+  let (ui, level) = ui.label("Level").slider("level", was.level, 0, 1, step=0.25)
+  let (ui, name) = ui.text_input("name", was.name, hint="Your name")
+  let (ui, notes) = ui.text_area("notes", was.notes, height=60, name="Notes")
+  let log = if add { was.log.push("add") } else { was.log }
+  let log = match picked { Option::Some { value } => log.push(value), Option::None => log }
+  (ui, Form { done, size, colour, level, name: name.text, notes, log })
+}
+
+f frame(win: Window, ui: Ui, was: Form, events: [Event]): (Ui, Form) = {
+  for e in events { win.send(e) }
+  let (ui, now) = form(ui.begin(win), was)
+  (ui.end(win), now)
+}
+
+f shown(win: Window) = {
+  for node in win.described() { print(node) }
+  print("keyboard: ${win.described_focus().replace("\n", "/")}")
+}
+
+f tests(face: Font): boolean = {
+  let win = Window::hidden(200, 600)
+  print("-- what's there")
+  let (ui, now) = frame(win, Ui::new(face), empty, [])
+  shown(win)
+
+  // Each is asked for something, in a frame of its own, and the keyboard goes there.
+  let asks = f(what: string, start: Form, asked: [[Event]]) = {
+    let (_, now) = for events in asked |(Ui::new(face), start)| |(ui, now)| frame(win, ui, now, events)
+    print("${what}: ${now.done} ${now.size} ${now.colour} ${now.level} ${now.name} ${now.notes.replace("\n", "/")} [${now.log.join(" ")}], keyboard: ${win.described_focus().replace("\n", "/")}")
+  }
+  print("-- what's asked")
+  asks("a button pressed", empty, [[ask("add", Ask::Press)]])
+  asks("one given the keyboard, and a key", empty, [[ask("add", Ask::Focus)], [k(Key::Enter)]])
+  asks("a key, and then another given it", empty, [[ask("add", Ask::Focus)], [k(Key::Enter), ask("Done", Ask::Focus), k(Key::Enter)]])
+  asks("a checkbox", empty, [[ask("Done", Ask::Press)]])
+  asks("a radio button", empty, [[ask("size\nradio 1", Ask::Press)]])
+  asks("one that's only given the keyboard", empty, [[ask("size\nradio 1", Ask::Focus)]])
+  asks("a slider", empty, [[ask("level", Ask::Slide { to: 0.8 })]])
+  asks("past its end", empty, [[ask("level", Ask::Slide { to: 8.0 })]])
+  asks("a text input", empty, [[ask("name", Ask::Write { from: 0, to: 0, text: "h\u{e9}\nllo" })], [ask("name", Ask::Write { from: 1, to: 2, text: "e" })], [Event::Text { text: "!" }]])
+  asks("past the text", empty, [[ask("name", Ask::Write { from: -4, to: 90, text: "ok" })]])
+  asks("undone", Form { ...empty, name: "one" }, [[ask("name", Ask::Write { from: 0, to: 3, text: "two" })], [Event::KeyDown { key: Key::Char { c: "z" }, held: Modifiers { ...Modifiers::none(), ctrl: true }, repeat: false }]])
+  asks("several lines", empty, [[ask("notes", Ask::Write { from: 1, to: 1, text: "\nc" })]])
+  asks("one that isn't there", empty, [[ask("nobody", Ask::Press)]])
+
+  print("-- lists")
+  asks("opened", empty, [[ask("colour", Ask::Press)]])
+  shown_lists(win)
+  asks("picked from", empty, [[ask("colour", Ask::Press)], [ask("colour\noption 1", Ask::Press)]])
+  asks("gone about in", empty, [[ask("colour", Ask::Press)], [ask("colour\noption 1", Ask::Focus)]])
+  asks("by the keyboard", empty, [[ask("colour", Ask::Focus)], [k(Key::Down)], [k(Key::Down)]])
+  asks("shut again", empty, [[ask("colour", Ask::Press)], [ask("colour", Ask::Press)]])
+  asks("another pressed", empty, [[ask("colour", Ask::Press)], [ask("add", Ask::Press)]])
+  shown_lists(win)
+  asks("a menu", empty, [[ask("More", Ask::Press)]])
+  shown_lists(win)
+  asks("picked from", empty, [[ask("More", Ask::Press)], [ask("More\noption 1", Ask::Press)]])
+
+  print("-- out of sight")
+  let small = Window::hidden(200, 100)
+  let list = f(ui: Ui): Ui = {
+    let ui = for i in 0..6 |ui.begin(small).begin_scroll("list")| |ui| ui.button("${i}").0
+    ui.end_scroll().end(small)
+  }
+  let ui = list(Ui::new(face))
+  shown(small)
+  small.send(ask("5", Ask::Focus))
+  list(list(list(ui)))
+  shown(small)
+  true
+}
+
+f shown_lists(win: Window) = {
+  for node in win.described() where node.id.contains("option") || node.id == "colour" || node.id == "More" { print((node.id, node.role, node.inside)) }
+}
+
+match font::parse(decoded(tiny)) {
+  Result::Ok { value } => tests(value),
+  Result::Err { error } => { print(error.message()); false },
+}

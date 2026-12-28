@@ -1,0 +1,8 @@
+([], "")
+true
+[Node { id: "a", role: Role::Label, name: "Hé 🎧 x", x: 1.5, y: 2, width: 3, height: 4, inside: "" }, Node { id: "b", role: Role::Slider { value: 0.5, from: -1, to: 1, step: 0 }, name: "", x: 0, y: 0, width: 0, height: 0, inside: "a" }, Node { id: "c", role: Role::TextInput { text: "two\nlines", caret: 3, anchor: 0, lines: true, hint: "h" }, name: "n", x: 0, y: 0, width: 0, height: 0, inside: "" }]
+true
+b
+[Event::Asked { id: "b", what: Ask::Slide { to: 0.25 } }, Event::Asked { id: "c", what: Ask::Write { from: 1, to: 2, text: "é" } }, Event::Asked { id: "c", what: Ask::Focus }, Event::Asked { id: "a", what: Ask::Press }]
+(true, 1, Option::None)
+(false, [])

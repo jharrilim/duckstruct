@@ -110,6 +110,7 @@ enum {
   SDL_EVENT_MOUSE_WHEEL = 0x403,
 };
 #define SDL_INIT_VIDEO 0x20u
+#define SDL_WINDOW_HIDDEN 0x8ull
 #define SDL_WINDOW_RESIZABLE 0x20ull
 #define SDL_WINDOW_HIGH_PIXEL_DENSITY 0x2000ull
 #define SDL_KMOD_SHIFT 0x3
@@ -133,6 +134,9 @@ enum {
   X(SDL_Window *, CreateWindow, (const char *title, int w, int h, uint64_t flags)) \
   X(void, DestroyWindow, (SDL_Window *window)) \
   X(uint32_t, GetWindowID, (SDL_Window *window)) \
+  X(uint32_t, GetWindowProperties, (SDL_Window *window)) \
+  X(void *, GetPointerProperty, (uint32_t properties, const char *name, void *otherwise)) \
+  X(int64_t, GetNumberProperty, (uint32_t properties, const char *name, int64_t otherwise)) \
   X(bool, GetWindowSize, (SDL_Window *window, int *w, int *h)) \
   X(bool, GetWindowSizeInPixels, (SDL_Window *window, int *w, int *h)) \
   X(float, GetWindowPixelDensity, (SDL_Window *window)) \
@@ -192,6 +196,7 @@ enum kind {
   POINTER_LEFT,
   RESCALED,       /* scale */
   COMPOSING,      /* `text`; and where the caret is in it, or -1 for its end */
+  ASKED,          /* what, and two numbers for it; `text` is the node's id, and a text for it (window.ds) */
 };
 /* The shapes the pointer can have: SDL's numbers for the first of its own. */
 #define CURSORS 12
@@ -238,6 +243,9 @@ typedef struct {
   double shown_w, shown_h;
   char *copied; /* a hidden window's clipboard, which is its own */
   int64_t copied_length;
+  char *described; /* what it was said to have in it: a hidden window's, or once `keeps` */
+  int64_t described_length, descriptions; /* and how many times it was */
+  int keeps;
   double due, last; /* when the next frame starts and the last one did, in milliseconds */
 } slot;
 
@@ -265,6 +273,7 @@ static void release(slot *s) {
   free(s->down);
   free(s->shown);
   free(s->copied);
+  free(s->described);
   int64_t gen = s->gen + 1;
   memset(s, 0, sizeof(slot));
   s->gen = gen;
@@ -387,7 +396,7 @@ static measures measure(slot *s) {
   return now;
 }
 
-double ds_window_open(const char *title, double w, double h, double resizable) {
+double ds_window_open(const char *title, double w, double h, double resizable, double visible) {
   if (!start()) return 0;
   double handle = add(w, h, 1);
   slot *s = find(handle);
@@ -397,7 +406,9 @@ double ds_window_open(const char *title, double w, double h, double resizable) {
   if (!(by > 0)) by = 1;
   s->window = sdl.CreateWindow(title, (int)whole(w * by), (int)whole(h * by),
                                SDL_WINDOW_HIGH_PIXEL_DENSITY |
-                                   (resizable != 0 ? SDL_WINDOW_RESIZABLE : 0));
+                                   (resizable != 0 ? SDL_WINDOW_RESIZABLE : 0) |
+                                   (visible != 0 ? 0 : SDL_WINDOW_HIDDEN));
+  s->out_of_sight = visible == 0;
   if (s->window) s->renderer = sdl.CreateRenderer(s->window, NULL);
   if (!s->renderer) {
     fail(FAILED, sdl.GetError());
@@ -663,7 +674,7 @@ double ds_window_send(double handle, double kind, double a, double b, double c, 
   memcpy(sent->fields, fields, sizeof fields);
   /* None of the keyboard's own keys, which are numbered from 0. */
   sent->place = -1 - (int64_t)a;
-  if (sent->kind == TEXT || sent->kind == COMPOSING) set_text(sent, text, length_of(text));
+  if (sent->kind == TEXT || sent->kind == COMPOSING || sent->kind == ASKED) set_text(sent, text, length_of(text));
   return 1;
 }
 
@@ -731,6 +742,58 @@ double ds_window_copy(double handle, const char *text) {
   memcpy(s->copied, text, (size_t)length);
   s->copied_length = length;
   return 1;
+}
+
+/* What's in the picture, for those who can't see it, as window.ds writes it. Nothing here reads it out, so a real
+ * window is only told once something else, a package say, wants it kept. */
+double ds_window_describes(double handle) {
+  slot *s = find(handle);
+  return s && (!s->window || s->keeps);
+}
+
+double ds_window_keep_described(double handle) {
+  slot *s = find(handle);
+  if (!s) return 0;
+  s->keeps = 1;
+  return 1;
+}
+
+double ds_window_descriptions(double handle) {
+  slot *s = find(handle);
+  return s ? (double)s->descriptions : 0;
+}
+
+double ds_window_describe(double handle, const char *text) {
+  slot *s = find(handle);
+  if (!s || (s->window && !s->keeps)) return 0;
+  s->descriptions++;
+  int64_t length = length_of(text);
+  s->described = must(realloc(s->described, (size_t)length + 1));
+  memcpy(s->described, text, (size_t)length);
+  s->described_length = length;
+  return 1;
+}
+
+void *ds_window_described(double handle) {
+  slot *s = find(handle);
+  return s && s->described ? ds_window_block(s->described, s->described_length) : ds_window_block("", 0);
+}
+
+/* What the system itself knows the window by: with `part` 0, which kind of system (1 is Cocoa, 2 X11 and 3 Wayland, or 0 for none),
+ * and then its one or two parts. (An address fits in a double: no system here has one above 2^53.) */
+double ds_window_system(double handle, double part) {
+  slot *s = find(handle);
+  if (!s || !s->window) return 0;
+  uint32_t of = sdl.GetWindowProperties(s->window);
+#define ADDRESS(name) (double)(uintptr_t)sdl.GetPointerProperty(of, "SDL.window." name, NULL)
+  double cocoa = ADDRESS("cocoa.window");
+  if (cocoa != 0) return part == 0 ? 1 : part == 1 ? cocoa : 0;
+  double x11 = (double)sdl.GetNumberProperty(of, "SDL.window.x11.window", 0);
+  if (x11 != 0) return part == 0 ? 2 : part == 1 ? ADDRESS("x11.display") : x11;
+  double wayland = ADDRESS("wayland.surface");
+  if (wayland != 0) return part == 0 ? 3 : part == 1 ? ADDRESS("wayland.display") : wayland;
+#undef ADDRESS
+  return 0;
 }
 
 /* ---- What's in them ---- */

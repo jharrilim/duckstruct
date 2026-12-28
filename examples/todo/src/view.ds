@@ -27,7 +27,8 @@ f view(ui: Ui, list: List): (Ui, List) {
 
 f row(ui: Ui, list: List, t: Item): (Ui, List) {
   // Two items can say the same, and every button does, so each has an id of its own.
-  let (ui, remove) = ui.begin_row().button("Remove", id="remove ${t.id}")
+  // (A screen reader says which it is.)
+  let (ui, remove) = ui.begin_row().button("Remove", id="remove ${t.id}", name="Remove ${t.text}")
   let (ui, done) = ui.checkbox(t.text, t.done, id="done ${t.id}")
   let list = if done != t.done { turned(list, t.id) } else { list }
   (ui.end_row(), if remove { without(list, t.id) } else { list })

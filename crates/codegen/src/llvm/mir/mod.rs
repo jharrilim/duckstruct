@@ -960,12 +960,18 @@ pub(crate) enum WindowOp {
   Visible,
   Clipboard,
   Copy,
+  Describes,
+  Describe,
+  Described,
+  KeepDescribed,
+  Descriptions,
+  System,
   Wait,
   Frame,
 }
 
 impl WindowOp {
-  const ALL: [WindowOp; 27] = [
+  const ALL: [WindowOp; 33] = [
     WindowOp::Open,
     WindowOp::Hidden,
     WindowOp::Why,
@@ -991,6 +997,12 @@ impl WindowOp {
     WindowOp::Visible,
     WindowOp::Clipboard,
     WindowOp::Copy,
+    WindowOp::Describes,
+    WindowOp::Describe,
+    WindowOp::Described,
+    WindowOp::KeepDescribed,
+    WindowOp::Descriptions,
+    WindowOp::System,
     WindowOp::Wait,
     WindowOp::Frame,
   ];
@@ -1029,6 +1041,12 @@ impl WindowOp {
       WindowOp::Visible => "visible",
       WindowOp::Clipboard => "clipboard",
       WindowOp::Copy => "copy",
+      WindowOp::Describes => "describes",
+      WindowOp::Describe => "describe",
+      WindowOp::Described => "described",
+      WindowOp::KeepDescribed => "keep_described",
+      WindowOp::Descriptions => "descriptions",
+      WindowOp::System => "system",
       WindowOp::Wait => "wait",
       WindowOp::Frame => "frame",
     }
@@ -1038,7 +1056,13 @@ impl WindowOp {
   /// that say why it couldn't be.
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
-      WindowOp::Open => &[Kind::Str, Kind::Number, Kind::Number, Kind::Number],
+      WindowOp::Open => &[
+        Kind::Str,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+      ],
       WindowOp::Hidden => &[Kind::Number, Kind::Number, Kind::Number],
       WindowOp::Field
       | WindowOp::Down
@@ -1046,6 +1070,7 @@ impl WindowOp {
       | WindowOp::Size
       | WindowOp::Typing
       | WindowOp::SetCursor
+      | WindowOp::System
       | WindowOp::SetVisible => &[Kind::Number, Kind::Number],
       WindowOp::TypingAt => &[Kind::Number, Kind::Number, Kind::Number, Kind::Number],
       WindowOp::Why | WindowOp::Message => &[],
@@ -1056,6 +1081,10 @@ impl WindowOp {
       | WindowOp::Text
       | WindowOp::Shown
       | WindowOp::Clipboard
+      | WindowOp::Describes
+      | WindowOp::Described
+      | WindowOp::KeepDescribed
+      | WindowOp::Descriptions
       | WindowOp::Cursor
       | WindowOp::Visible
       | WindowOp::Wait
@@ -1077,14 +1106,14 @@ impl WindowOp {
         Kind::Bytes,
         Kind::Number,
       ],
-      WindowOp::Title | WindowOp::Copy => &[Kind::Number, Kind::Str],
+      WindowOp::Title | WindowOp::Copy | WindowOp::Describe => &[Kind::Number, Kind::Str],
     }
   }
 
   /// What it gives.
   pub(crate) fn gives(self) -> Kind {
     match self {
-      WindowOp::Message | WindowOp::Text => Kind::Str,
+      WindowOp::Message | WindowOp::Text | WindowOp::Described => Kind::Str,
       WindowOp::Shown | WindowOp::Clipboard => Kind::Bytes,
       _ => Kind::Number,
     }

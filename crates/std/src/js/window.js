@@ -6,6 +6,10 @@
 // of the page. What's done in it goes into its queue as it happens. The rest is as `window.c` has it,
 // event for event: the kinds, the numbers for keys, and that a key, or the window's size, is as of the
 // last event taken out. A hidden window has the same queue, and no canvas, so it works in Node too.
+//
+// What's said to be in the picture is elements over the canvas that aren't seen, one for each node, by ARIA's roles. The
+// browser's own focus goes to the one that has the keyboard: that's what a screen reader follows. For a text input it goes to
+// the element that's typed into, which then holds its text and what's selected.
 
 var Duckstruct = (typeof Duckstruct === "object" && Duckstruct) || {};
 Duckstruct.Lib = Duckstruct.Lib || {};
@@ -13,7 +17,7 @@ Duckstruct.Lib.Window =
   Duckstruct.Lib.Window ||
   (function () {
     var KEY_DOWN = 1, KEY_UP = 2, TEXT = 3, POINTER_MOVED = 4, POINTER_DOWN = 5, POINTER_UP = 6, SCROLL = 7;
-    var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12, COMPOSING = 13;
+    var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12, COMPOSING = 13, ASKED = 14;
     // The pointer's shapes, in SDL's order, by CSS's names.
     var CURSORS = ["default", "text", "wait", "crosshair", "progress", "nwse-resize", "nesw-resize", "ew-resize", "ns-resize", "move", "not-allowed", "pointer"];
 
@@ -40,6 +44,8 @@ Duckstruct.Lib.Window =
         latest: size,
         shown: null,
         copied: "",
+        described: "",
+        descriptions: 0,
         cursor: 0,
         visible: true,
         frame: 0,
@@ -154,11 +160,22 @@ Duckstruct.Lib.Window =
 
     // The element the keyboard goes to: the canvas, or while text is typed, one that text can be
     // typed into, which is what has input methods work, and a phone show its keyboard.
+    // Or that of the node that has the keyboard, once they're described.
     function listener(s) {
-      return s.typing ? s.box : s.canvas;
+      return s.typing || s.field ? s.box : s.focus && s.focus.isConnected ? s.focus : s.canvas;
+    }
+    function isIn(s, element) {
+      return !!element && (element === s.canvas || element === s.box || s.tree.contains(element));
     }
     function isFocused(s) {
-      return document.activeElement === s.canvas || document.activeElement === s.box;
+      return isIn(s, document.activeElement);
+    }
+    function takeKeys(s) {
+      var to = listener(s);
+      if (document.activeElement === to) return;
+      s.moving = true;
+      to.focus({ preventScroll: true });
+      s.moving = false;
     }
     // An input method shows what it has to choose from beside the element. That's where the program says
     // text is typed, or else where the pointer went down.
@@ -180,7 +197,198 @@ Duckstruct.Lib.Window =
       put(s, COMPOSING, [caret], { text: text });
     }
 
-    function open(title, w, h, resizable) {
+    // ---- What's in the picture ----
+
+    var ROLES = [
+      "", "heading", "img", "button", "checkbox", "radiogroup", "radio", "combobox", "listbox", "option", "button", "menu", "menuitem", "slider", "textbox",
+    ];
+    var SLIDER = 13, TEXT_INPUT = 14;
+    var PRESS = 0, ASK_FOCUS = 1, SLIDE = 2, WRITE = 3;
+
+    function ask(s, id, what, a, b, text) {
+      put(s, ASKED, [what, a || 0, b || 0], { text: id + "\x1f" + (text || "") });
+    }
+
+    // `parts` are as window.ds has them: role, id, the one it's in, name, x, y, width, height and its role's own.
+    function element(s, parts) {
+      var role = +parts[0];
+      var id = parts[1];
+      // (A phone's screen reader only slides the browser's own.)
+      var made = document.createElement(role === SLIDER ? "input" : "div");
+      made.style.cssText = "position:absolute;margin:0;padding:0;border:0;white-space:pre;pointer-events:none;outline:none";
+      if (role === SLIDER) {
+        made.type = "range";
+        made.addEventListener("input", function () {
+          ask(s, id, SLIDE, +made.value);
+          // It's where the program says it is.
+          made.value = made.dataset.value;
+        });
+      } else if (ROLES[role]) made.setAttribute("role", ROLES[role]);
+      if (role < 2 || role === 7 || role === TEXT_INPUT) made.append("");
+      if (role === 1) made.setAttribute("aria-level", "2");
+      if (role === 7) made.setAttribute("aria-haspopup", "listbox");
+      if (role === 10) made.setAttribute("aria-haspopup", "menu");
+      // What nothing can be done with doesn't take the keyboard. Tab goes by the program, not the browser.
+      if (role > 2 && role !== 5 && role !== 8 && role !== 11) {
+        made.tabIndex = -1;
+        made.addEventListener("click", function (e) {
+          e.stopPropagation();
+          if (role !== SLIDER) ask(s, id, PRESS);
+          if (!isFocused(s)) takeKeys(s);
+        });
+        made.addEventListener("focus", function () {
+          if (!s.moving) ask(s, id, ASK_FOCUS);
+        });
+      }
+      return made;
+    }
+    function set(element, name, value) {
+      if (value === null) element.removeAttribute(name);
+      else if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+    }
+    // `x` and `y` are where the one it's in is. `typed` is the id of the element that's typed into, for the text
+    // input that has the keyboard: that's read in its place.
+    function dress(e, parts, x, y, typed) {
+      var role = +parts[0];
+      var on = parts[8] === "1";
+      e.style.left = parts[4] - x + "px";
+      e.style.top = parts[5] - y + "px";
+      // (Nothing may be made of one with no size: what's scrolled out of sight.)
+      e.style.width = Math.max(1, parts[6]) + "px";
+      e.style.height = Math.max(1, parts[7]) + "px";
+      // What has text says that; what's told apart by more is called something.
+      var isText = role === 0 || role === 1;
+      if (!isText) set(e, "aria-label", (!typed && parts[3]) || null);
+      var text = isText ? parts[3] : typed ? "" : role === 7 || role === TEXT_INPUT ? parts[9] : null;
+      if (text !== null && e.firstChild.data !== text) e.firstChild.data = text;
+      if (role === 4 || role === 6) set(e, "aria-checked", String(on));
+      if (role === 9) set(e, "aria-selected", String(on));
+      if (role === 7 || role === 10) set(e, "aria-expanded", String(on));
+      if (role === SLIDER) {
+        var step = +parts[11] || (parts[10] - parts[9]) / 100;
+        e.min = parts[9];
+        e.max = parts[10];
+        e.step = step > 0 ? String(step) : "any";
+        e.dataset.value = e.value = parts[8];
+      }
+      if (role === TEXT_INPUT) {
+        set(e, "role", typed ? "group" : ROLES[role]);
+        set(e, "aria-owns", typed || null);
+        set(e, "aria-multiline", typed ? null : String(on));
+        set(e, "aria-placeholder", (!typed && parts[12]) || null);
+      }
+    }
+
+    // A screen reader shows where an element is, and a finger finds it there.
+    function placeTree(s) {
+      if (!s.nodes.size) return;
+      var seen = s.canvas.getBoundingClientRect();
+      var by = (s.canvas.offsetWidth && seen.width / s.canvas.offsetWidth) || 1;
+      var now = [seen.left + s.canvas.clientLeft * by, seen.top + s.canvas.clientTop * by, s.canvas.clientWidth, s.canvas.clientHeight, by].join();
+      if (now === s.treeAt) return;
+      s.treeAt = now;
+      now = now.split(",");
+      var style = s.tree.style;
+      style.left = now[0] + "px";
+      style.top = now[1] + "px";
+      style.width = now[2] + "px";
+      style.height = now[3] + "px";
+      style.transform = by === 1 ? "" : "scale(" + by + ")";
+    }
+
+    function describe(handle, said) {
+      var s = windows.get(handle);
+      if (!s) return 0;
+      s.described = said;
+      s.descriptions++;
+      if (!s.canvas) return 1;
+      var all = said.split("\x1e");
+      var focus = all.shift();
+      var was = s.nodes;
+      // An element loses the keyboard when it's taken away or moved. The window has it all the same.
+      var hadKeys = isFocused(s);
+      s.arranging = true;
+      all = all.map(function (text) {
+        return { text: text, parts: text.split("\x1f") };
+      });
+      // What's gone goes first, so that what stays needn't move.
+      var roles = new Map();
+      all.forEach(function (node) {
+        if (!roles.has(node.parts[1])) roles.set(node.parts[1], node.parts[0]);
+      });
+      was.forEach(function (old, id) {
+        if (roles.get(id) !== old.role) old.element.remove();
+      });
+      s.nodes = new Map();
+      // The last one put in each.
+      var ends = new Map();
+      var field = null;
+      s.focus = null;
+      all.forEach(function (node) {
+        var text = node.text;
+        var parts = node.parts;
+        var id = parts[1];
+        if (s.nodes.has(id)) return;
+        var known = was.get(id);
+        var e = known && known.role === parts[0] ? known.element : element(s, parts);
+        var into = s.nodes.get(parts[2]) || { element: s.tree, x: 0, y: 0 };
+        var typed = id === focus && +parts[0] === TEXT_INPUT ? s.box.id : "";
+        if (!known || known.element !== e || known.text !== text || known.typed !== typed || known.inX !== into.x || known.inY !== into.y) {
+          dress(e, parts, into.x, into.y, typed);
+        }
+        s.nodes.set(id, { element: e, text: text, role: parts[0], typed: typed, x: +parts[4], y: +parts[5], inX: into.x, inY: into.y });
+        if (id === focus) {
+          if (typed) field = parts;
+          else s.focus = e;
+        }
+        var before = ends.get(into.element);
+        // (What's in place stays: moving the one with the keyboard would take that from it.)
+        var next = before ? before.nextSibling : into.element.firstElementChild;
+        if (next !== e) into.element.insertBefore(e, next);
+        ends.set(into.element, e);
+      });
+      placeTree(s);
+      hold(s, field);
+      if (hadKeys) takeKeys(s);
+      s.arranging = false;
+      return 1;
+    }
+
+    // The text input that has the keyboard is the element that's typed into: it's called the same, and holds its text.
+    function hold(s, field) {
+      s.field = field;
+      var title = s.canvas.getAttribute("aria-label") || "";
+      set(s.box, "aria-label", field ? field[3] : title);
+      set(s.box, "aria-multiline", field ? String(field[8] === "1") : null);
+      s.box.placeholder = field ? field[12] : "";
+      hide(s);
+      fill(s);
+    }
+    // While nothing is typed it isn't for anyone to find.
+    function hide(s) {
+      set(s.box, "aria-hidden", s.typing || s.field ? null : "true");
+    }
+    // Where character `at` is in JavaScript's count, which has two for some.
+    function unitsTo(text, at) {
+      for (var i = 0; at > 0 && i < text.length; at--) i += text.codePointAt(i) > 0xffff ? 2 : 1;
+      return i;
+    }
+    function lengthOf(text) {
+      return Array.from(text).length;
+    }
+    // Has it hold the program's text and what's selected, once the program has had all that was typed.
+    function fill(s) {
+      if (s.composes || s.queue.some(function (e) { return e.kind === TEXT || e.kind === ASKED || e.kind === KEY_DOWN; })) return;
+      var text = s.field ? s.field[9] : "";
+      var caret = s.field ? unitsTo(text, +s.field[10]) : 0;
+      var anchor = s.field ? unitsTo(text, +s.field[11]) : 0;
+      if (s.box.value !== text) s.box.value = text;
+      var from = Math.min(caret, anchor), to = Math.max(caret, anchor);
+      if (s.box.selectionStart !== from || s.box.selectionEnd !== to) s.box.setSelectionRange(from, to, caret < anchor ? "backward" : "forward");
+      s.held = { text: text, from: from, to: to };
+    }
+
+    function open(title, w, h, resizable, visible) {
       if (typeof document !== "object" || !document || !document.createElement) {
         message = "there's no page to open a window in";
         return 0;
@@ -224,13 +432,16 @@ Duckstruct.Lib.Window =
 
       var box = document.createElement("textarea");
       box.tabIndex = -1;
+      box.id = "duckstruct-window-" + (last + 1);
       box.autocomplete = "off";
       box.spellcheck = false;
       box.setAttribute("autocapitalize", "off");
       box.setAttribute("autocorrect", "off");
       // (Letters smaller than 16 have a phone zoom in on it.)
       box.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;margin:0;opacity:0;resize:none;pointer-events:none;font-size:16px";
-      canvas.after(box);
+      var tree = document.createElement("div");
+      tree.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;transform-origin:0 0";
+      canvas.after(tree, box);
 
       var handle = add(w, h, 1);
       var s = windows.get(handle);
@@ -238,6 +449,17 @@ Duckstruct.Lib.Window =
         canvas: canvas,
         context: context,
         box: box,
+        // What's described: the elements by their nodes' ids, the one that has the keyboard, the text input that has, and what
+        // `box` holds of that.
+        tree: tree,
+        treeAt: "",
+        nodes: new Map(),
+        focus: null,
+        moving: false,
+        arranging: false,
+        field: null,
+        held: { text: "", from: 0, to: 0 },
+        composes: false,
         given: !!given,
         tabs: tabs,
         style: before,
@@ -255,16 +477,22 @@ Duckstruct.Lib.Window =
         stop: new AbortController(),
       });
       named(s, title);
+      hide(s);
       s.size = s.latest = measure(s);
       listen(s);
       learn();
-      if (!given) canvas.focus({ preventScroll: true });
+      if (!visible) {
+        see(s, false);
+        s.visible = false;
+        // (It has the keyboard once it's seen, as one that's seen at once does.)
+        s.hadKeys = !given;
+      } else if (!given) canvas.focus({ preventScroll: true });
       return handle;
     }
 
     function named(s, title) {
       s.canvas.setAttribute("aria-label", title);
-      s.box.setAttribute("aria-label", title);
+      if (!s.field) s.box.setAttribute("aria-label", title);
       // (A canvas in a page with more in it isn't what the page is called.)
       if (!s.given) document.title = title;
     }
@@ -320,7 +548,7 @@ Duckstruct.Lib.Window =
           // (It's been let go of already, or was a script's.)
         }
         placeBox(s, e.clientX, e.clientY);
-        listener(s).focus({ preventScroll: true });
+        takeKeys(s);
         buttons(e, e.buttons);
       });
       on(canvas, "pointermove", function (e) {
@@ -359,7 +587,7 @@ Duckstruct.Lib.Window =
         put(s, SCROLL, [place[0], place[1], across + 0, up + 0, heldOf(e)]);
       });
 
-      [canvas, s.box].forEach(function (target) {
+      [canvas, s.box, s.tree].forEach(function (target) {
         on(target, "keydown", function (e) {
           // One that an input method has.
           if (e.isComposing || e.keyCode === 229) return;
@@ -377,25 +605,60 @@ Duckstruct.Lib.Window =
           // On a Mac, a key let go of while Cmd is held says nothing.
           if (e.key === "Meta") letGo(s, e);
         });
-        on(target, "focus", function (e) {
-          if (e.relatedTarget !== canvas && e.relatedTarget !== s.box) put(s, FOCUS, [1]);
+        on(target, "focusin", function (e) {
+          if (!s.arranging && !isIn(s, e.relatedTarget)) put(s, FOCUS, [1]);
         });
-        on(target, "blur", function (e) {
-          if (e.relatedTarget !== canvas && e.relatedTarget !== s.box) put(s, FOCUS, [0]);
+        on(target, "focusout", function (e) {
+          if (!s.arranging && !isIn(s, e.relatedTarget)) put(s, FOCUS, [0]);
         });
       });
+      // It holds the text there was, and what's typed is what's new in it. Anything else that changed it (a phone's
+      // keyboard, putting a word right) is asked for as a node's.
       var typed = function (e) {
-        var text = s.box.value.replace(/[\r\n]/g, "");
-        if (e.isComposing) {
-          if (s.typing) compose(s, text, Array.from(text.slice(0, s.box.selectionStart)).length);
+        var held = s.held;
+        var now = s.box.value;
+        var before = held.text.slice(0, held.from);
+        var after = held.text.slice(held.to);
+        var lines = !!s.field && s.field[8] === "1";
+        var plain = function (text) {
+          return lines ? text : text.replace(/[\r\n]/g, "");
+        };
+        var isMore = now.length >= before.length + after.length && now.startsWith(before) && now.endsWith(after);
+        var end = now.length - after.length;
+        if (e.isComposing && isMore) {
+          if (s.typing) compose(s, plain(now.slice(before.length, end)), lengthOf(now.slice(before.length, Math.max(before.length, Math.min(end, s.box.selectionStart)))));
           return;
         }
         compose(s, "", 0);
-        s.box.value = "";
-        if (text && s.typing) put(s, TEXT, [], { text: text });
+        if (isMore && plain(now.slice(before.length, end))) {
+          var text = plain(now.slice(before.length, end));
+          if (s.typing) put(s, TEXT, [], { text: text });
+          now = before + text + after;
+        } else if (s.field && now !== held.text) {
+          var from = 0, most = Math.min(now.length, held.text.length), same = 0;
+          while (from < most && now[from] === held.text[from]) from++;
+          while (same < most - from && now[now.length - 1 - same] === held.text[held.text.length - 1 - same]) same++;
+          // (Not in the middle of a character that's two.)
+          if (from > 0 && /[\ud800-\udbff]/.test(held.text[from - 1])) from--;
+          if (same > 0 && /[\udc00-\udfff]/.test(held.text[held.text.length - same])) same--;
+          var put_in = plain(now.slice(from, now.length - same));
+          ask(s, s.field[1], WRITE, lengthOf(held.text.slice(0, from)), lengthOf(held.text.slice(0, held.text.length - same)), put_in);
+          now = now.slice(0, from) + put_in + now.slice(now.length - same);
+        }
+        if (!s.field) now = "";
+        if (s.box.value !== now) s.box.value = now;
+        s.held = { text: now, from: s.box.selectionStart, to: s.box.selectionEnd };
       };
+      // (The program does that itself.)
+      on(s.box, "cut", function (e) {
+        e.preventDefault();
+      });
       on(s.box, "input", typed);
+      on(s.box, "compositionstart", function () {
+        s.composes = true;
+      });
       on(s.box, "compositionend", function () {
+        s.composes = false;
         typed({});
       });
 
@@ -426,8 +689,9 @@ Duckstruct.Lib.Window =
     function see(s, on) {
       if (on) {
         s.canvas.style.display = s.display;
+        s.tree.style.display = "";
         s.moved = true;
-        if (s.hadKeys) listener(s).focus({ preventScroll: true });
+        if (s.hadKeys) takeKeys(s);
         return;
       }
       s.hadKeys = isFocused(s);
@@ -435,7 +699,7 @@ Duckstruct.Lib.Window =
       if (s.at) put(s, POINTER_LEFT, []);
       s.at = null;
       s.display = s.canvas.style.display;
-      s.canvas.style.display = "none";
+      s.canvas.style.display = s.tree.style.display = "none";
     }
 
     function close(handle) {
@@ -446,6 +710,7 @@ Duckstruct.Lib.Window =
         s.stop.abort();
         s.sizes.disconnect();
         s.box.remove();
+        s.tree.remove();
         if (!s.given) s.canvas.remove();
         else {
           // It's as the page had it, for another window.
@@ -464,6 +729,7 @@ Duckstruct.Lib.Window =
       var s = windows.get(handle);
       if (!s) return 0;
       if (s.canvas && s.visible && (s.moved || globalThis.devicePixelRatio !== s.latest.scale)) remeasure(s);
+      if (s.canvas && s.visible) placeTree(s);
       return s.queue.length;
     }
 
@@ -511,14 +777,16 @@ Duckstruct.Lib.Window =
     // Copying as pages did before there was a clipboard for them: what's still there without HTTPS.
     function copyAsOnce(s, text) {
       var was = document.activeElement;
+      s.moving = true;
       s.box.value = text;
       s.box.select();
       var done = false;
       try {
         done = document.execCommand("copy");
       } catch (e) {}
-      s.box.value = "";
       if (was && was !== s.box && was.focus) was.focus({ preventScroll: true });
+      s.moving = false;
+      fill(s);
       return done;
     }
 
@@ -534,6 +802,8 @@ Duckstruct.Lib.Window =
     // still leaves time for the rest of the page.
     function turn(handle) {
       var s = windows.get(handle);
+      // (What was typed may not be what the program made of it.)
+      if (s && s.field) fill(s);
       var asked = null;
       var timer = null;
       var begin = function (done) {
@@ -602,9 +872,11 @@ Duckstruct.Lib.Window =
         if (s.canvas && s.typing !== !!on) {
           var focused = isFocused(s);
           s.typing = !!on;
+          s.composes = false;
           compose(s, "", 0);
-          s.box.value = "";
-          if (focused) listener(s).focus({ preventScroll: true });
+          hide(s);
+          fill(s);
+          if (focused) takeKeys(s);
         }
         return 1;
       },
@@ -654,6 +926,25 @@ Duckstruct.Lib.Window =
           copyAsOnce(s, text);
         });
         return 1;
+      },
+      describes: function (handle) {
+        return windows.has(handle) ? 1 : 0;
+      },
+      describe: describe,
+      described: function (handle) {
+        var s = windows.get(handle);
+        return s ? s.described : "";
+      },
+      // (A page's window always keeps it, and there's no system to know it by.)
+      keep_described: function (handle) {
+        return windows.has(handle) ? 1 : 0;
+      },
+      descriptions: function (handle) {
+        var s = windows.get(handle);
+        return s ? s.descriptions : 0;
+      },
+      system: function () {
+        return 0;
       },
       size: function (handle, which) {
         var s = windows.get(handle);
