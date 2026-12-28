@@ -198,6 +198,7 @@ The same code between builds, going into LLVM, with copies of the small function
   for strings, bytes, arrays, maps, tasks and channels. `drop_boxes` stays as it is: it's a loop.
 - `ds_task_new`, `_await`, `_finish` and `_stop` are never inlined (`tasks.rs`).
 - `parts.rs` cuts an optimized module into runs of functions, one part for each 10,000 instructions and 8 at most.
+  A small one is cut too: up to 4 parts of 2,500. (That was added later: see [below](#smaller-parts).)
   **How many depends on the module, never on the machine**, so that the same source gives the same program anywhere. Only
   how many are made at once depends on the processors.
 - Functions and changing globals become `hidden` rather than `internal`, and constants `linkonce_odr hidden`, as in
@@ -280,6 +281,19 @@ A unit no build has used for 30 days is removed, by a build that makes others, o
 
 An incremental build is made whole where `parts.rs` would make one object (debug info isn't accepted with it): a sanitizer, a
 library, and a program that links C libraries of its own.
+
+### Smaller parts
+
+At 10,000 instructions a part, a program that prints a [table](dataframe.md) or groups its rows was made whole, on one processor. Now it's as in the middle column:
+
+| Building, on 4 processors | One for each 10,000 | Up to 4 of 2,500 | One for each 2,500 |
+|---|--:|--:|--:|
+| Printing a table | 0.53 s | 0.48 s | 0.48 s |
+| Sorting it | 0.76 s | 0.63 s | 0.63 s |
+| Grouping it | 0.92 s | 0.74 s | 0.74 s |
+| The test of all that groups can do | 2.47 s | 2.49 s | 2.62 s |
+
+It takes 2 to 6% more of the processors' time. More than 4 small parts are slower, as each reads the whole module, so past that it's 10,000 each as before, and `vector-db` takes what it did.
 
 ## Tests
 

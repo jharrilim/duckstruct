@@ -377,7 +377,10 @@ impl Calendar for DateTime {
   f to_iso(self) = {
     let year = if self.year >= 0 && self.year <= 9999 { __pad(self.year, 4) }
       else { (if self.year < 0 { "-" } else { "+" }) + __pad(if self.year < 0 { 0 - self.year } else { self.year }, 6) }
-    year + __render(self, "-%m-%dT%H:%M:%S.%3f") + (if self.offset == 0 { "Z" } else { __offset_text(self.offset, true) })
+    // (Not by `format`, all of which a program that only logs the time would have.)
+    let date = year + "-" + __pad(self.month, 2) + "-" + __pad(self.day, 2)
+    let clock = __pad(self.hour, 2) + ":" + __pad(self.minute, 2) + ":" + __pad(self.second, 2) + "." + __pad(self.millisecond, 3)
+    date + "T" + clock + (if self.offset == 0 { "Z" } else { __offset_text(self.offset, true) })
   }
 
   // The same instant in UTC, where the program runs, or at another offset.

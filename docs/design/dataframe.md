@@ -193,7 +193,17 @@ A million rows, natively, in ms, best of 7:
 
 Behind in two: a map with 100,000 keys, and `describe`, which sorts each column where pandas only finds the quartiles.
 
-A program that prints a small table compiles in 0.7 s, one that sorts it too in 0.9, and one that groups it in 1.4: which aggregates it uses is only known as it runs, so it has them all.
+**What it costs to compile** came later. A program that groups a small table took 1.36 s, where one that prints it took 0.63: `group_by` went by a name for each aggregate, so every program that groups
+had all eleven. Now an `Aggregate` has the function that does its work, and a program only those it names. Two more things were quicker for all of them:
+
+| | Prints | Sorts | Groups |
+|---|--:|--:|--:|
+| Before | 0.63 s | 0.86 s | 1.36 s |
+| Each `Aggregate` with its function | 0.63 s | 0.86 s | 1.04 s |
+| `DateTime.to_iso` written without `format`, which a table's times took all of | 0.53 s | 0.76 s | 0.94 s |
+| Small programs' objects [made in parts](optimized-builds.md#smaller-parts) | 0.48 s | 0.63 s | 0.74 s |
+
+Groups are worked out as quickly as before. The rest is LLVM going over the code there is, with no pass or function that stands out. Keeping its helpers from being inlined gained 8% at most.
 
 3,000 random tables gave what pandas does, for the aggregates, `sort_by`, `distinct` and `drop_missing`: with nothing missing, some and all, one key and three, and no rows for sorting.
 (pandas was given a key of its own for what's missing, as it leaves those rows out of groups.)
