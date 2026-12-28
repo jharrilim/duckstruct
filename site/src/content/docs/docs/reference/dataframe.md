@@ -281,6 +281,17 @@ Returns the table without the columns `names`.
 
 **Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called one of those.
 
+#### `DataFrame.drop_missing`
+
+```duckstruct nocheck
+f drop_missing(self, names: [string]): Result<DataFrame, DataFrameError>
+```
+
+Returns the rows with nothing missing from the columns `names`, as in SQL's `where x is not null`. For all columns, that's
+`table.drop_missing(table.names())`.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called one of those.
+
 #### `DataFrame.f64s`
 
 ```duckstruct nocheck
@@ -308,6 +319,56 @@ let count = sales.i64s("count")?
 
 // What they came to: an ordinary loop over ordinary arrays.
 print(for i in 0..sales.length() |0.0| |total| total + price[i] * (count[i] as f64))   // 47.5
+```
+
+#### `DataFrame.fill_missing`
+
+```duckstruct nocheck
+f fill_missing(self, name: string, value: number | string | boolean): Result<DataFrame, DataFrameError>
+```
+
+Returns the table with `value` wherever the column `name` has nothing. Afterwards [`f64s`](#dataframef64s) and the like
+can take the column out.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`, and `WrongKind` when `value` isn't
+what the column holds, even if nothing's missing. That's so for 0.5 and a column of whole numbers.
+
+```duckstruct
+use dataframe::{ DataFrame, Column }
+
+let ducks = DataFrame::new([
+  ("name", Column::strings(["Daisy", "Donald"])),
+  ("weight", Column::optional_f64s([Option::Some { value: 1.5 }, Option::None])),
+])?
+print(ducks.fill_missing("weight", 2)?.f64s("weight")?)      // [1.5, 2]
+print(ducks.drop_missing(["weight"])?.strings("name")?)      // ["Daisy"]
+```
+
+#### `DataFrame.filter`
+
+```duckstruct nocheck
+f filter(self, keep: f(i32): boolean): DataFrame
+```
+
+Returns the rows whose place `keep` returns `true` for, in the order they were in.
+
+Take the columns that it asks about out first, and `keep` can be anything written in Duckstruct. See
+[Columns, and the table they're from](#columns-and-the-table-theyre-from).
+
+```duckstruct
+use dataframe::{ DataFrame, Column }
+
+let sales = DataFrame::new([
+  ("shop", Column::strings(["Oslo", "Bergen", "Oslo"])),
+  ("price", Column::f64s([2.5, 4.0, 1.5])),
+])?
+
+let shop = sales.strings("shop")?
+let price = sales.f64s("price")?
+print(sales.filter(f(i) = shop[i] == "Oslo" && price[i] > 2.0))
+// shop  price
+// Oslo    2.5
+// 1 row
 ```
 
 #### `DataFrame.head`
@@ -511,6 +572,32 @@ Returns the times of the column `name`, one for each row. They're in ms since 19
 `WrongKind` when it holds something else, and `Missing` when some of its rows have nothing in it: use
 [`optional_times`](#dataframeoptional_times) for those.
 
+#### `DataFrame.with`
+
+```duckstruct nocheck
+f with(self, name: string, column: Column): Result<DataFrame, DataFrameError>
+```
+
+Returns the table with `column` called `name`: in place of the one that's called so, or after the others.
+
+**Errors:** [`DataFrameError::Length`](#dataframeerror) when `column` isn't as long as the table. (A table without columns takes
+one of any length.)
+
+```duckstruct
+use dataframe::{ DataFrame, Column }
+
+let sales = DataFrame::new([("price", Column::f64s([2.5, 4.0])), ("count", Column::i64s([10, 3]))])?
+
+let price = sales.f64s("price")?
+let count = sales.i64s("count")?
+let total = for i in 0..sales.length() { price[i] * (count[i] as f64) }
+print(sales.with("total", Column::f64s(total))?)
+// price  count  total
+//   2.5     10     25
+//     4      3     12
+// 2 rows
+```
+
 ### `DataFrameError`
 
 ```duckstruct nocheck
@@ -536,6 +623,25 @@ pub enum Kind { F64, I64, Boolean, String, Time }
 What a column holds. A `Time` is an `f64`, in ms since 1970 began in UTC, that's written as a date.
 
 ## Notes
+
+### Columns, and the table they're from
+
+`table.f64s("price")` is an ordinary array, which knows nothing of the table. It's as the table was: after a
+[`filter`](#dataframefilter) the rows that are left are at other places, so **take the columns out again from the new table**. An array
+from before is longer, and would silently be read at the wrong row:
+
+```duckstruct
+use dataframe::{ DataFrame, Column }
+
+let table = DataFrame::new([("n", Column::i64s([1, 2, 3]))])?
+let n = table.i64s("n")?
+let large = table.filter(f(i) = n[i] > 1i64)
+
+print(n[0])                    // 1, which isn't in `large`
+print(large.i64s("n")?[0])     // 2
+```
+
+It's also what makes a filter quick: the name is looked up once, not for each row.
 
 ### How a table is written
 

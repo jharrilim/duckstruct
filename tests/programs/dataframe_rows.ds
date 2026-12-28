@@ -1,0 +1,48 @@
+// Rows kept, columns added, and what is missing filled in or left out.
+use dataframe::{ DataFrame, DataFrameError, Column, Kind }
+struct Input { names: [Option<string>], ages: [Option<i64>], scores: [Option<f64>] }
+let input = Input::decode("{\"names\": [\"Daisy\", \"Donald\", null, \"Scrooge\"], \"ages\": [3, null, 7, 41], \"scores\": [1.5, null, 0, -22.25]}")?
+f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+let t = DataFrame::new([
+  ("name", Column::optional_strings(input.names)),
+  ("age", Column::optional_i64s(input.ages)),
+  ("score", Column::optional_f64s(input.scores)),
+  ("n", Column::i64s([1, 2, 3, 4])),
+])?
+let n = t.i64s("n")?
+print(t.filter(f(i) = n[i] % 2i64 == 1i64))
+print(t.filter(f(i) = false))
+print(t.filter(f(i) = true) == t)
+print(t.with("twice", Column::i64s(for x in n { x * 2 }))?)
+print(t.with("age", Column::f64s([1.5, 2.5, 3.5, 4.5]))?)
+print(why(t.with("x", Column::i64s([1]))))
+print(DataFrame::new([])?.with("x", Column::i64s([1]))?)
+print(t.drop_missing(["name"])?)
+print(t.drop_missing(t.names())?)
+print(t.drop_missing([])? == t)
+print(why(t.drop_missing(["x"])))
+print(t.fill_missing("name", "?")?.fill_missing("age", 0)?.fill_missing("score", 0.5)?)
+print(why(t.fill_missing("age", 0.5)))
+print(why(t.fill_missing("age", "a")))
+print(why(t.fill_missing("name", 1)))
+print(why(t.fill_missing("n", true)))
+print(why(t.fill_missing("x", true)))
+print(t.fill_missing("age", 9007199254740993i64)?.i64s("age")?)
+print(t.fill_missing("n", 1)? == t)
+print(why(t.fill_missing("age", 0.0 / 0.0)))
+print(why(t.fill_missing("age", 1e300)))
+print(why(t.fill_missing("age", 9223372036854775808.0)))
+print(t.fill_missing("score", 0.0 / 0.0)?.f64s("score")?)
+// Two columns with some missing, and a column that's whole once the others are gone.
+print(t.drop_missing(["name", "score"])?.i64s("n")?)
+print(t.filter(f(i) = n[i] == 1i64).column("age")? == Column::i64s([3]))
+let flags = DataFrame::new([
+  ("on", Column::optional_booleans([Option::Some { value: true }, Option::None])),
+  ("at", Column::optional_times([Option::None, Option::Some { value: 1000.0 }])),
+])?
+print(flags.fill_missing("on", false)?.fill_missing("at", 0)?)
+print(why(flags.fill_missing("at", "now")))
+// The order they were in, and a filter of a filter.
+let few = t.filter(f(i) = n[i] > 1i64)
+let left = few.i64s("n")?
+print(few.filter(f(i) = left[i] != 3i64).i64s("n")?)

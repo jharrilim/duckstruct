@@ -124,6 +124,21 @@ impl Column {
   // How many of its rows have nothing in it.
   f missing(self): i32 = for x in self.there |0| |n| if x { n } else { n + 1 }
 
+  // Its rows at `places`, in that order.
+  f __taken(self, places: [i32]): Column {
+    let there = self.there
+    __column(
+      match self.values {
+        __Values::F64 { all } => __Values::F64 { all: for i in places { all[i] } },
+        __Values::I64 { all } => __Values::I64 { all: for i in places { all[i] } },
+        __Values::Boolean { all } => __Values::Boolean { all: for i in places { all[i] } },
+        __Values::String { all } => __Values::String { all: for i in places { all[i] } },
+        __Values::Time { all } => __Values::Time { all: for i in places { all[i] } },
+      },
+      if there.length() == 0 { [] } else { for i in places { there[i] } },
+    )
+  }
+
   // Its rows from `start` up to `end`.
   f slice(self, start: i32, end: i32): Column = __column(
     match self.values {
@@ -297,6 +312,58 @@ impl DataFrame {
     DataFrame { names: self.names.set(at, to), columns: self.columns, rows: self.rows }
   }
 
+  // With `column` called `name`: in place of the one that's called so, or after the others.
+  f with(self, name: string, column: Column): Result<DataFrame, DataFrameError> {
+    let rows = if self.names.length() == 0 { column.length() } else { self.rows }
+    if column.length() != rows {
+      __err(DataFrameError::Length { name, expected: rows, found: column.length() })?
+    }
+    let at = self.__find(name)
+    if at < 0 {
+      DataFrame { names: self.names.push(name), columns: self.columns.push(column), rows }
+    } else {
+      DataFrame { names: self.names, columns: self.columns.set(at, column), rows }
+    }
+  }
+
+  // The rows whose place `keep` says to.
+  f filter(self, keep: f(i32): boolean): DataFrame =
+    self.__taken(for i in 0..self.rows where keep(i) { i })
+
+  f __taken(self, places: [i32]): DataFrame = DataFrame {
+    names: self.names,
+    columns: for c in self.columns { c.__taken(places) },
+    rows: places.length(),
+  }
+
+  // The rows with nothing missing from the columns `names`.
+  f drop_missing(self, names: [string]): Result<DataFrame, DataFrameError> {
+    let columns = for name in names { self.column(name)? }
+    let some = for c in columns where c.there.length() > 0 { c.there }
+    if some.length() == 0 {
+      self
+    } else {
+      let all = for there in some.slice(1, some.length()) |some[0]| |all| {
+        for i in 0..self.rows { all[i] && there[i] }
+      }
+      self.filter(f(i) = all[i])
+    }
+  }
+
+  // With `value` where the column `name` is missing one.
+  f fill_missing(
+    self,
+    name: string,
+    value: number | string | boolean,
+  ): Result<DataFrame, DataFrameError> {
+    let at = self.__place(name)?
+    DataFrame {
+      names: self.names,
+      columns: self.columns.set(at, __filled_with(name, self.columns[at], value)?),
+      rows: self.rows,
+    }
+  }
+
   // The rows from `start` up to `end`, as many of them as there are.
   f slice(self, start: i32, end: i32): DataFrame {
     let from = __within(start, self.rows)
@@ -344,6 +411,58 @@ f __wrong(
   expected: string,
   column: Column,
 ): DataFrameError = DataFrameError::WrongKind { name, expected, found: column.kind() }
+
+// `column` with `value` where it's missing one. It has to be of the column's kind, whether or not any is.
+f __filled_with(
+  name: string,
+  column: Column,
+  value: number | string | boolean,
+): Result<Column, DataFrameError> {
+  let there = column.there
+  let wrong = DataFrameError::WrongKind { name, expected: __said(value), found: column.kind() }
+  match column.values {
+    __Values::F64 { all } => match value {
+      number => __full(__Values::F64 { all: __in_place(all, there, value as f64) }),
+      _ => __no_column(wrong)?,
+    },
+    __Values::Time { all } => match value {
+      number => __full(__Values::Time { all: __in_place(all, there, value as f64) }),
+      _ => __no_column(wrong)?,
+    },
+    __Values::I64 { all } => match value {
+      // (2^63 is past the last `i64`, and would be made that one.)
+      number => if ((value as i64) as f64) == (value as f64)
+        && (value as f64) < 9223372036854775808.0 {
+        __full(__Values::I64 { all: __in_place(all, there, value as i64) })
+      } else {
+        __no_column(DataFrameError::WrongKind { name, expected: "${value}", found: Kind::I64 })?
+      },
+      _ => __no_column(wrong)?,
+    },
+    __Values::Boolean { all } => match value {
+      boolean => __full(__Values::Boolean { all: __in_place(all, there, value) }),
+      _ => __no_column(wrong)?,
+    },
+    __Values::String { all } => match value {
+      string => __full(__Values::String { all: __in_place(all, there, value) }),
+      _ => __no_column(wrong)?,
+    },
+  }
+}
+
+f __no_column(error: DataFrameError): Result<Column, DataFrameError> = Result::Err { error }
+
+f __said(value: number | string | boolean): string = match value {
+  number => "numbers",
+  boolean => "booleans",
+  string => "strings",
+}
+
+f __in_place(all, there: [boolean], value) = if there.length() == 0 {
+  all
+} else {
+  for i in 0..all.length() { if there[i] { all[i] } else { value } }
+}
 
 // An error if some of `column` is missing.
 f __none_missing(name: string, column: Column): Result<boolean, DataFrameError> {
