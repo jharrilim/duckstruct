@@ -255,7 +255,7 @@ impl Window {
   f pixels(self): Size = Size { width: __window_size(self.handle, 3) as i32, height: __window_size(self.handle, 4) as i32 }
 
   // How the user has their system set, as of the last `events()`. In a hidden window it's as `send` last had it. What the system
-  // doesn't say is as usual: natively only `dark` is known.
+  // doesn't say is as usual.
   f preferences(self): Preferences = {
     let part = f(i: number): f64 = __window_preference(self.handle, i) as f64
     __preferences(part(0), part(1), part(2))

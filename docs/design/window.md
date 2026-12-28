@@ -196,13 +196,21 @@ than an `Option`, as a program would do the same for both.
 In a page they're CSS's (`prefers-color-scheme`, `prefers-contrast: more` or `forced-colors`), and the size of `font: medium` over 16, which is what the browser's own setting changes. They're looked
 up at each `events()`, which takes about 5 µs in Chromium and needs no listeners.
 
-Natively SDL says light or dark, and tells of a change. It has nothing for contrast or the size of text (3.4). Each system has its own way to ask: `NSWorkspace` on a Mac, and on Linux the desktop
-portal's settings (`org.freedesktop.appearance`), over D-Bus. Those are left until they're wanted.
+Natively SDL says light or dark. It has nothing for contrast or the size of text (3.4), so `preferences.c` asks each system:
+
+- **Linux:** the desktop portal's settings, over D-Bus, which is where SDL has dark from: `contrast` of `org.freedesktop.appearance`, and GNOME's own `text-scaling-factor`. libdbus is loaded with
+  `dlopen`, as SDL is, and does without when it's not there. The connection is one of its own, as SDL's can't be had. It asks as the first window opens, and waits for up to 0.3 s, so that the first
+  frame is right; an answer that's later comes as a change. After that it's told of changes. A look at each `events()` takes about 1 µs.
+- **macOS:** `accessibilityDisplayShouldIncreaseContrast`, by the Objective-C runtime. There's nothing public to ask for the size of text.
+
+On X11, GNOME puts the size of text into the screen's dots per inch (`Xft.dpi`), and SDL takes that for the window's scale. So all is larger there already, and `text_scale` stays 1, or text would be
+larger twice.
 
 ## How it works
 
 - **`window.c`:** a table of windows with generations, as `sqlite.c` has of databases. Linked,
   with `-ldl` on Linux, into programs that use the module.
+- **`preferences.c`:** what the system knows of the user's preferences and SDL doesn't, for `window.c`.
 - **Lowering:** each leaf (`__window_open`, ...) is an `Op::Window(WindowOp, args)`, a call of
   `ds_window_<op>` (`llvm/window.rs`).
 - **`window.ds`:** the types, and turning the runtime's numbers into them and back. An event
@@ -223,7 +231,9 @@ portal's settings (`org.freedesktop.appearance`), over D-Bus. Those are left unt
 - `tests/browser/programs/window_page.ds`: a page's events as the window's, what's drawn, text, pasting, the page's own
   canvas, and closing. Those in memory run on JavaScript too, as `ui`'s do.
 - `tests/browser/programs/window_preferences.ds`: the browser turned dark with more contrast while a page is open. `window_calls_sdl` has the system's look turned.
-- By hand, in Chromium: a larger size of text, and forced colours. With SDL 3.4.22 on a virtual X11 display, and a script in place of the desktop portal: dark from the start, and turned while a window is open. Not on macOS, nor with a real desktop.
+- By hand, in Chromium: a larger size of text, and forced colours. With SDL 3.4.22 on a virtual X11 display, and on a virtual Wayland one (Weston), and a script in place of the desktop portal: dark, more contrast and larger text from the start, and changed while a window is open. Not on macOS, where only
+  the call to a made-up Objective-C runtime was tried, nor with a real desktop.
+- `window_asks_the_desktop`: a stand-in for libdbus and the desktop (`tests/sdl/dbus.c`), on Wayland and X11, and a desktop that knows nothing or never answers.
 - By hand, in Chromium with real input (Playwright): the brick breaker, at 150% a page that writes down each event, and at
   200% `examples/todo`. An input method's text, and copying to the system's clipboard and pasting from it, were among them. Not in
   Firefox or Safari, nor on a phone.

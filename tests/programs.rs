@@ -2724,6 +2724,81 @@ print(got.outer > 0)
   assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
 }
 
+/// What `window` asks a Linux desktop of the user's preferences, over D-Bus, with stand-ins for it
+/// (`tests/sdl/dbus.c`) and for SDL: how they are as the window opens and as they change; that X11, where
+/// larger text is in the window's scale already, has none of its own; and a desktop that knows none, or never answers.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn window_asks_the_desktop() {
+  let program = Program {
+    name: "window_asks_the_desktop".to_string(),
+    modules: Vec::new(),
+    source: r#"use window::{ Window, Event }
+
+let win = Window::open("one", 32, 24)?
+print(win.preferences())
+for i in 0..6 {
+  print(for e in win.events() where match e { Event::PreferencesChanged => true, _ => false } e)
+}
+print(win.preferences())
+"#
+    .to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  for (source, library) in [("sdl3.c", "libSDL3.so.0"), ("dbus.c", "libdbus-1.so.3")] {
+    let built = Command::new("cc")
+      .args(["-shared", "-fPIC", "-o"])
+      .arg(dir.path().join(library))
+      .arg(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+          .join("tests/sdl")
+          .join(source),
+      )
+      .status()
+      .expect("run cc");
+    assert!(built.success(), "{} doesn't compile", source);
+  }
+  let run = |system: &str, desktop: &str| {
+    let log = dir.path().join("log.txt");
+    let _ = fs::remove_file(&log);
+    let out = Command::new(&exe)
+      .env("LD_LIBRARY_PATH", dir.path())
+      .env("SDL_LOG", &log)
+      .env("SDL_SYSTEM", system)
+      .env("DESKTOP", desktop)
+      .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere")
+      .output()
+      .expect("run the program");
+    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    let log = fs::read_to_string(&log).unwrap_or_default();
+    let sdl = ["hint", "init", "window", "renderer", "destroy", "quit"];
+    let log = log
+      .lines()
+      .filter(|l| !sdl.iter().any(|w| l.starts_with(w)));
+    format!(
+      "{}--- D-Bus ---\n{}",
+      said,
+      log.collect::<Vec<_>>().join("\n")
+    )
+  };
+  insta::assert_snapshot!("window_asks_the_desktop", run("wayland", "gnome"));
+  insta::assert_snapshot!("window_asks_the_desktop_on_x11", run("x11", "gnome"));
+  for desktop in ["bare", "silent"] {
+    let said = run("wayland", desktop);
+    let usual = "Preferences { dark: false, high_contrast: false, text_scale: 1 }\n";
+    assert!(
+      said.starts_with(usual) && !said.contains("high_contrast: true"),
+      "{}: {}",
+      desktop,
+      said
+    );
+  }
+}
+
 /// `window` with a stand-in for SDL (`tests/sdl/sdl3.c`), which a program loads as it would the
 /// real one: what it's asked for to open windows and show images in them, and what its events
 /// become. Then what the program says with no screen, with an SDL that has too little, and on a
@@ -2827,6 +2902,9 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       .env("LD_LIBRARY_PATH", sdl)
       .env("SDL_LOG", &log)
       .env("LC_ALL", "C.UTF-8")
+      // (Not what the desktop here has.)
+      .env_remove("DBUS_SESSION_BUS_ADDRESS")
+      .env_remove("XDG_RUNTIME_DIR")
       .envs(env.iter().copied())
       .output()
       .expect("run the program");

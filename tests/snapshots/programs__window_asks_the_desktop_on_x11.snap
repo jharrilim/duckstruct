@@ -1,0 +1,24 @@
+---
+source: tests/programs.rs
+expression: "run(\"x11\", \"gnome\")"
+---
+Preferences { dark: false, high_contrast: true, text_scale: 1 }
+[]
+[Event::PreferencesChanged { preferences: Preferences { dark: false, high_contrast: false, text_scale: 1 } }]
+[]
+[]
+[Event::PreferencesChanged { preferences: Preferences { dark: true, high_contrast: true, text_scale: 1 } }]
+[]
+Preferences { dark: true, high_contrast: true, text_scale: 1 }
+--- D-Bus ---
+bus 0
+exit with it 0
+match type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged'
+ask org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Settings.Read
+41: org.freedesktop.appearance contrast
+ask org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Settings.Read
+42: org.gnome.desktop.interface text-scaling-factor
+cursor 0
+point 0
+close
+let go

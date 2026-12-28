@@ -136,7 +136,7 @@ f preferred(win: Window, size: number = 16): Theme
 
 Returns the one of these themes that's as the user has their [system set](../window/#windowpreferences): light, dark or high contrast. `size` is made larger as they have text.
 
-Natively only a dark look is known, so let people choose the rest in the program. Set it before each frame, for the interface to turn when the system does:
+[Not every system says all of it](../window/#windowpreferences), so let people choose in the program too. Set it before each frame, for the interface to turn when the system does:
 
 ```duckstruct nocheck
 let ui = ui.set_theme(Theme::preferred(win)).begin(win)

@@ -524,8 +524,12 @@ Returns how the user has their [system set](#preferences), as of the last [`even
 
 | | `dark` | `high_contrast` | `text_scale` |
 | --- | --- | --- | --- |
-| A native window | The system's | Not known | Not known |
+| On Linux | The desktop's | The desktop's | GNOME's, on Wayland |
+| On macOS | The system's | The system's | Not known |
 | In a page | The browser's | The browser's | The browser's size for text, as 1 for 16 pixels |
+
+On Linux it's what the desktop says by its portal (`xdg-desktop-portal`). In a window on X11, `text_scale` stays 1: a desktop that has larger text there has it in the window's
+[`scale`](#windowscale), which makes all that's in the window larger.
 
 When the user changes one, an [`Event::PreferencesChanged`](#event) comes. A [hidden window](#windowhidden) has what [`send`](#windowsend) gave it last in one.
 
@@ -868,7 +872,7 @@ pub f update(win: Window, seen: i32): i32 = {
 ### What it doesn't do yet
 
 - Telling a screen reader what's in a native window.
-- Knowing natively whether the user wants more contrast or larger text.
+- Knowing how large the user wants text on macOS.
 - Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, full screen and gamepads.
 
 ## See also

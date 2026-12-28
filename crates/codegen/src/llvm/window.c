@@ -3,7 +3,8 @@
  * into a program that uses `window`.
  *
  * - SDL 3 does what's different on each system. It's loaded when the first window is opened, by
- *   `sdl.c`, which goes before this.
+ *   `sdl.c`, which goes before this. What it doesn't know of the user's preferences is `preferences.c`'s,
+ *   between the two.
  * - Open windows are a table of slots. A handle is a slot's index plus 1, plus 65536
  *   times the slot's generation, which goes up each time the slot is freed: so 0 is never
  *   one, and a closed handle never names the window that takes its slot next.
@@ -91,7 +92,6 @@ typedef union {
 
 enum {
   SDL_EVENT_QUIT = 0x100,
-  SDL_EVENT_SYSTEM_THEME_CHANGED = 0x108,
   SDL_EVENT_WINDOW_EXPOSED = 0x204,
   SDL_EVENT_WINDOW_RESIZED = 0x206,
   SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED = 0x207,
@@ -210,7 +210,7 @@ enum held { SHIFT = 1, CTRL = 2, ALT = 4, META = 8 };
 typedef struct { double w, h, scale, pixels_w, pixels_h; } measures;
 
 /* How the user has the system set: whether dark, whether with more contrast, and how much larger text is. SDL only
- * knows the first. */
+ * knows the first, and preferences.c the others. */
 typedef struct { double dark, high_contrast, text_scale; } preferences;
 
 #define FIELDS 5
@@ -239,6 +239,7 @@ typedef struct {
   int composing;    /* as of the events put in */
   int cursor;       /* the pointer's shape in it */
   double per_unit;
+  int has_text_scaled; /* on X11, where `per_unit` has how much larger text is in it */
   measures size;   /* as of the events taken out */
   measures latest; /* as of those put in */
   preferences preferred, latest_preferred; /* the same */
@@ -302,6 +303,7 @@ static void at_exit(void) {
   close_all();
   if (started && on_first_thread()) {
     /* (`audio.c` may still have SDL open.) */
+    stop_wishing();
     sdl.QuitSubSystem(SDL_INIT_VIDEO);
     if (!sdl.WasInit(0)) sdl.Quit();
   }
@@ -406,7 +408,10 @@ static measures measure(slot *s) {
   return now;
 }
 
-static double is_dark(void) { return sdl.GetSystemTheme() == SDL_SYSTEM_THEME_DARK; }
+static preferences preferences_now(slot *s) {
+  wishes also = wished();
+  return (preferences){sdl.GetSystemTheme() == SDL_SYSTEM_THEME_DARK, also.high_contrast, s->has_text_scaled ? 1 : also.text_scale};
+}
 
 double ds_window_open(const char *title, double w, double h, double resizable, double visible) {
   if (!start()) return 0;
@@ -429,7 +434,9 @@ double ds_window_open(const char *title, double w, double h, double resizable, d
   }
   s->id = sdl.GetWindowID(s->window);
   s->size = s->latest = measure(s);
-  s->preferred.dark = s->latest_preferred.dark = is_dark();
+  /* A desktop has X11 programs make text larger by what it says a screen's dots are, which SDL takes for its scale. */
+  s->has_text_scaled = sdl.GetNumberProperty(sdl.GetWindowProperties(s->window), "SDL.window.x11.window", 0) != 0;
+  s->preferred = s->latest_preferred = preferences_now(s);
   return handle;
 }
 
@@ -558,16 +565,6 @@ static void take(const SDL_Event *from) {
       if (slots[i].open && slots[i].window) put(&slots[i], CLOSE_REQUESTED);
     return;
   }
-  if (from->of.type == SDL_EVENT_SYSTEM_THEME_CHANGED) {
-    for (int64_t i = 0; i < slot_count; i++) {
-      slot *s = &slots[i];
-      if (!s->open || !s->window || s->latest_preferred.dark == is_dark()) continue;
-      s->latest_preferred.dark = is_dark();
-      event *e = put(s, PREFERENCES_CHANGED);
-      memcpy(e->fields, &s->latest_preferred, sizeof(preferences));
-    }
-    return;
-  }
   if (from->of.type < SDL_EVENT_WINDOW_EXPOSED || from->of.type > SDL_EVENT_MOUSE_WHEEL) return;
   slot *s = of_id(from->of.window);
   if (!s) return;
@@ -636,6 +633,11 @@ double ds_window_gather(double handle) {
   if (s->window) {
     SDL_Event from;
     while (sdl.PollEvent(&from)) take(&from);
+    preferences now = preferences_now(s);
+    if (memcmp(&now, &s->latest_preferred, sizeof now)) {
+      s->latest_preferred = now;
+      memcpy(put(s, PREFERENCES_CHANGED)->fields, &now, sizeof now);
+    }
   }
   return (double)s->waiting;
 }
@@ -901,12 +903,6 @@ double ds_window_shown_size(double handle, double which) {
 }
 
 /* ---- Frames ---- */
-
-static double now_ms(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1000000.0;
-}
 
 /* How long a frame is, in milliseconds: the window's display's, or a 60th of a second. */
 static double period(slot *s) {
