@@ -562,6 +562,11 @@ impl TyCheck {
           Self::bind_params(d, x, bindings);
         }
       }
+      (Ty::Tuple(ds), Ty::Tuple(xs)) if ds.len() == xs.len() => {
+        for (d, x) in ds.iter().zip(xs) {
+          Self::bind_params(d, x, bindings);
+        }
+      }
       (Ty::Object(Some(df)), Ty::Object(Some(xf))) => {
         for (k, d) in df {
           if let Some(x) = xf.get(k) {

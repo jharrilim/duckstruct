@@ -1,0 +1,188 @@
+
+// ---- FLAC (RFC 9639) ----
+
+// `n` of the same number.
+f __all_of(value: i32, n: i32): [i32] = (for _ in 0..n { value })
+
+// The 25 bits from place `p` on, the first highest, with 0s after the end.
+f __high_bits(data: bytes, p: i32): i32 = {
+  let at = p >> 3
+  if at + 4 <= data.length() { (data.read_u32_be(at) >> (7 - (p & 7))) as i32 & 33554431 } else {
+    let whole = for i in 0..4 |0 as u32| |sum| (sum << 8) | (if at + i < data.length() { data[at + i] as u32 } else { 0u32 })
+    (whole >> (7 - (p & 7))) as i32 & 33554431
+  }
+}
+// `n` of them, 25 or fewer.
+f __high(data: bytes, p: i32, n: i32): i32 = __high_bits(data, p) >> (25 - n)
+// A number of `n` bits, 32 or fewer, with a sign.
+f __signed(data: bytes, p: i32, n: i32): i32 = if n == 0 { 0 } else {
+  let all = if n <= 16 { __high(data, p, n) as u32 } else { ((__high(data, p, 16) as u32) << (n - 16)) | (__high(data, p + 16, n - 16) as u32) }
+  // (Its highest bit put where an `i32` has its sign, and back.)
+  let top = all << (32 - n)
+  (if top >= 2147483648u32 { -(((~top) >> (32 - n)) as i32) - 1 } else { (top >> (32 - n)) as i32 })
+}
+
+// How long an ID3 tag at the start is, which any of these files can have before it.
+f __after_id3(data: bytes): i32 = if data.length() < 10 || data.slice(0, 3) != b"ID3" { 0 } else {
+  let size = for i in 6..10 |0| |sum| (sum << 7) | ((data[i] as i32) & 127)
+  10 + size + (if ((data[5] as i32) & 16) != 0 { 10 } else { 0 })
+}
+
+// How each 8 bits change a checksum of 16.
+let __CRC16 = for i in 0..256 { for _ in 0..8 |i << 8| |c| ((c << 1) ^ (if (c & 32768) != 0 { 32773 } else { 0 })) & 65535 }
+f __crc16(data: bytes, from: i32, to: i32): i32 = for i in from..to |0| |c| ((c << 8) & 65535) ^ __CRC16[(c >> 8) ^ (data[i] as i32)]
+
+struct Flac { rate: i32, channels: i32, bits: i32, total: f64 }
+// One frame: its samples, and where the next starts; or below 0, -1 when it's damaged and -2 when the file ends in it.
+struct Frame { pcm: bytes, count: i32, next: i32 }
+f __no_frame(why: i32): Frame = Frame { pcm: b"", count: 0, next: why }
+
+f __flac(data: bytes): Result<Sound, AudioError> = {
+  let start = __after_id3(data)
+  let n = data.length()
+  // What's before the sound, in blocks: the first says how it is.
+  let (info, at, is_last) = while !is_last |(Flac { rate: 0, channels: 0, bits: 0, total: 0.0 }, start + 4, false)| |(info, at, is_last)| {
+    if at + 4 > n { (info, n, true) } else {
+      let (kind, size) = ((data[at] as i32) & 127, (data.read_u32_be(at) & 16777215u32) as i32)
+      let next = at + 4 + size
+      let ends = (data[at] as i32) >= 128 || next > n
+      if kind == 0 && size >= 34 && next <= n {
+        let some = data.read_u32_be(at + 14)
+        (Flac {
+          rate: (some >> 12) as i32, channels: ((some >> 9) as i32 & 7) + 1, bits: ((some >> 4) as i32 & 31) + 1,
+          total: ((some & 15u32) as f64) * 4294967296.0 + (data.read_u32_be(at + 18) as f64),
+        }, next, ends)
+      } else { (info, next, ends) }
+    }
+  }
+  if info.rate == 0 { __bad("it doesn't say how its samples are") }
+  else if info.rate < 1000 || info.rate > 384000 { __bad("it has ${info.rate} samples a second, and from 1,000 to 384,000 can be read") }
+  else if info.bits > 24 { __bad("its samples have ${info.bits} bits, which can't be read") }
+  else {
+    let (pcm, count, at) = while at >= 0 && at < n && (info.total == 0.0 || count < info.total) |(b"", 0.0, at)| |(pcm, count, at)| {
+      let frame = __flac_frame(data, at, info)
+      (pcm + frame.pcm, count + (frame.count as f64), if frame.next < 0 && !__is_flac_frame(data, at) && info.total == 0.0 && count > 0.0 { n } else { frame.next })
+    }
+    if at == -1 { __bad("it's damaged") } else if count == 0.0 { __bad("it has no samples") } else { Result::Ok { value: Sound { rate: info.rate, channels: info.channels, pcm } } }
+  }
+}
+
+f __is_flac_frame(data: bytes, at: i32): boolean = at + 2 <= data.length() && ((data.read_u16_be(at) as i32) & 65534) == 65528
+
+f __flac_frame(data: bytes, at: i32, info: Flac): Frame = {
+  let n = data.length()
+  if at + 6 > n { __no_frame(-2) } else if !__is_flac_frame(data, at) { __no_frame(-1) } else {
+    let (sizes, how) = (data[at + 2] as i32, data[at + 3] as i32)
+    // Which frame it is, in as many bytes as UTF-8 would have.
+    let first = data[at + 4] as i32
+    let more = if first < 192 { 0 } else if first < 224 { 1 } else if first < 240 { 2 } else if first < 248 { 3 } else if first < 252 { 4 } else if first < 254 { 5 } else { 6 }
+    let after = at + 5 + more
+    let (size, rate) = (sizes >> 4, sizes & 15)
+    let count = if size == 0 { 0 } else if size == 1 { 192 } else if size < 6 { 576 << (size - 2) } else if size > 7 { 256 << (size - 8) } else if size == 6 { __high(data, after * 8, 8) + 1 } else { __high(data, after * 8, 16) + 1 }
+    let after = after + (if size == 6 { 1 } else if size == 7 { 2 } else { 0 }) + (if rate == 12 { 1 } else if rate == 13 || rate == 14 { 2 } else { 0 })
+    let ways = how >> 4
+    let channels = if ways < 8 { ways + 1 } else { 2 }
+    let bits = [info.bits, 8, 12, 0, 16, 20, 24, 32][(how >> 1) & 7]
+    if count == 0 || channels != info.channels || bits != info.bits || ways > 10 { __no_frame(-1) } else {
+      // (After the header there's a checksum of it. The one at the end is of it all.)
+      let (all, p) = for c in 0..channels |([], after * 8 + 8)| |(all, p)| {
+        if p < 0 { (all, p) } else {
+          // A channel that's how two differ needs a bit more.
+          let one = __flac_channel(data, p, count, bits + (if (ways == 8 && c == 1) || (ways == 9 && c == 0) || (ways == 10 && c == 1) { 1 } else { 0 }))
+          (all.push(one.samples), one.next)
+        }
+      }
+      let end = (p + 7) >> 3
+      if p == -2 || end + 2 > n { __no_frame(-2) }
+      else if p < 0 || __crc16(data, at, end) != (data.read_u16_be(end) as i32) { __no_frame(-1) }
+      else { Frame { pcm: __flac_pcm(all, count, ways, bits), count, next: end + 2 } }
+    }
+  }
+}
+
+// The channels' samples as 16 bits, a sample of each in turn.
+f __flac_pcm(all: [[f64]], count: i32, ways: i32, bits: i32): bytes = {
+  // (Of more bits, the 16 at the top.)
+  let by = if bits > 16 { 1.0 / ((1 << (bits - 16)) as f64) } else { (1 << (16 - bits)) as f64 }
+  let as_16 = f(x: f64): i16 = { let n = (x * by).floor(); if n > 32767.0 { 32767i16 } else if n < -32768.0 { -32768i16 } else { n as i16 } }
+  if all.length() == 1 { let one = all[0]; (for i in 0..count { as_16(one[i]) }).to_le_bytes() }
+  else if all.length() == 2 {
+    let (a, b) = (all[0], all[1])
+    (for i in 0..count |[]| |out| {
+      let (x, y) = (a[i], b[i])
+      // Left and how the right differs, that and the right, or the middle of both and how they differ.
+      let left = if ways == 9 { x + y } else if ways == 10 { x - (y * -0.5).floor() } else { x }
+      let right = if ways == 8 { x - y } else if ways == 10 { x - (y * 0.5).floor() } else { y }
+      out.push(as_16(left)).push(as_16(right))
+    }).to_le_bytes()
+  } else {
+    let channels = all.length()
+    (for i in 0..count * channels { as_16(all[i % channels][i / channels]) }).to_le_bytes()
+  }
+}
+
+struct Channel { samples: [f64], next: i32 }
+
+// A channel's samples in a frame, from place `p` on, each of `bits` bits.
+f __flac_channel(data: bytes, p: i32, count: i32, bits: i32): Channel = {
+  let kind = __high(data, p, 8)
+  // Bits at the bottom that are all 0 aren't written: how many, by as many 0s and a 1.
+  let end = data.length() * 8
+  let (wasted, p) = if (kind & 1) == 0 { (0, p + 8) } else { while p < end && __high(data, p, 1) == 0 |(1, p + 8)| |(wasted, p)| (wasted + 1, p + 1) }
+  let p = if (kind & 1) == 0 { p } else { p + 1 }
+  let bits = bits - wasted
+  let kind = kind >> 1
+  if p >= end { Channel { samples: [], next: -2 } } else if bits < 1 || kind >= 64 { Channel { samples: [], next: -1 } } else {
+    let none: [f64] = []
+    // The first few as they are, for the rest to be guessed from.
+    let first = f(p: i32, n: i32): [f64] = for i in 0..n { __signed(data, p + i * bits, bits) as f64 }
+    let made = if kind == 0 { let v = __signed(data, p, bits) as f64; Channel { samples: (for _ in 0..count { v }), next: p + bits } }
+      else if kind == 1 { if p + count * bits > end { Channel { samples: none, next: -2 } } else { Channel { samples: first(p, count), next: p + count * bits } } }
+      else if kind >= 8 && kind <= 12 && kind - 8 <= count {
+        let order = kind - 8
+        __flac_guessed(data, p + order * bits, count, first(p, order), [[], [1.0], [2.0, -1.0], [3.0, -3.0, 1.0], [4.0, -6.0, 4.0, -1.0]][order], 0)
+      } else if kind >= 32 && kind - 31 <= count {
+        let order = kind - 31
+        let q = p + order * bits
+        let (size, shift) = (__high(data, q, 4) + 1, __high(data, q + 4, 5))
+        if size > 15 || shift > 15 { Channel { samples: none, next: -1 } } else {
+          __flac_guessed(data, q + 9 + order * size, count, first(p, order), for i in 0..order { __signed(data, q + 9 + i * size, size) as f64 }, shift)
+        }
+      } else { Channel { samples: none, next: -1 } }
+    if wasted == 0 { made } else { let by = (1 << wasted) as f64; Channel { samples: for x in made.samples { x * by }, next: made.next } }
+  }
+}
+
+// Samples that are each guessed from those before, by `by` of each and divided by 2 to the `shift`; what's written is how far off that is.
+// They're in parts, each with the number of low bits that are as they are: the rest is that many 0s and a 1.
+f __flac_guessed(data: bytes, p: i32, count: i32, first: [f64], by: [f64], shift: i32): Channel = {
+  let end = data.length() * 8
+  let order = first.length()
+  let (way, parts) = (__high(data, p, 2), __high(data, p + 2, 4))
+  let wide = if way == 1 { 5 } else { 4 }
+  let part = count >> parts
+  if way > 1 || (part << parts) != count || part < order { Channel { samples: [], next: -1 } } else {
+    let scale = 1.0 / ((1 << shift) as f64)
+    // `low` is how many low bits there are, or below 0 for numbers that are as they are, of -1 - `low` bits. It's for the samples before `until`.
+    let (samples, i, p, _, _) = while i < count && p < end |(first, order, p + 6, 0, 0)| |(samples, i, p, low, until)| {
+      if i >= until {
+        let low = __high(data, p, wide)
+        if low == (1 << wide) - 1 { (samples, i, p + wide + 5, -1 - __high(data, p + wide, 5), until + part) } else { (samples, i, p + wide, low, until + part) }
+      } else {
+        let guess = for j in 0..order |0.0| |sum| sum + by[j] * samples[i - 1 - j]
+        let guess = if shift == 0 { guess } else { (guess * scale).floor() }
+        if low < 0 { (samples.push(guess + (__signed(data, p, -1 - low) as f64)), i + 1, p - 1 - low, low, until) } else {
+          let next = __high_bits(data, p)
+          let zeros = if next < 16 { __zeros(data, p, end) } else { while (next >> (24 - n)) == 0 |0| |n| n + 1 }
+          let rest = if zeros + 1 + low <= 25 { (next >> (24 - zeros - low)) & ((1 << low) - 1) } else if low <= 25 { __high(data, p + zeros + 1, low) } else { (__high(data, p + zeros + 1, 15) << (low - 15)) | __high(data, p + zeros + 16, low - 15) }
+          let off = (zeros << low) | rest
+          (samples.push(guess + ((((off >> 1) & 2147483647) ^ -(off & 1)) as f64)), i + 1, p + zeros + 1 + low, low, until)
+        }
+      }
+    }
+    Channel { samples, next: if i < count || p > end { -2 } else { p } }
+  }
+}
+
+// How many 0s there are from place `p` on.
+f __zeros(data: bytes, p: i32, end: i32): i32 = while p + n < end && __high(data, p + n, 1) == 0 |0| |n| n + 1

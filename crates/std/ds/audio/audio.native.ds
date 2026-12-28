@@ -1,0 +1,5 @@
+f __browsers(data: bytes, rate: i32): Task<Option<Sound>> = {
+  sleep(0).await
+  Option::None
+}
+
