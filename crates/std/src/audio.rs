@@ -1,9 +1,9 @@
 //! Standard library `audio` module (`use audio::{ Sound, Speakers }`): sounds, and playing them (see
 //! docs/design/audio.md): natively by SDL's mixing, and in a page by Web Audio's.
 //!
-//! `Speakers` and `Playing` are opaque: handles into the runtime's tables, which only this module's code
+//! `Speakers`, `Playing` and `Microphone` are opaque: handles into the runtime's tables, which only this module's code
 //! reads. The leaves are the LLVM backend's, by name, in `audio.c`, and `js/audio.js`'s. None waits: `wait` says how
-//! long until it's worth asking again whether a sound is over, which the module then sleeps for. But `decode`, a page's only, is waited for (`audio.js.ds` and `audio.native.ds`).
+//! long until it's worth asking again whether a sound is over, which the module then sleeps for. But `decode` and `mic_ask`, a page's only, are waited for (`audio.js.ds` and `audio.native.ds`).
 
 use tycheck::typed_hir::Ty;
 
@@ -55,6 +55,14 @@ fn decode_ty() -> Ty {
   }
 }
 
+/// `__audio_mic_ask(name, rate, channels)`: `__audio_mic_open` in a page, a task, as the person is asked.
+fn ask_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::String(None), Ty::number(), Ty::number()],
+    ret: Some(Box::new(Ty::Task(Box::new(Ty::number())))),
+  }
+}
+
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "audio",
   backends: BackendSet::ALL,
@@ -66,7 +74,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf("__audio_hidden", || signature("n", 'n')),
     leaf("__audio_why", || signature("", 'n')),
     leaf("__audio_message", || signature("", 's')),
-    leaf("__audio_devices", || signature("", 's')),
+    leaf("__audio_devices", || signature("n", 's')),
     leaf("__audio_close", || signature("n", 'n')),
     leaf("__audio_is_open", || signature("n", 'n')),
     leaf("__audio_play", || signature("nnnbnnnn", 'n')),
@@ -83,6 +91,22 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf("__audio_next", || signature("n", 'n')),
     leaf("__audio_given", || signature("nn", 'n')),
     leaf("__audio_given_pcm", || signature("n", 'b')),
+    leaf("__audio_mic_hidden", || signature("nn", 'n')),
+    leaf("__audio_mic_hear", || signature("nb", 'n')),
+    leaf("__audio_mic_take", || signature("nn", 'b')),
+    leaf("__audio_mic_wait", || signature("nn", 'n')),
+    leaf("__audio_mic_is_open", || signature("n", 'n')),
+    leaf("__audio_mic_close", || signature("n", 'n')),
+    ExternalDescriptor {
+      name: "__audio_mic_open",
+      backends: BackendSet::LLVM,
+      signature: || signature("snn", 'n'),
+    },
+    ExternalDescriptor {
+      name: "__audio_mic_ask",
+      backends: BackendSet::JS,
+      signature: ask_ty,
+    },
     ExternalDescriptor {
       name: "__audio_decode",
       backends: BackendSet::JS,

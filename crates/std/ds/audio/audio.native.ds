@@ -3,3 +3,8 @@ f __browsers(data: bytes, rate: i32): Task<Option<Sound>> = {
   Option::None
 }
 
+f __mic(name: string, rate: number, channels: number): Task<number> = {
+  sleep(0).await
+  __audio_mic_open(name, rate, channels)
+}
+

@@ -2,6 +2,9 @@
 // Loaded only when a program uses it. All assignments are idempotent so the same file may be embedded
 // multiple times.
 //
+// A microphone is an `AudioContext` too, in which a processor of its own passes on what's heard, on the browser's
+// thread for sound. It's changed to the rate asked for here, and kept until it's read, for a minute at most.
+//
 // Speakers are an `AudioContext`. What's playing is a queue of buffers, each scheduled to start as the one
 // before it ends: one of them for a sound, and any number for one that's fed. To pause it or change its
 // speed they're all stopped, and scheduled again from where they were. Hidden and silent speakers have no
@@ -16,6 +19,9 @@ Duckstruct.Lib.Audio =
     var ONCE = 0, REPEATED = 1, FED = 2;
     var outs = new Map();
     var voices = new Map();
+    var mics = new Map();
+    // How many seconds of what's heard are kept.
+    var KEPT = 60;
     var last = 0;
     var message = "";
     // The buffer made for each sound's bytes, by how it was made: the same one is played many times.
@@ -42,19 +48,25 @@ Duckstruct.Lib.Audio =
       gain.connect(context.destination);
       var active = typeof navigator === "object" && navigator.userActivation;
       var s = { context: context, gain: gain, awake: !!(active && active.hasBeenActive), given: [], last: null, stop: new AbortController() };
-      // A page is silent until something is done in it.
+      wake(context, s.stop.signal, function () {
+        s.awake = true;
+      });
+      outs.set(++last, s);
+      return last;
+    }
+
+    // A page is silent until something is done in it.
+    function wake(context, signal, then) {
       ["pointerdown", "pointerup", "keydown", "touchend"].forEach(function (what) {
         document.addEventListener(
           what,
           function () {
-            s.awake = true;
+            then();
             if (context.state !== "running") context.resume().catch(function () {});
           },
-          { capture: true, passive: true, signal: s.stop.signal }
+          { capture: true, passive: true, signal: signal }
         );
       });
-      outs.set(++last, s);
-      return last;
     }
 
     // `pcm` as a buffer. One with a pan has two channels, the one it's away from quieter.
@@ -209,8 +221,220 @@ Duckstruct.Lib.Audio =
       );
     }
 
+    // Sends what it hears, a block at a time, on the browser's thread for sound.
+    var LISTENER =
+      "registerProcessor('duckstruct-listener', class extends AudioWorkletProcessor {" +
+      " constructor() { super(); this.at = 0; this.block = null; }" +
+      " process(inputs) { const now = inputs[0]; if (!now.length) return true;" +
+      " if (!this.block) this.block = now.map(() => new Float32Array(1024));" +
+      " now.forEach((c, i) => this.block[i].set(c, this.at)); this.at += now[0].length;" +
+      " if (this.at >= 1024) { this.port.postMessage(this.block, this.block.map((c) => c.buffer)); this.block = null; this.at = 0; }" +
+      " return true; } });";
+
+    // From one rate to another: a function of blocks (one for each channel) that gives what each makes. Each sample is
+    // a sum of those around it, by a sinc that ends after ZEROS of its zeros, with a table of it.
+    var ZEROS = 16, STEPS = 512, wave = null;
+    function changer(from, to, channels) {
+      if (from === to) {
+        return function (block) { return block; };
+      }
+      if (!wave) {
+        wave = new Float32Array(ZEROS * STEPS + 2);
+        for (var i = 0; i < ZEROS * STEPS; i++) {
+          var x = (Math.PI * i) / STEPS;
+          wave[i] = (i ? Math.sin(x) / x : 1) * (0.5 + 0.5 * Math.cos(x / ZEROS));
+        }
+      }
+      var step = from / to;
+      // (To fewer, what's too high for them is left out.)
+      var wide = Math.max(1, step);
+      var reach = Math.ceil(ZEROS * wide);
+      var kept = [];
+      for (var c = 0; c < channels; c++) kept.push(new Float32Array(reach));
+      var at = reach;
+      return function (block) {
+        var all = block.map(function (more, c) {
+          var joined = new Float32Array(kept[c].length + more.length);
+          joined.set(kept[c]);
+          joined.set(more, kept[c].length);
+          return joined;
+        });
+        var count = Math.max(0, Math.ceil((all[0].length - reach - at) / step));
+        var out = all.map(function (samples) {
+          var made = new Float32Array(count);
+          for (var n = 0; n < count; n++) {
+            var middle = at + n * step;
+            var sum = 0;
+            for (var i = Math.max(0, Math.ceil(middle - reach)), end = Math.floor(middle + reach); i <= end; i++) {
+              var place = (Math.abs(i - middle) / wide) * STEPS;
+              if (place >= ZEROS * STEPS) continue;
+              var low = Math.floor(place);
+              sum += samples[i] * (wave[low] + (wave[low + 1] - wave[low]) * (place - low));
+            }
+            made[n] = sum / wide;
+          }
+          return made;
+        });
+        at += count * step;
+        var over = Math.max(0, Math.floor(at) - reach);
+        kept = all.map(function (samples) { return samples.slice(over); });
+        at -= over;
+        return out;
+      };
+    }
+
+    // `heard` is blocks of 16-bit samples, `skip` how many bytes of the first were read, and `length` how many there are.
+    function addMic(rate, channels) {
+      var m = { rate: rate, size: 2 * channels, heard: [], skip: 0, length: 0, context: null, stop: null };
+      mics.set(++last, m);
+      return m;
+    }
+    function hear(m, pcm) {
+      if (!pcm.length) return;
+      m.heard.push(pcm);
+      m.length += pcm.length;
+      var over = m.length - KEPT * m.rate * m.size;
+      if (over > 0) take(m, over);
+    }
+    function take(m, length) {
+      var out = new Uint8Array(length);
+      for (var at = 0; at < length; ) {
+        var from = m.heard[0].subarray(m.skip, m.skip + length - at);
+        out.set(from, at);
+        at += from.length;
+        m.skip += from.length;
+        if (m.skip === m.heard[0].length) {
+          m.heard.shift();
+          m.skip = 0;
+        }
+      }
+      m.length -= length;
+      return out;
+    }
+    function bytesOf(block) {
+      var count = block[0].length, channels = block.length;
+      var out = new Uint8Array(2 * channels * count);
+      var to = new DataView(out.buffer);
+      for (var c = 0; c < channels; c++) {
+        for (var i = 0, at = 2 * c; i < count; i++, at += 2 * channels) {
+          to.setInt16(at, Math.max(-32768, Math.min(32767, Math.round(block[c][i] * 32768))), true);
+        }
+      }
+      return out;
+    }
+    function endMic(handle) {
+      var m = mics.get(handle);
+      if (!m) return 0;
+      mics.delete(handle);
+      if (m.stop) m.stop();
+      return 1;
+    }
+
+    // Asks for the microphone: a task of its handle, or of 0.
+    function ask(name, rate, channels) {
+      var over = false;
+      var end = null;
+      var begin = function (done) {
+        var not = function (why) {
+          message = why;
+          if (end) end();
+          done(0);
+        };
+        if (typeof document !== "object") return not("there's no page to listen in");
+        if (name) return not("there's no microphone of that name");
+        var devices = navigator.mediaDevices;
+        if (!devices || !globalThis.AudioWorkletNode) {
+          return not(globalThis.isSecureContext ? "this browser can't listen" : "a page can only listen over HTTPS");
+        }
+        // As it is, as it would be natively: a browser changes it for calls.
+        var plain = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: channels };
+        devices
+          .getUserMedia({ audio: plain })
+          .then(function (stream) {
+            var context = null;
+            var stop = new AbortController();
+            end = function () {
+              stop.abort();
+              stream.getTracks().forEach(function (t) { t.stop(); });
+              if (context) context.close().catch(function () {});
+            };
+            if (over) return end();
+            context = new AudioContext();
+            var url = URL.createObjectURL(new Blob([LISTENER], { type: "text/javascript" }));
+            return context.audioWorklet.addModule(url).then(function () {
+              URL.revokeObjectURL(url);
+              if (over) return;
+              var node = new AudioWorkletNode(context, "duckstruct-listener", {
+                channelCount: channels,
+                channelCountMode: "explicit",
+                outputChannelCount: [1],
+              });
+              var change = changer(context.sampleRate, rate, channels);
+              var m = addMic(rate, channels);
+              var handle = last;
+              m.context = context;
+              m.stop = end;
+              node.port.onmessage = function (e) {
+                if (mics.has(handle)) hear(m, bytesOf(change(e.data)));
+              };
+              context.createMediaStreamSource(stream).connect(node);
+              // (It's silent, but what goes nowhere may not run.)
+              node.connect(context.destination);
+              stream.getAudioTracks()[0].addEventListener("ended", function () {
+                endMic(handle);
+              });
+              wake(context, stop.signal, function () {});
+              context.resume().catch(function () {});
+              done(handle);
+            });
+          })
+          .catch(function (e) {
+            var why = e && e.name;
+            not(
+              why === "NotAllowedError" ? "the page isn't allowed to use the microphone"
+                : why === "NotFoundError" ? "there's no microphone"
+                : String((e && e.message) || e)
+            );
+          });
+      };
+      // A task, in a program that can cancel one.
+      if (!Duckstruct.Lib.Tasks) return new Promise(begin);
+      return Duckstruct.Lib.Tasks.leaf(begin, function () {
+        over = true;
+        if (end) end();
+      });
+    }
+
     return {
       open: open,
+      mic_ask: ask,
+      // For `sync`, which can't wait for an answer.
+      mic_askSync: function () {
+        message = "a page can't open a microphone with `sync`: the person has to be asked";
+        return 0;
+      },
+      mic_hidden: function (rate, channels) {
+        addMic(rate, channels);
+        return last;
+      },
+      mic_hear: function (handle, pcm) {
+        var m = mics.get(handle);
+        if (!m || m.context) return 0;
+        hear(m, pcm);
+        return 1;
+      },
+      mic_take: function (handle, count) {
+        var m = mics.get(handle);
+        return m ? take(m, Math.min(m.length, count * m.size)) : new Uint8Array(0);
+      },
+      mic_wait: function (handle, count) {
+        var m = mics.get(handle);
+        return m && m.context ? Math.min(20, Math.max(1, (count / m.rate) * 1000)) : 0;
+      },
+      mic_is_open: function (handle) {
+        return mics.has(handle) ? 1 : 0;
+      },
+      mic_close: endMic,
       decode: decode,
       // For `sync`, which can't wait for it.
       decodeSync: function () {

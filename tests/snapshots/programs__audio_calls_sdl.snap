@@ -11,6 +11,12 @@ true
 [true, true, true, true, true, false]
 [true, true, false]
 [true, false, true, false]
+["Microphone"]
+there's no microphone of that name
+(Sound { rate: 16000, channels: 1, pcm: b"\x00 \x00\xe0\x00 \x00\xe0" }, 999.75)
+[false, true, true, false]
+(Sound { rate: 16000, channels: 1, pcm: b"\x00 \x00\xe0\x00 \x00\xe0" }, 999.75)
+[false, true, true, false]
 opened
 --- SDL ---
 hint SDL_NO_SIGNAL_HANDLERS=1
@@ -62,6 +68,25 @@ device 7 at 0.75
 destroy 5
 destroy 2
 destroy 3
+close 7
+free
+free
+free
+open d as it is
+stream 6 from 8120 2 48000 to 8010 1 16000
+hears 6, up to 1920000
+bind 6 to 7
+get 6 8
+get 6 31992
+destroy 6
+close 7
+open fffffffe as it is
+stream 7 from 8120 2 48000 to 8010 1 16000
+hears 7, up to 1920000
+bind 7 to 7
+get 7 8
+get 7 31992
+destroy 7
 close 7
 open ffffffff as it is
 close 7

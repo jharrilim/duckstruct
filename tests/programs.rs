@@ -2908,13 +2908,21 @@ fn audio_calls_sdl() {
   let program = Program {
     name: "audio_calls_sdl".to_string(),
     modules: Vec::new(),
-    source: r#"use audio::{ Sound, Speakers, devices }
+    source: r#"use audio::{ Microphone, Sound, Speakers, devices, microphones }
 use thread::{ thread }
 use os::{ args }
 
 f open(name: string) = match Speakers::open(name) {
   Result::Ok { value } => "opened",
   Result::Err { error } => error.message(),
+}
+
+f listen(name: string) = match Microphone::open(name, rate=16000).await {
+  Result::Ok { value } => {
+    print((value.listen(0.25).await, value.read().duration()))
+    print([value.hear([0.5]), value.is_open(), value.close(), value.is_open()])
+  },
+  Result::Err { error } => print(error.message()),
 }
 
 if args().length() > 0 { print(thread(f(stop) = open("")).await) } else {
@@ -2936,6 +2944,10 @@ if args().length() > 0 { print(thread(f(stop) = open("")).await) } else {
   let made = speakers.feed(22050)
   print([made.push([0.5]), made.is_playing(), music.is_playing()])
   print([speakers.set_volume(0.75), speakers.pass(1), speakers.close(), made.is_playing()])
+  print(microphones())
+  listen("Another").await
+  listen("Microphone").await
+  listen("").await
   print(open(""))
 }
 "#
@@ -2983,7 +2995,7 @@ if args().length() > 0 { print(thread(f(stop) = open("")).await) } else {
   );
   assert_eq!(
     run(&["thread"], &[]),
-    "speakers can only be opened by the program's first thread\n--- SDL ---\n"
+    "speakers and microphones can only be opened by the program's first thread\n--- SDL ---\n"
   );
 }
 
