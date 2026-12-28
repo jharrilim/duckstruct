@@ -1,19 +1,19 @@
 ---
 title: audio
-description: Sounds - playing them over each other, making them as they're played, and reading WAV, FLAC, MP3 and Ogg Vorbis files.
+description: Sounds - playing them over each other, making them as they're played, hearing them with a microphone, and reading WAV, FLAC, MP3 and Ogg Vorbis files.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
-Sounds: playing them, several at once, reading them from WAV, FLAC, MP3 and Ogg Vorbis files, and writing them as WAV files. It's for a game's effects and music, and for
-programs that make their own sound.
+Sounds: playing them, several at once, reading them from WAV, FLAC, MP3 and Ogg Vorbis files, writing them as WAV files, and hearing them with a microphone. It's for a game's effects and music, and for
+programs that make their own sound, or record it.
 
 ```duckstruct nocheck
-use audio::{ Sound, Speakers }
+use audio::{ Microphone, Sound, Speakers }
 ```
 
-**Backends:** both. See [Targets](../../cli/#targets). To play anything, a native program needs
-[SDL 3](../window/#sdl) where it runs, as `window` does. [In a page](#in-a-page) the browser plays it. Reading, making and
+**Backends:** both. See [Targets](../../cli/#targets). To play or record anything, a native program needs
+[SDL 3](../window/#sdl) where it runs, as `window` does. [In a page](#in-a-page) the browser does it. Reading, making and
 writing sounds needs neither.
 
 [`Speakers::open`](#speakersopen) opens the speakers, and [`play`](#speakersplay) starts a sound and returns at once. The sound
@@ -31,6 +31,19 @@ speakers.play(music, volume=0.4, repeat=true)
 speakers.play(bang).finished().await
 ```
 
+[`Microphone::open`](#microphoneopen) opens a microphone, which hears from then on. [`listen`](#microphonelisten) waits for some
+of it, and [`read`](#microphoneread) returns what there is.
+
+```duckstruct nocheck
+use audio::{ Microphone }
+use file::{ write_bytes }
+
+let mic = Microphone::open().await?
+let said = mic.listen(3000).await
+mic.close()
+write_bytes("said.wav", said.to_wav()).await?
+```
+
 ## Index
 
 ### Functions
@@ -38,12 +51,14 @@ speakers.play(bang).finished().await
 | Name | Description |
 | --- | --- |
 | [`devices`](#devices) | Returns the names of the speakers there are. |
+| [`microphones`](#microphones) | Returns the names of the microphones there are. |
 
 ### Types
 
 | Name | Description |
 | --- | --- |
-| [`AudioError`](#audioerror) | Why speakers couldn't be opened, or a sound couldn't be read. |
+| [`AudioError`](#audioerror) | Why speakers or a microphone couldn't be opened, or a sound couldn't be read. |
+| [`Microphone`](#microphone) | A microphone that's open. |
 | [`Playing`](#playing) | A sound that's playing. |
 | [`Sound`](#sound) | A sound, as samples. |
 | [`Speakers`](#speakers) | What sounds come out of. |
@@ -63,6 +78,15 @@ empty when there are none, without SDL, and always in a page, which isn't told t
 print(devices())   // e.g. ["Built-in Audio", "USB Headset"]
 ```
 
+### `microphones`
+
+```duckstruct nocheck
+f microphones(): [string]
+```
+
+Returns the names of the microphones there are. They're the system's, and [`Microphone::open`](#microphoneopen) takes one. The list
+is empty when there are none, without SDL, and always in a page.
+
 ## Types
 
 ### `AudioError`
@@ -75,11 +99,111 @@ pub enum AudioError {
 }
 ```
 
-Why speakers couldn't be opened, or a sound couldn't be read. `message()` returns the message of any of them.
+Why speakers or a microphone couldn't be opened, or a sound couldn't be read. `message()` returns the message of any of them.
 
 - `NoSdl`: SDL 3 isn't installed where the program runs, or is too old.
-- `Failed`: the speakers couldn't be opened. There are none, say.
+- `Failed`: the speakers or the microphone couldn't be opened. There are none, say, or a page's visitor said no.
 - `BadSound`: the bytes aren't a WAV file, or are one of a kind that can't be read.
+
+### `Microphone`
+
+```duckstruct nocheck
+pub opaque struct Microphone
+```
+
+A microphone that's open. Copies of it are the same one. It belongs to the thread that opened it, and closes when the program
+ends.
+
+It hears from when it's opened until it's closed, whatever the program does meanwhile. What isn't read is kept for a minute, and
+then the oldest is dropped.
+
+#### `Microphone.close`
+
+```duckstruct nocheck
+f close(self): boolean
+```
+
+Closes the microphone, and returns whether it was open. What wasn't read is gone.
+
+#### `Microphone.hear`
+
+```duckstruct nocheck
+f hear(self, samples: [f64]): boolean
+```
+
+Has a [hidden](#microphonehidden) microphone hear samples, after what it has heard already. They're as [`Sound::of`](#soundof) takes
+them, at the microphone's own rate. It returns `false`, and does nothing, for any other microphone.
+
+**Stops the program** when there aren't as many samples for each channel.
+
+#### `Microphone::hidden`
+
+```duckstruct nocheck
+f hidden(rate: i32 = 48000, channels: i32 = 1): Microphone
+```
+
+Returns a microphone that hears only what [`hear`](#microphonehear) gives it, for testing a program that listens. It needs neither a real
+one nor SDL. [`listen`](#microphonelisten) doesn't wait on it: it returns what there is.
+
+**Stops the program** for a `rate` or `channels` that [`Sound::of`](#soundof) wouldn't take.
+
+```duckstruct
+use audio::{ Microphone }
+
+let mic = Microphone::hidden(rate=8000)
+mic.hear([0.5, -0.5, 0.25])
+print(mic.read().samples())   // [0.5, -0.5, 0.25]
+print(mic.read().samples())   // []
+```
+
+#### `Microphone.is_open`
+
+```duckstruct nocheck
+f is_open(self): boolean
+```
+
+Returns whether the microphone is open. It is until [`close`](#microphoneclose), or in a page until it's unplugged or no
+longer allowed.
+
+#### `Microphone.listen`
+
+```duckstruct nocheck
+f listen(self, ms: number): Task<Sound>
+```
+
+Waits until the microphone has heard `ms` milliseconds, and returns them. They start where the last `read` or `listen` ended, so
+one after another they miss nothing. Other tasks run meanwhile. When the microphone is closed before that, it returns what
+there was. So with `infinity` it listens until then.
+
+#### `Microphone::open`
+
+```duckstruct nocheck
+f open(device: string = "", rate: i32 = 48000, channels: i32 = 1): Task<Result<Microphone, AudioError>>
+```
+
+Opens a microphone: the one the system has programs use, or the one named `device`, of [`microphones`](#microphones). What it hears
+comes as `rate` samples a second for each of `channels`, whatever the microphone's own are.
+
+Natively that's done at once. In a page the browser first asks the visitor, [if it may](#in-a-page). On macOS the system asks,
+for the terminal that the program runs in, or for the program's own app: one in a bundle needs `NSMicrophoneUsageDescription` in its
+`Info.plist`.
+
+**Errors:** `NoSdl` without SDL. `Failed` when there's no microphone, or none of that name, when a page isn't allowed to use it, and in a thread
+other than the program's first.
+**Stops the program** for a `rate` or `channels` that [`Sound::of`](#soundof) wouldn't take.
+
+#### `Microphone.read`
+
+```duckstruct nocheck
+f read(self): Sound
+```
+
+Returns what the microphone has heard since the last `read` or `listen`. It doesn't wait, so that can be nothing: a sound without
+samples. A program that draws how loud it is, say, calls it once a frame:
+
+```duckstruct nocheck
+let loudest = for s in mic.read().samples() |0.0| |most| if s > most { s } else { most }
+```
 
 ### `Playing`
 
@@ -442,14 +566,18 @@ those that are playing on a thread of its own. So a slow frame, or a busy progra
 
 ### In a page
 
-In JavaScript, the browser plays the sounds, with its Web Audio.
+In JavaScript, the browser plays the sounds, and listens, with its Web Audio.
 
 - **A page may play nothing until it's clicked,** or a key is pressed in it. [`open`](#speakersopen) works before that, but a
   sound goes by unheard, taking as long as it would. One that repeats or is [fed](#speakersfeed) starts at the click.
 - **There's one device,** the one the browser uses, so [`devices`](#devices) returns `[]`.
 
+- **The visitor is asked for the microphone,** the first time [`Microphone::open`](#microphoneopen) is called, and can say no. Browsers only
+  allow it on a page that came over HTTPS, or from `localhost`. It can't be opened with `sync`. What a browser does to a voice in a call
+  (taking out echoes and noise) is off, so it's heard as it would be natively.
+
 In a [worker](../browser/#workers), or run with Node, there's no page, so `open` returns an error, and hidden and silent speakers work
-as they do anywhere.
+as they do anywhere, as hidden microphones do.
 
 ### Reading files in a page
 
@@ -459,10 +587,6 @@ differ by 1 in 32,768 from what's read natively.
 Where there's no page (a worker, or Node), or the browser can't read the file, the module's own code does it instead. In JavaScript that's 10
 to 50 times slower, and nothing else runs meanwhile. It also reads an Ogg file of about a second or less, whose end Chrome would
 leave out. That code adds about 250 KB to the script of a program that calls `Sound::read`.
-
-### What it doesn't do yet
-
-- Recording from a microphone.
 
 ## See also
 

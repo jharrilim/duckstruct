@@ -1,0 +1,27 @@
+// `audio`'s microphone in a page, where the browser's is one that beeps. (`tests/programs/audio_microphone.ds` has what doesn't need one.)
+
+use audio::{ AudioError, Microphone, Sound, microphones }
+use time::{ now, sleep }
+
+// Whether anything's heard in it.
+f is_loud(sound: Sound): boolean = sound.samples().any(f(s) = s > 0.05)
+
+print(microphones())
+match Microphone::open("Another").await { Result::Ok {} => print("opened"), Result::Err { error } => print(error.message()) }
+f hear(rate: i32, channels: i32): Task<Result<boolean, AudioError>> = {
+  let mic = Microphone::open(rate=rate, channels=channels).await?
+  let since = now()
+  // (It beeps twice a second.)
+  let heard = mic.listen(1200).await
+  print((heard.rate, heard.channels, heard.duration(), is_loud(heard), now() - since > 1000.0))
+  sleep(200).await
+  let more = mic.read()
+  print((more.duration() > 100.0, mic.hear([0.5, 0.5])))
+  print([mic.is_open(), mic.close(), mic.is_open(), mic.read().samples().length() > 0])
+  true
+}
+print(hear(48000, 1).await?)
+print(hear(16000, 2).await?)
+
+f open(): Task<Result<Microphone, AudioError>> = Microphone::open().await
+match (sync open()) { Result::Ok {} => print("opened"), Result::Err { error } => print(error.message()) }

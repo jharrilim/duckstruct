@@ -1,0 +1,37 @@
+// `audio`'s hidden microphone, which hears what it's given.
+
+use audio::{ Microphone, Sound }
+
+let mic = Microphone::hidden(8000)
+print(mic.read())
+print([mic.hear([0.5, -0.5, 0.25]), mic.hear([1.0, 2.0])])
+let heard = mic.read()
+print((heard.rate, heard.channels, heard.samples()))
+print(mic.read().samples())
+
+// Some of it, and what's after that. More than there is doesn't come, as nobody's there to say it.
+mic.hear(for i in 0..24 { (i as f64) / 32.0 })
+let first = mic.listen(1).await
+print((first.duration(), first.samples()))
+print(mic.listen(1.25).await.samples())
+print(mic.listen(1000).await.samples())
+print(mic.listen(1000).await.samples())
+print(mic.listen(-5).await.samples())
+
+// With two channels, a sample of each in turn.
+let stereo = Microphone::hidden(channels=2)
+stereo.hear([0.5, -0.5, 0.25, -0.25])
+print(stereo.listen(1000.0 / 48000.0).await)
+print(stereo.read())
+
+// It keeps a minute of what isn't read.
+let long = Microphone::hidden(1000)
+for i in 0..61 { long.hear(for _ in 0..1000 { (i as f64) / 64.0 }) }
+let kept = long.read()
+print((kept.duration(), kept.samples()[0] * 64.0, kept.samples()[59999] * 64.0))
+
+mic.hear([0.5])
+print([mic.is_open(), mic.close(), mic.is_open(), mic.close(), mic.hear([0.5])])
+print((mic.read().samples(), mic.listen(1000).await.samples(), stereo.is_open()))
+// What's heard can be played, or written.
+print(Sound::from_wav(heard.to_wav())? == heard)

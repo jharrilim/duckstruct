@@ -84,6 +84,9 @@ function open() {
     "--disable-background-networking",
     "--disable-component-update",
     "--disable-sync",
+    // It has a microphone, which beeps, and nobody is asked for it.
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
     // A page's timers go off when they're due, though it isn't the one in front.
     "--disable-background-timer-throttling",
     "--disable-backgrounding-occluded-windows",

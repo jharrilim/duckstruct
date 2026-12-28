@@ -1,8 +1,8 @@
-# Audio: playing sounds
+# Audio: playing and hearing sounds
 
-Status: built, natively for Linux and macOS, and in a page: playing sounds, feeding one as it's played, writing WAV files, and reading
-WAV, FLAC, MP3 and Ogg Vorbis files. The microphone isn't. Asked for in [#50](https://github.com/jharrilim/duckstruct/issues/50). Run on Linux only so far, with SDL's `disk` driver,
-which writes what would be heard to a file: no real sound card, and not macOS. The user docs are
+Status: built, natively for Linux and macOS, and in a page: playing sounds, feeding one as it's played, writing WAV files, reading
+WAV, FLAC, MP3 and Ogg Vorbis files, and hearing with a microphone. Asked for in [#50](https://github.com/jharrilim/duckstruct/issues/50). Run on Linux only so far, with SDL's `disk` driver,
+which writes what would be heard to a file and hears one: no real sound card or microphone, and not macOS. The user docs are
 `site/src/content/docs/docs/reference/audio.md`.
 
 ## Goal
@@ -76,18 +76,32 @@ In JavaScript they're 10 to 50 times slower, which is too slow for a song, and t
 
 Where decoders differ on MP3 files that no encoder makes (intensity stereo at the lower rates), the standard was followed.
 
+### 8. A microphone keeps what it hears until it's asked
+
+As in the first decision, no Duckstruct code runs when sound arrives. SDL puts it in a stream, at the rate that was asked for, and `read` takes
+out what's there. `listen(ms)` is a sleep and a `read`, again and again. A program that stops reading would fill memory, so what's older than a minute is
+dropped: natively by a callback on SDL's thread, `forget` in `audio.c`.
+
+In a page an `AudioWorklet` passes on what's heard, from the browser's thread for sound, so a busy page loses nothing. Its few lines
+come from a `Blob`, as the program is one file. It runs at the context's own rate, and `audio.js` changes that to what was asked for: Firefox can't connect a
+microphone to a context of another rate.
+
+`Microphone::open` is a task on both backends, as a page has to ask first. Each sound says its rate and channels, as any does, so what's heard can be
+played, written or given to code that takes a `Sound`.
+
+A hidden microphone hears what a test gives it. `listen` doesn't wait on one, as nothing would arrive meanwhile.
+
 ## Checked
 
 - `tests/programs/audio_*.ds`, on both backends: WAV files of each kind, and hidden and silent speakers.
 - `audio_calls_sdl` in `tests/programs.rs`: what SDL is asked for, with a stand-in for it (`tests/sdl/audio.c`).
 - `tests/browser/programs/audio_page.ds`: in Chromium, before and after a click.
 - `tests/programs/audio_files.ds`, on both backends and in a page: a tone in a file of each kind, and files that were cut off, damaged or something else.
+- `tests/programs/audio_microphone.ds`: a hidden one, on both backends. `tests/browser/programs/audio_page_microphone.ds`: Chromium's fake one, which beeps.
+- By hand, a 440 Hz tone heard at four rates, through SDL's `disk` driver and by Chromium from a file: its pitch, loudness and length, with no breaks. In
+  Chromium the first 40 ms are silent, before the change of rate too.
 - By hand, against other decoders: 28 FLAC files (8 to 24 bits, 1 to 6 channels) have the same samples as libsndfile's. 10 MP3 files and 9 Ogg ones (each from
   mono at 8,000 Hz up, and by more than one encoder) are ffmpeg's but for rounding. 7,500 damaged files, with their checksums put right so
   that the damage is read, stopped nothing. In Chromium, 12 files are within 1 in 32,768 of the module's own.
 - By hand, with SDL 3.4.22's `disk` driver: the pitch, loudness, side and length of what was written, for a sound played plainly, at twice the speed on the left,
   repeated, paused, fed, and five at once. The same in Chromium, by what reached the destination. `audio.c` under the address, undefined-behaviour and thread sanitizers.
-
-## Next
-
-1. **The microphone**: a stream the other way, whose samples the program reads when it likes. In a page it needs the user's permission.

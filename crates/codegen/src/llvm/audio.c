@@ -12,6 +12,9 @@
  *   heard. That's seen when the program next asks, and by `play`, which frees those that are.
  * - Hidden and silent speakers have no device. A sound on hidden ones takes the time that `pass` says has
  *   passed, and on silent ones the time that has. What hidden ones were given is kept for `next`.
+ * - A microphone is a device of SDL's too, with one stream that comes from it, which keeps what's heard until
+ *   the program reads it: `forget`, on SDL's thread, drops what's older than a minute. A hidden one has what
+ *   it's given.
  * - Every number is a double. Sounds are 16-bit samples, low byte first, those of each channel in turn. */
 
 /* The program's side (audio.rs): a new counted block holding a copy of `text`. */
@@ -19,6 +22,7 @@ extern void *ds_audio_block(const char *text, int64_t length);
 
 #define MAX_SLOTS 65536
 #define MAX_GIVEN 256
+#define MAX_HEARD 60 /* seconds */
 
 /* ---- SDL ---- */
 
@@ -28,6 +32,7 @@ typedef void (*SDL_AudioStreamCallback)(void *data, SDL_AudioStream *stream, int
 #define SDL_INIT_AUDIO 0x10u
 #define SDL_AUDIO_S16LE 0x8010u
 #define SDL_DEFAULT_PLAYBACK 0xFFFFFFFFu
+#define SDL_DEFAULT_RECORDING 0xFFFFFFFEu
 
 #define SDL_FUNCTIONS(X) \
   X(const char *, GetError, (void)) \
@@ -38,6 +43,7 @@ typedef void (*SDL_AudioStreamCallback)(void *data, SDL_AudioStream *stream, int
   X(void, Quit, (void)) \
   X(void, free, (void *memory)) \
   X(uint32_t *, GetAudioPlaybackDevices, (int *count)) \
+  X(uint32_t *, GetAudioRecordingDevices, (int *count)) \
   X(const char *, GetAudioDeviceName, (uint32_t device)) \
   X(bool, GetAudioDeviceFormat, (uint32_t device, SDL_AudioSpec *spec, int *frames)) \
   X(uint32_t, OpenAudioDevice, (uint32_t device, const SDL_AudioSpec *spec)) \
@@ -51,7 +57,9 @@ typedef void (*SDL_AudioStreamCallback)(void *data, SDL_AudioStream *stream, int
   X(bool, SetAudioStreamGain, (SDL_AudioStream *stream, float gain)) \
   X(bool, SetAudioStreamFrequencyRatio, (SDL_AudioStream *stream, float ratio)) \
   X(bool, SetAudioStreamGetCallback, (SDL_AudioStream *s, SDL_AudioStreamCallback f, void *data)) \
+  X(bool, SetAudioStreamPutCallback, (SDL_AudioStream *s, SDL_AudioStreamCallback f, void *data)) \
   X(bool, PutAudioStreamData, (SDL_AudioStream *stream, const void *data, int length)) \
+  X(int, GetAudioStreamData, (SDL_AudioStream *stream, void *data, int length)) \
   X(int, GetAudioStreamAvailable, (SDL_AudioStream *stream)) \
   X(bool, FlushAudioStream, (SDL_AudioStream *stream))
 
@@ -67,7 +75,7 @@ static int started;
 static int start(void) {
   if (started) return 1;
   if (!on_first_thread()) {
-    fail(FAILED, "speakers can only be opened by the program's first thread");
+    fail(FAILED, "speakers and microphones can only be opened by the program's first thread");
     return 0;
   }
   static void *library;
@@ -126,6 +134,18 @@ typedef struct {
   double rest, since;
 } voice;
 
+typedef struct {
+  int open;
+  int64_t gen;
+  uint32_t device; /* 0 for a hidden one */
+  SDL_AudioStream *stream;
+  int rate, size;  /* `size` is the bytes of a sample for each channel */
+  char *heard;     /* what a hidden one was given, and wasn't read */
+  int64_t length;
+} microphone;
+
+static PER_LOOP microphone *mics;
+static PER_LOOP int64_t mic_count;
 static PER_LOOP speakers *outs;
 static PER_LOOP int64_t out_count;
 static PER_LOOP voice *voices;
@@ -154,6 +174,20 @@ static voice *find_voice(double handle) {
   return i >= 0 && voices[i].open && voices[i].gen == (int64_t)handle / MAX_SLOTS ? &voices[i] : NULL;
 }
 
+static microphone *find_mic(double handle) {
+  int64_t i = place(handle, mic_count);
+  return i >= 0 && mics[i].open && mics[i].gen == (int64_t)handle / MAX_SLOTS ? &mics[i] : NULL;
+}
+
+static void end_mic(microphone *m) {
+  if (m->stream) sdl.DestroyAudioStream(m->stream);
+  if (m->device) sdl.CloseAudioDevice(m->device);
+  free(m->heard);
+  int64_t gen = m->gen + 1;
+  memset(m, 0, sizeof(microphone));
+  m->gen = gen;
+}
+
 static void end_voice(voice *v) {
   /* (It isn't in `again` by the time this returns.) */
   if (v->stream) sdl.DestroyAudioStream(v->stream);
@@ -179,11 +213,15 @@ static void release(speakers *s) {
 static void close_all(void) {
   for (int64_t i = 0; i < out_count; i++)
     if (outs[i].open) release(&outs[i]);
+  for (int64_t i = 0; i < mic_count; i++)
+    if (mics[i].open) end_mic(&mics[i]);
   free(outs);
   free(voices);
+  free(mics);
   outs = NULL;
   voices = NULL;
-  out_count = voice_count = 0;
+  mics = NULL;
+  out_count = voice_count = mic_count = 0;
   free(message);
   message = NULL;
 }
@@ -203,6 +241,12 @@ static void at_exit(void) {
 void ds_audio_over(void) { close_all(); }
 #endif
 
+static void end_at_exit(void) {
+  if (exit_set) return;
+  exit_set = 1;
+  atexit(at_exit);
+}
+
 /* New speakers' handle, or 0. */
 static double add(uint32_t device, double latency) {
   int64_t i = 0;
@@ -212,14 +256,22 @@ static double add(uint32_t device, double latency) {
     outs = must(realloc(outs, (size_t)(out_count + 1) * sizeof(speakers)));
     memset(&outs[out_count++], 0, sizeof(speakers));
   }
-  if (!exit_set) {
-    exit_set = 1;
-    atexit(at_exit);
-  }
+  end_at_exit();
   outs[i].open = 1;
   outs[i].device = device;
   outs[i].latency = latency;
   return handle_of(outs[i].gen, i);
+}
+
+/* The one called `name` of a list of SDL's, which it frees; or 0. */
+static uint32_t named(const char *name, uint32_t *all, int count) {
+  uint32_t which = 0;
+  for (int i = 0; all && i < count && !which; i++) {
+    const char *called = sdl.GetAudioDeviceName(all[i]);
+    if (called && !strcmp(called, name)) which = all[i];
+  }
+  sdl.free(all);
+  return which;
 }
 
 /* The speakers called `name`, or for "" those the system has sound go to. */
@@ -229,12 +281,8 @@ double ds_audio_open(const char *name) {
   if (*name) {
     int count = 0;
     uint32_t *all = sdl.GetAudioPlaybackDevices(&count);
-    for (int i = 0; i < count && which == SDL_DEFAULT_PLAYBACK; i++) {
-      const char *called = sdl.GetAudioDeviceName(all[i]);
-      if (called && !strcmp(called, name)) which = all[i];
-    }
-    sdl.free(all);
-    if (which == SDL_DEFAULT_PLAYBACK) return fail(FAILED, "there are no speakers of that name");
+    which = named(name, all, count);
+    if (!which) return fail(FAILED, "there are no speakers of that name");
   }
   uint32_t device = sdl.OpenAudioDevice(which, NULL);
   if (!device) return fail(FAILED, sdl.GetError());
@@ -263,11 +311,11 @@ void *ds_audio_message(void) {
   return ds_audio_block(m, (int64_t)strlen(m));
 }
 
-/* The names of the speakers there are, each with a line break after it. */
-void *ds_audio_devices(void) {
+/* The names of the speakers there are, or the microphones, each with a line break after it. */
+void *ds_audio_devices(double heard) {
   if (!start()) return ds_audio_block("", 0);
   int count = 0;
-  uint32_t *all = sdl.GetAudioPlaybackDevices(&count);
+  uint32_t *all = heard ? sdl.GetAudioRecordingDevices(&count) : sdl.GetAudioPlaybackDevices(&count);
   char *names = NULL;
   size_t length = 0;
   for (int i = 0; all && i < count; i++) {
@@ -535,4 +583,119 @@ double ds_audio_given(double handle, double which) {
 void *ds_audio_given_pcm(double handle) {
   speakers *s = find(handle);
   return s && s->last.pcm ? ds_audio_block(s->last.pcm, s->last.length) : ds_audio_block("", 0);
+}
+
+/* ---- Microphones ---- */
+
+/* SDL's thread has put some in: drops the oldest of more than `data` bytes. */
+static void forget(void *data, SDL_AudioStream *stream, int more, int total) {
+  (void)more, (void)total;
+  char dropped[4096];
+  int over = sdl.GetAudioStreamAvailable(stream) - (int)(intptr_t)data;
+  while (over > 0) {
+    int n = sdl.GetAudioStreamData(stream, dropped, over < (int)sizeof dropped ? over : (int)sizeof dropped);
+    if (n <= 0) return;
+    over -= n;
+  }
+}
+
+static double add_mic(microphone made) {
+  int64_t i = 0;
+  while (i < mic_count && mics[i].open) i++;
+  if (i >= MAX_SLOTS - 1) return fail(FAILED, "too many open microphones");
+  if (i == mic_count) {
+    mics = must(realloc(mics, (size_t)(mic_count + 1) * sizeof(microphone)));
+    memset(&mics[mic_count++], 0, sizeof(microphone));
+  }
+  end_at_exit();
+  made.open = 1;
+  made.gen = mics[i].gen;
+  mics[i] = made;
+  return handle_of(made.gen, i);
+}
+
+/* The microphone called `name`, or for "" the one the system has programs hear with. */
+double ds_audio_mic_open(const char *name, double rate, double channels) {
+  if (!start()) return 0;
+  uint32_t which = SDL_DEFAULT_RECORDING;
+  if (*name) {
+    int count = 0;
+    uint32_t *all = sdl.GetAudioRecordingDevices(&count);
+    which = named(name, all, count);
+    if (!which) return fail(FAILED, "there's no microphone of that name");
+  }
+  uint32_t device = sdl.OpenAudioDevice(which, NULL);
+  if (!device) return fail(FAILED, sdl.GetError());
+  int size = 2 * (int)channels;
+  SDL_AudioSpec to = {SDL_AUDIO_S16LE, (int)channels, (int)rate}, from = to;
+  sdl.GetAudioDeviceFormat(device, &from, NULL);
+  SDL_AudioStream *stream = sdl.CreateAudioStream(&from, &to);
+  if (!stream || !sdl.SetAudioStreamPutCallback(stream, forget, (void *)(intptr_t)(MAX_HEARD * (int)rate * size)) ||
+      !sdl.BindAudioStream(device, stream)) {
+    fail(FAILED, sdl.GetError());
+    if (stream) sdl.DestroyAudioStream(stream);
+    sdl.CloseAudioDevice(device);
+    return 0;
+  }
+  double handle = add_mic((microphone){.device = device, .stream = stream, .rate = (int)rate, .size = size});
+  if (!handle) {
+    sdl.DestroyAudioStream(stream);
+    sdl.CloseAudioDevice(device);
+  }
+  return handle;
+}
+
+double ds_audio_mic_hidden(double rate, double channels) {
+  return add_mic((microphone){.rate = (int)rate, .size = 2 * (int)channels});
+}
+
+/* A hidden one hears `pcm`. */
+double ds_audio_mic_hear(double handle, const char *pcm) {
+  microphone *m = find_mic(handle);
+  if (!m || m->device) return 0;
+  int64_t length = length_of(pcm), most = (int64_t)MAX_HEARD * m->rate * m->size;
+  m->heard = must(realloc(m->heard, (size_t)(m->length + length) + 1));
+  memcpy(m->heard + m->length, pcm, (size_t)length);
+  m->length += length;
+  int64_t over = m->length - most;
+  if (over > 0) memmove(m->heard, m->heard + over, (size_t)(m->length = most));
+  return 1;
+}
+
+/* What was heard and wasn't read yet: at most `count` samples for each channel. */
+void *ds_audio_mic_take(double handle, double count) {
+  microphone *m = find_mic(handle);
+  if (!m) return ds_audio_block("", 0);
+  int64_t length = m->stream ? sdl.GetAudioStreamAvailable(m->stream) : m->length;
+  if (length < 0) length = 0;
+  length -= length % m->size;
+  if (count * m->size < (double)length) length = (int64_t)count * m->size;
+  if (!m->stream) {
+    void *block = ds_audio_block(m->heard ? m->heard : "", length);
+    if (length) memmove(m->heard, m->heard + length, (size_t)(m->length -= length));
+    return block;
+  }
+  char *pcm = must(malloc((size_t)length + 1));
+  int got = length ? sdl.GetAudioStreamData(m->stream, pcm, (int)length) : 0;
+  void *block = ds_audio_block(pcm, got > 0 ? got : 0);
+  free(pcm);
+  return block;
+}
+
+/* How long to sleep before there may be `count` more samples, in milliseconds. 0 when there won't be: it's closed, or
+ * hidden, which hears nothing meanwhile. */
+double ds_audio_mic_wait(double handle, double count) {
+  microphone *m = find_mic(handle);
+  if (!m || !m->device) return 0;
+  double ms = count / m->rate * 1000.0;
+  return ms > 20 ? 20 : ms < 1 ? 1 : ms;
+}
+
+double ds_audio_mic_is_open(double handle) { return find_mic(handle) != NULL; }
+
+double ds_audio_mic_close(double handle) {
+  microphone *m = find_mic(handle);
+  if (!m) return 0;
+  end_mic(m);
+  return 1;
 }

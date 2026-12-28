@@ -1,13 +1,13 @@
 use time::{ sleep }
 use math::{ Math, infinity, pi }
 
-// Sounds, and playing them (docs/design/audio.md). Natively SDL 3 plays them, which is loaded when a program first
+// Sounds, playing them, and hearing them with a microphone (docs/design/audio.md). Natively SDL 3 plays them, which is loaded when a program first
 // opens the speakers, and in a page the browser does. Hidden speakers need neither, for tests.
 
 pub enum AudioError {
   // SDL 3 isn't installed, or is too old.
   NoSdl { message: string },
-  // The speakers couldn't be opened: there are none, say.
+  // The speakers or the microphone couldn't be opened: there are none, say.
   Failed { message: string },
   // It isn't a sound that can be read.
   BadSound { message: string },
@@ -144,7 +144,10 @@ pub opaque struct Playing { handle: number }
 f __error(): AudioError = if __audio_why() == 1 { AudioError::NoSdl { message: __audio_message() } } else { AudioError::Failed { message: __audio_message() } }
 
 // The names of the speakers there are, for `Speakers::open`. A page isn't told them.
-pub f devices(): [string] = for name in __audio_devices().split("\n") where name != "" { name }
+pub f devices(): [string] = for name in __audio_devices(0).split("\n") where name != "" { name }
+
+// The names of the microphones there are, for `Microphone::open`.
+pub f microphones(): [string] = for name in __audio_devices(1).split("\n") where name != "" { name }
 
 f __check_volume(volume: number) { if !(volume >= 0) { __wrong("a volume is at least 0, not ${volume}") } }
 f __check_speed(speed: number) { if !(speed >= 0.01 && speed <= 100) { __wrong("a speed is from 0.01 to 100, not ${speed}") } }
@@ -244,5 +247,58 @@ impl Playing {
       n
     }
     true
+  }
+}
+
+// ---- Hearing ----
+
+// A microphone, which hears from when it's opened until it's closed. Copies of it are the same one.
+pub opaque struct Microphone { handle: number, rate: i32, channels: i32 }
+
+impl Microphone {
+  // Opens the microphone that this system has programs use, or the one called `device`. What it hears comes as `rate` samples a
+  // second for each of `channels`, whatever its own are.
+  f open(device: string = "", rate: i32 = 48000, channels: i32 = 1): Task<Result<Microphone, AudioError>> = {
+    __check_sound(rate, channels)
+    let handle = __mic(device, rate as f64, channels as f64).await
+    if handle > 0 { Result::Ok { value: Microphone { handle, rate, channels } } } else { Result::Err { error: __error() } }
+  }
+
+  // One that hears only what `hear` gives it, for tests.
+  f hidden(rate: i32 = 48000, channels: i32 = 1): Microphone = {
+    __check_sound(rate, channels)
+    Microphone { handle: __audio_mic_hidden(rate as f64, channels as f64), rate, channels }
+  }
+}
+
+impl Microphone {
+  // What it has heard since the last time: maybe nothing yet. What isn't read is kept for a minute.
+  f read(self): Sound = Sound { rate: self.rate, channels: self.channels, pcm: __audio_mic_take(self.handle, infinity) }
+
+  // The next `ms` milliseconds, after what was read last, once it has heard them. Fewer if it's closed meanwhile; and a hidden one
+  // gives what it has.
+  f listen(self, ms: number): Task<Sound> = {
+    let { handle, rate, channels } = self
+    let all = ((ms as f64).max(0.0) * (rate as f64) / 1000.0).round()
+    let (pcm, _, _) = while !is_over |(b"", all, false)| |(pcm, left, is_over)| {
+      let more = __audio_mic_take(handle, left)
+      let left = left - ((more.length() / (2 * channels)) as f64)
+      let wait = if left > 0.0 { __audio_mic_wait(handle, left) } else { 0 }
+      if wait > 0 { sleep(wait).await }
+      (pcm + more, left, !(wait > 0))
+    }
+    Sound { rate, channels, pcm }
+  }
+
+  // Whether it's open: until `close()`, or in a page until it's unplugged or no longer allowed.
+  f is_open(self): boolean = __audio_mic_is_open(self.handle) == 1
+
+  // Closes it, and forgets what wasn't read. Whether it was open.
+  f close(self): boolean = __audio_mic_close(self.handle) == 1
+
+  // Has a hidden one hear `samples`, as `Sound::of` takes them, at its rate. Whether it's an open, hidden one.
+  f hear(self, samples: [f64]): boolean = {
+    if samples.length() % self.channels != 0 { __wrong("${samples.length()} samples aren't as many for each of ${self.channels} channels") }
+    __audio_mic_hear(self.handle, (for s in samples { __to_16(s) }).to_le_bytes()) == 1
   }
 }

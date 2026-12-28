@@ -1,6 +1,6 @@
 /* Stands in for SDL 3 in `audio_calls_sdl` (tests/programs.rs), as sdl3.c does in `window_calls_sdl`: it says in
  * the file `SDL_LOG` names what it's called with. Its one device takes everything that's put in a stream each
- * time it's asked how much is left. */
+ * time it's asked how much is left. Its microphone hears a second, of two samples again and again, whenever a stream is bound to it. */
 
 #include <stdarg.h>
 #include <stdbool.h>
@@ -12,7 +12,7 @@
 typedef struct { uint32_t format; int channels, freq; } SDL_AudioSpec;
 typedef struct stream stream;
 typedef void (*callback)(void *data, stream *s, int more, int total);
-struct stream { int number, waiting; SDL_AudioSpec from, to; callback get; void *data; };
+struct stream { int number, waiting; SDL_AudioSpec from, to; callback get, put; void *data; };
 
 static int streams;
 
@@ -40,7 +40,14 @@ uint32_t *SDL_GetAudioPlaybackDevices(int *count) {
   all[0] = 11, all[1] = 12, *count = 2;
   return all;
 }
-const char *SDL_GetAudioDeviceName(uint32_t device) { return device == 11 ? "Speakers" : "Headphones 🎧"; }
+uint32_t *SDL_GetAudioRecordingDevices(int *count) {
+  uint32_t *all = calloc(2, sizeof *all);
+  all[0] = 13, *count = 1;
+  return all;
+}
+const char *SDL_GetAudioDeviceName(uint32_t device) {
+  return device == 11 ? "Speakers" : device == 12 ? "Headphones 🎧" : "Microphone";
+}
 bool SDL_GetAudioDeviceFormat(uint32_t device, SDL_AudioSpec *spec, int *frames) {
   (void)device;
   *spec = (SDL_AudioSpec){0x8120, 2, 48000};
@@ -71,6 +78,10 @@ bool SDL_PutAudioStreamData(stream *s, const void *data, int length) {
 }
 bool SDL_BindAudioStream(uint32_t device, stream *s) {
   say("bind %d to %u", s->number, device);
+  if (s->put) {
+    s->waiting += s->to.freq * s->to.channels * 2;
+    s->put(s->data, s, 0, 0);
+  }
   /* The device's thread asks for what it needs. */
   if (s->get) s->get(s->data, s, 10, 10);
   return true;
@@ -88,7 +99,20 @@ bool SDL_SetAudioStreamGetCallback(stream *s, callback get, void *data) {
   s->get = get, s->data = data;
   return true;
 }
+bool SDL_SetAudioStreamPutCallback(stream *s, callback put, void *data) {
+  say("hears %d, up to %d", s->number, (int)(intptr_t)data);
+  s->put = put, s->data = data;
+  return true;
+}
+int SDL_GetAudioStreamData(stream *s, void *data, int length) {
+  if (length > s->waiting) length = s->waiting;
+  for (int i = 0; i < length; i++) ((char *)data)[i] = "\x00\x20\x00\xe0"[i % 4];
+  say("get %d %d", s->number, length);
+  s->waiting -= length;
+  return length;
+}
 int SDL_GetAudioStreamAvailable(stream *s) {
+  if (s->put) return s->waiting;
   int now = s->waiting / (2 * s->from.channels) * 8;
   s->waiting = 0;
   return now;

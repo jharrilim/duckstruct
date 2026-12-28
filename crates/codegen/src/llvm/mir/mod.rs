@@ -1116,10 +1116,17 @@ pub(crate) enum AudioOp {
   Next,
   Given,
   GivenPcm,
+  MicOpen,
+  MicHidden,
+  MicHear,
+  MicTake,
+  MicWait,
+  MicIsOpen,
+  MicClose,
 }
 
 impl AudioOp {
-  const ALL: [AudioOp; 21] = [
+  const ALL: [AudioOp; 28] = [
     AudioOp::Open,
     AudioOp::Hidden,
     AudioOp::Why,
@@ -1141,6 +1148,13 @@ impl AudioOp {
     AudioOp::Next,
     AudioOp::Given,
     AudioOp::GivenPcm,
+    AudioOp::MicOpen,
+    AudioOp::MicHidden,
+    AudioOp::MicHear,
+    AudioOp::MicTake,
+    AudioOp::MicWait,
+    AudioOp::MicIsOpen,
+    AudioOp::MicClose,
   ];
 
   /// The leaf `name` is (`__audio_play` is `Play`).
@@ -1173,16 +1187,25 @@ impl AudioOp {
       AudioOp::Next => "next",
       AudioOp::Given => "given",
       AudioOp::GivenPcm => "given_pcm",
+      AudioOp::MicOpen => "mic_open",
+      AudioOp::MicHidden => "mic_hidden",
+      AudioOp::MicHear => "mic_hear",
+      AudioOp::MicTake => "mic_take",
+      AudioOp::MicWait => "mic_wait",
+      AudioOp::MicIsOpen => "mic_is_open",
+      AudioOp::MicClose => "mic_close",
     }
   }
 
-  /// What it takes: the handle of the speakers or of what's playing first, for all but those that open some or
+  /// What it takes: the handle of the speakers, of what's playing or of the microphone first, for all but those that open some or
   /// say something of them all.
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
       AudioOp::Open => &[Kind::Str],
-      AudioOp::Why | AudioOp::Message | AudioOp::Devices => &[],
+      AudioOp::Why | AudioOp::Message => &[],
+      AudioOp::MicOpen => &[Kind::Str, Kind::Number, Kind::Number],
       AudioOp::Hidden
+      | AudioOp::Devices
       | AudioOp::Close
       | AudioOp::IsOpen
       | AudioOp::Stop
@@ -1190,7 +1213,9 @@ impl AudioOp {
       | AudioOp::Left
       | AudioOp::Wait
       | AudioOp::Next
-      | AudioOp::GivenPcm => &[Kind::Number],
+      | AudioOp::GivenPcm
+      | AudioOp::MicIsOpen
+      | AudioOp::MicClose => &[Kind::Number],
       AudioOp::Play => &[
         Kind::Number,
         Kind::Number,
@@ -1201,13 +1226,16 @@ impl AudioOp {
         Kind::Number,
         Kind::Number,
       ],
-      AudioOp::Push => &[Kind::Number, Kind::Bytes],
+      AudioOp::Push | AudioOp::MicHear => &[Kind::Number, Kind::Bytes],
       AudioOp::Volume
       | AudioOp::VoiceVolume
       | AudioOp::Speed
       | AudioOp::Pause
       | AudioOp::Pass
-      | AudioOp::Given => &[Kind::Number, Kind::Number],
+      | AudioOp::Given
+      | AudioOp::MicHidden
+      | AudioOp::MicTake
+      | AudioOp::MicWait => &[Kind::Number, Kind::Number],
     }
   }
 
@@ -1215,7 +1243,7 @@ impl AudioOp {
   pub(crate) fn gives(self) -> Kind {
     match self {
       AudioOp::Message | AudioOp::Devices => Kind::Str,
-      AudioOp::GivenPcm => Kind::Bytes,
+      AudioOp::GivenPcm | AudioOp::MicTake => Kind::Bytes,
       _ => Kind::Number,
     }
   }
