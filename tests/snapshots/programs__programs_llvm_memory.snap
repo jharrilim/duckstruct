@@ -429,9 +429,9 @@ type_parameters_in_unions: live=0 allocations=51 bytes=2372
 type_params_in_bodies: live=0 allocations=231 bytes=8304
 type_test_after_use: live=0 allocations=8 bytes=274
 typed_traits: live=0 allocations=0 bytes=0
-ui: live=0 allocations=519426 bytes=254801035
-ui_scripts: live=0 allocations=194602 bytes=105828415
-ui_text_area: live=0 allocations=759052 bytes=378967784
+ui: live=0 allocations=645781 bytes=326321292
+ui_scripts: live=0 allocations=194603 bytes=105828631
+ui_text_area: live=0 allocations=759053 bytes=378968000
 unicode: live=0 allocations=1821 bytes=67799
 unicode_samples: live=0 allocations=336557 bytes=12163343
 union_types: live=0 allocations=1 bytes=72
@@ -442,7 +442,7 @@ while_loops: live=0 allocations=11 bytes=340
 while_true_breaks: live=0 allocations=13 bytes=907
 whole_literals_together: live=0 allocations=54 bytes=3557
 wider_declared_results: live=0 allocations=17 bytes=625
-window_hidden: live=0 allocations=380 bytes=28905
+window_hidden: live=0 allocations=501 bytes=33770
 with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=87 bytes=3945
 within: live=0 allocations=597 bytes=24088
