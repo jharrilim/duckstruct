@@ -57,17 +57,17 @@ closure_shadowing: live=0 allocations=35 bytes=1708
 closures: live=0 allocations=0 bytes=0
 complex: live=0 allocations=388 bytes=17833
 compress_formats: live=0 allocations=1443 bytes=1449831
-compress_tar: live=0 allocations=93728 bytes=5214343
-compress_zip: live=0 allocations=4307 bytes=254555
+compress_tar: live=0 allocations=92423 bytes=5167093
+compress_zip: live=0 allocations=3872 bytes=238805
 counters: live=0 allocations=32 bytes=1910
 crypto_digests: live=0 allocations=66 bytes=1007313
 crypto_kdfs: live=0 allocations=86 bytes=4913
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821
 csv_hex_base32: live=0 allocations=1859 bytes=88379
-dataframe: live=0 allocations=1672 bytes=67673
-dataframe_groups: live=0 allocations=5131 bytes=215823
-dataframe_rows: live=0 allocations=1386 bytes=57061
+dataframe: live=0 allocations=1440 bytes=59273
+dataframe_groups: live=0 allocations=4377 bytes=188803
+dataframe_rows: live=0 allocations=1328 bytes=54961
 dataframe_structs: live=0 allocations=802 bytes=37589
 decimal_numbers: live=0 allocations=2294 bytes=84287
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
@@ -81,6 +81,7 @@ empty_array_argument: live=0 allocations=11 bytes=806
 empty_array_loops: live=0 allocations=131 bytes=4986
 empty_array_of_structs: live=0 allocations=32 bytes=1397
 empty_array_pattern: live=0 allocations=7 bytes=232
+empty_as_declared: live=0 allocations=7 bytes=196
 empty_object: live=0 allocations=1 bytes=32
 enum_equality: live=0 allocations=15 bytes=964
 enum_in_option_field: live=0 allocations=57 bytes=1746
@@ -183,7 +184,7 @@ json_large_integers: live=0 allocations=878 bytes=60418
 json_later_types: live=0 allocations=248 bytes=16370
 json_long_numbers: live=0 allocations=449 bytes=27599
 json_maps: live=0 allocations=475 bytes=28392
-known_parts: live=0 allocations=18 bytes=1177
+known_parts: live=0 allocations=18 bytes=1181
 known_values_equal: live=0 allocations=7 bytes=445
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
@@ -379,7 +380,7 @@ sqlite_values: live=0 allocations=303 bytes=14036
 state_parts: live=0 allocations=153 bytes=5686
 stats: live=0 allocations=197 bytes=11432
 stats_distributions: live=0 allocations=78 bytes=1124556
-stats_time_series: live=0 allocations=2334 bytes=86948
+stats_time_series: live=0 allocations=1319 bytes=50198
 string_basics: live=0 allocations=70 bytes=2901
 string_builtins: live=0 allocations=877 bytes=27269
 string_escape_bytes: live=0 allocations=321 bytes=10909
@@ -409,7 +410,7 @@ term_keys: live=0 allocations=789 bytes=38788
 thread_basics: live=0 allocations=135 bytes=5914
 thread_copies_and_sets: live=0 allocations=66 bytes=3280
 thread_types: live=0 allocations=71 bytes=2790
-time_dates: live=0 allocations=4450 bytes=152353
+time_dates: live=0 allocations=3116 bytes=104017
 to_string: live=0 allocations=423 bytes=14665
 to_string_held: live=0 allocations=253 bytes=8391
 toml: live=0 allocations=17391 bytes=749271
