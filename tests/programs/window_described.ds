@@ -16,5 +16,6 @@ win.send(Event::Asked { id: "c", what: Ask::Write { from: 1, to: 2, text: "é" }
 win.send(Event::Asked { id: "c", what: Ask::Focus })
 win.send(Event::Asked { id: "a", what: Ask::Press })
 print(win.events())
+print((win.keep_described(), win.descriptions(), win.system()))
 win.close()
 print((win.describe([]), win.described()))

@@ -45,6 +45,7 @@ Duckstruct.Lib.Window =
         shown: null,
         copied: "",
         described: "",
+        descriptions: 0,
         cursor: 0,
         visible: true,
         frame: 0,
@@ -299,6 +300,7 @@ Duckstruct.Lib.Window =
       var s = windows.get(handle);
       if (!s) return 0;
       s.described = said;
+      s.descriptions++;
       if (!s.canvas) return 1;
       var all = said.split("\x1e");
       var focus = all.shift();
@@ -386,7 +388,7 @@ Duckstruct.Lib.Window =
       s.held = { text: text, from: from, to: to };
     }
 
-    function open(title, w, h, resizable) {
+    function open(title, w, h, resizable, visible) {
       if (typeof document !== "object" || !document || !document.createElement) {
         message = "there's no page to open a window in";
         return 0;
@@ -479,7 +481,12 @@ Duckstruct.Lib.Window =
       s.size = s.latest = measure(s);
       listen(s);
       learn();
-      if (!given) canvas.focus({ preventScroll: true });
+      if (!visible) {
+        see(s, false);
+        s.visible = false;
+        // (It has the keyboard once it's seen, as one that's seen at once does.)
+        s.hadKeys = !given;
+      } else if (!given) canvas.focus({ preventScroll: true });
       return handle;
     }
 
@@ -927,6 +934,17 @@ Duckstruct.Lib.Window =
       described: function (handle) {
         var s = windows.get(handle);
         return s ? s.described : "";
+      },
+      // (A page's window always keeps it, and there's no system to know it by.)
+      keep_described: function (handle) {
+        return windows.has(handle) ? 1 : 0;
+      },
+      descriptions: function (handle) {
+        var s = windows.get(handle);
+        return s ? s.descriptions : 0;
+      },
+      system: function () {
+        return 0;
       },
       size: function (handle, which) {
         var s = windows.get(handle);

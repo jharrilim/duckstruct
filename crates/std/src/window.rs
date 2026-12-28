@@ -64,7 +64,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   js_source: Some(JS_SOURCE),
   globals: &[],
   externals: &[
-    leaf("__window_open", || signature("snnn", 'n')),
+    leaf("__window_open", || signature("snnnn", 'n')),
     leaf("__window_hidden", || signature("nnn", 'n')),
     leaf("__window_why", || signature("", 'n')),
     leaf("__window_message", || signature("", 's')),
@@ -92,6 +92,9 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf("__window_describes", || signature("n", 'n')),
     leaf("__window_describe", || signature("ns", 'n')),
     leaf("__window_described", || signature("n", 's')),
+    leaf("__window_keep_described", || signature("n", 'n')),
+    leaf("__window_descriptions", || signature("n", 'n')),
+    leaf("__window_system", || signature("nn", 'n')),
     ExternalDescriptor {
       name: "__window_wait",
       backends: BackendSet::LLVM,

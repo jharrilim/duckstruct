@@ -4,4 +4,5 @@ true
 true
 b
 [Event::Asked { id: "b", what: Ask::Slide { to: 0.25 } }, Event::Asked { id: "c", what: Ask::Write { from: 1, to: 2, text: "é" } }, Event::Asked { id: "c", what: Ask::Focus }, Event::Asked { id: "a", what: Ask::Press }]
+(true, 1, Option::None)
 (false, [])

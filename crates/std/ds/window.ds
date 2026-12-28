@@ -115,6 +115,16 @@ pub struct Node {
   inside: string = "",
 }
 
+// A window as its system has it: addresses, and X11's number for it. They're good until the window is closed.
+pub enum SystemWindow {
+  // An `NSWindow *`.
+  Cocoa { window: u64 },
+  // A `Display *` and a `Window`.
+  X11 { display: u64, window: u64 },
+  // A `struct wl_display *` and a `struct wl_surface *`.
+  Wayland { display: u64, surface: u64 },
+}
+
 pub enum Role {
   Label,
   Heading,
@@ -174,10 +184,10 @@ impl Modifiers {
 }
 
 impl Window {
-  // Opens a window, `width` by `height` inside.
-  f open(title: string, width: i32, height: i32, resizable: boolean = false): Result<Window, WindowError> = {
+  // Opens a window, `width` by `height` inside. With `visible=false` it's as after `set_visible(false)`.
+  f open(title: string, width: i32, height: i32, resizable: boolean = false, visible: boolean = true): Result<Window, WindowError> = {
     __check_size("a window", width, height)
-    let handle = __window_open(title, width as f64, height as f64, __number(resizable))
+    let handle = __window_open(title, width as f64, height as f64, __number(resizable), __number(visible))
     if handle > 0 { Result::Ok { value: Window { handle } } }
     else if __window_why() == 1 { Result::Err { error: WindowError::NoSdl { message: __window_message() } } }
     else { Result::Err { error: WindowError::Failed { message: __window_message() } } }
@@ -272,10 +282,28 @@ impl Window {
 
   // Says what's in the picture, for those who can't see it: `nodes` in the order they're read, each after what it's in, and the `id` of the one that has
   // the keyboard, or "". It holds until the next call. In a page, a screen reader has it, and what it asks for comes as
-  // `Event::Asked`. Whether anything was told: not yet natively.
+  // `Event::Asked`. Whether anything was told: natively, only after `keep_described`.
   f describe(self, nodes: [Node], focus: string = ""): boolean = __window_describe(self.handle, __said(nodes, focus)) == 1
 
-  // What a hidden window was told last by `describe`.
+  // For a package that tells a system's screen readers what's in a native window: from now on `describe` keeps what it's
+  // given, as it does in any other window, for `described` to return.
+  f keep_described(self): boolean = __window_keep_described(self.handle) == 1
+
+  // How many times `describe` has kept something: while it's the same, so is `described`.
+  f descriptions(self): i32 = __window_descriptions(self.handle) as i32
+
+  // What the system knows the window by, for a package that calls the system about it. None for a hidden window, a closed one, and
+  // in a page.
+  f system(self): Option<SystemWindow> = {
+    let part = f(i: number): u64 = __window_system(self.handle, i) as u64
+    let kind = __window_system(self.handle, 0)
+    if kind == 1 { Option::Some { value: SystemWindow::Cocoa { window: part(1) } } }
+    else if kind == 2 { Option::Some { value: SystemWindow::X11 { display: part(1), window: part(2) } } }
+    else if kind == 3 { Option::Some { value: SystemWindow::Wayland { display: part(1), surface: part(2) } } }
+    else { Option::None }
+  }
+
+  // What a window was told last by `describe`, if it keeps that.
   f described(self): [Node] = __heard(__window_described(self.handle)).0
 
   // The node of those that has the keyboard, or "".

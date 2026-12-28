@@ -22,3 +22,5 @@ Event::Asked { id: "name", what: Ask::Write { from: 6, to: 7, text: "o" } }
 ("one, too", 1, 1)
 (true, ("", 0, 0), Option::Some { value: "true" }, 0)
 true
+((false, 0, false), Size { width: 30, height: 20 }, Option::None)
+(true, 30, true)

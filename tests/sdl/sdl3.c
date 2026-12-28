@@ -111,7 +111,7 @@ bool SDL_Init(uint32_t flags) { say("init %x", flags); return !getenv("SDL_NO_SC
 void SDL_Quit(void) { say("quit"); }
 void SDL_QuitSubSystem(uint32_t flags) { say("quit %x", flags); }
 uint32_t SDL_WasInit(uint32_t flags) { (void)flags; return 0; }
-static int windows[2];
+static int windows[3];
 void *SDL_CreateWindow(const char *title, int w, int h, uint64_t flags) {
   static int made;
   say("window %d %s %dx%d %llx", made + 7, title, w, h, (unsigned long long)flags);
@@ -120,6 +120,18 @@ void *SDL_CreateWindow(const char *title, int w, int h, uint64_t flags) {
 }
 void SDL_DestroyWindow(int *w) { say("destroy window %d", *w); }
 uint32_t SDL_GetWindowID(int *w) { return (uint32_t)*w; }
+/* As on X11, or the system in SDL_SYSTEM. */
+uint32_t SDL_GetWindowProperties(int *w) { return (uint32_t)*w + 100; }
+static bool is_there(const char *name) {
+  const char *system = getenv("SDL_SYSTEM") ? getenv("SDL_SYSTEM") : "x11";
+  return !strncmp(name, "SDL.window.", 11) && !strncmp(name + 11, system, strlen(system));
+}
+void *SDL_GetPointerProperty(uint32_t properties, const char *name, void *otherwise) {
+  return is_there(name) ? (void *)(uintptr_t)(0x7f0000000000u + properties + (strstr(name, "display") ? 0x1000 : 0)) : otherwise;
+}
+int64_t SDL_GetNumberProperty(uint32_t properties, const char *name, int64_t otherwise) {
+  return is_there(name) ? (int64_t)properties : otherwise;
+}
 bool SDL_GetWindowSize(int *window, int *w, int *h) { (void)window; *w = width; *h = height; return true; }
 float SDL_GetWindowPixelDensity(int *w) { (void)w; return setting("SDL_DENSITY") * moved_to; }
 float SDL_GetWindowDisplayScale(int *w) { return SDL_GetWindowPixelDensity(w) * setting("SDL_CONTENT"); }

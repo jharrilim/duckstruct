@@ -69,3 +69,13 @@ win.describe([])
 print((has_keys(canvas), typing(), area.get_attribute("aria-hidden"), document.query_selector("canvas + div").expect("it stays").child_element_count))
 win.close()
 print(document.query_selector("div") == Option::None)
+
+// One that's opened out of sight has no canvas to be seen until it's shown, and then the keyboard.
+let unseen = Window::open("Later", 30, 20, visible=false)?
+f there(): (boolean, number, boolean) = {
+  let canvas = document.query_selector("canvas").expect("it's in the page")
+  (unseen.is_visible(), canvas.get_bounding_client_rect().width, has_keys(canvas))
+}
+print((there(), unseen.size(), unseen.system()))
+unseen.set_visible(true)
+print(there())

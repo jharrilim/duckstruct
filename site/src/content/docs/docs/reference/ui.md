@@ -551,7 +551,7 @@ A click anywhere else closes it, and does nothing else. The mouse's wheel scroll
 
 In a page, a screen reader finds each widget: what it is, what it's called, how it is, and where the keyboard is. What it does with one, or
 another tool that helps someone use the page, comes to the widget as a click would, so a program does nothing for that. In a native window,
-nothing is told yet.
+it takes [a package](../window/#a-package-for-screen-readers), and there's none yet.
 
 A widget is called what it says. One that says nothing itself is called by the first of these that there is:
 

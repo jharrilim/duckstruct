@@ -181,7 +181,10 @@ its place when one is replaced. They're `opacity: 0` and take no clicks from the
 The browser's focus follows the program's, as that's what a screen reader follows. For a text input it's on the `<textarea>` that's typed into, which was
 empty and now holds the program's text and what's selected. So what's typed is what's new in it, and any other change is `Ask::Write`.
 
-Natively, `describe` returns `false`: SDL has nothing for this.
+Natively, SDL has nothing for this, and each system has its own interface. That's left to a package, so that neither those nor a library for them (AccessKit)
+is the standard library's. The window gives it `system()`, the handle to attach to; opening out of sight, as some have to be attached to first; and what was described, once
+`keep_described` asks for it, so a program without such a package pays nothing. It's asked for after each frame rather than called back, as everything else in the module is, and `descriptions()`
+says cheaply whether it's another. The handle is numbers, so `window` needs none of the language's pointers.
 
 The leaves take and give one text with the parts between separators, which is quick on both backends and needs no new kind of leaf.
 

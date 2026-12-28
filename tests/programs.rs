@@ -2734,7 +2734,7 @@ fn window_calls_sdl() {
   let program = Program {
     name: "window_calls_sdl".to_string(),
     modules: Vec::new(),
-    source: r#"use window::{ Window, Key, Cursor }
+    source: r#"use window::{ Window, Key, Cursor, Node, Role }
 use gfx::{ Image }
 use thread::{ thread }
 use os::{ args }
@@ -2778,7 +2778,13 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       let first = win.next_frame().await
       let took = for i in 0..20 |0.0| |sum| sum + win.next_frame().await
       print([first == 5.0, took >= 95.0, took < 200.0])
+      let nodes = [Node { id: "n", role: Role::Label, name: "Hi", x: 0, y: 0, width: 1, height: 1 }]
+      print([win.describe(nodes), win.described() == nodes, win.keep_described(), win.describe(nodes), win.described() == nodes])
+      print((win.descriptions(), win.system()))
+      let unseen = Window::open("three", 8, 8, visible=false)?
+      print([unseen.is_visible(), unseen.set_visible(true), unseen.is_visible()])
       print([win.close(), win.is_open(), other.is_open()])
+      print(win.system())
     },
     Result::Err { error } => print(error.message()),
   }
@@ -2842,12 +2848,23 @@ if args().length() > 0 { print(on_a_thread().await) } else {
     first
       .lines()
       .filter(shown)
-      .take(40)
+      .take(44)
       .collect::<Vec<_>>()
       .join("\n")
   };
   insta::assert_snapshot!("window_on_a_retina_screen", on("2", "1"));
   insta::assert_snapshot!("window_on_a_scaled_x11", on("1", "2"));
+  // What each system knows a window by.
+  for (system, known) in [
+    ("cocoa", "SystemWindow::Cocoa { window: 139637976727659 }"),
+    (
+      "wayland",
+      "SystemWindow::Wayland { display: 139637976731755, surface: 139637976727659 }",
+    ),
+  ] {
+    let said = run(&stand_in, &[], &[("SDL_SYSTEM", system)]);
+    assert!(said.contains(known), "{}", said);
+  }
   // Where the locale can't write what's composed, X11's SDL isn't asked for it, which would crash it.
   let plain = run(&stand_in, &[], &[("LC_ALL", "C")]);
   assert!(!plain.contains("SDL_IME_IMPLEMENTED_UI"), "{}", plain);
