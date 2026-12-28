@@ -1,0 +1,46 @@
+// What a finger finds in a page's window: the elements over its canvas, for a phone's screen reader to say. A real press of one is
+// the pointer's, as on the canvas, and a screen reader's is asked for.
+use browser::{ document, Element, HTMLElement, PointerEvent }
+use time::{ sleep }
+use window::{ Event, Node, Role, Window }
+
+let body = document.query_selector("body").expect("it has one")
+body.set_attribute("style", "margin: 0")
+let win = Window::open("Order", 100, 80)?
+f node(id: string, role: Role, x: number, y: number, width: number, height: number, inside: string = ""): Node =
+  Node { id, role, name: id, x: x as f64, y: y as f64, width: width as f64, height: height as f64, inside }
+win.describe([
+  node("add", Role::Button, 0, 0, 20, 20),
+  node("level", Role::Slider { value: 0, from: 0, to: 1, step: 0 }, 0, 30, 100, 10),
+  node("list", Role::Choices, 10, 10, 50, 60),
+  node("one", Role::Choice { chosen: false }, 12, 40, 46, 10, inside="list"),
+])
+f found(x: number, y: number): Option<string> = match document.element_from_point(x, y) {
+  Option::Some { value } => if value.tag_name == "CANVAS" { Option::Some { value: "the canvas" } } else { value.get_attribute("aria-label") },
+  Option::None => Option::None,
+}
+print([found(5, 5), found(90, 35), found(30, 15), found(30, 45), found(90, 70)])
+
+f next(done: f(Event): boolean): Task<[Event]> = {
+  let (all, _) = while !over |([], false)| |(all, over)| {
+    win.next_frame().await
+    let more = win.events()
+    (all + more, more.any(done))
+  }
+  all
+}
+f is_shown(e: Event): boolean = match e { Event::PointerDown => true, Event::PointerUp => true, Event::Asked => true, _ => false }
+
+let _ = win.events()
+print("(click here)")
+for e in next(f(e) = match e { Event::PointerUp => true, _ => false }).await where is_shown(e) { print(e) }
+sleep(150).await
+print(win.events().any(is_shown))
+
+// Some come with a pointer that's of no kind.
+let add = document.query_selector("canvas + div [role=button]").expect("it's there")
+add.dispatch_event(PointerEvent::new("pointerdown", { bubbles: true, is_primary: true, buttons: 1 }))
+add.dispatch_event(PointerEvent::new("pointerup", { bubbles: true, is_primary: true }))
+match add { HTMLElement => add.click(), _ => {} }
+for e in next(is_shown).await where is_shown(e) { print(e) }
+win.close()
