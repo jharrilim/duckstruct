@@ -831,6 +831,12 @@ impl TyCheck {
             .filter(|(_, for_type, _)| for_type == &name)
             .map(|(_, _, method)| method.clone())
             .collect();
+          let left_out = self.hir_db.left_out.iter();
+          methods.extend(
+            left_out
+              .filter(|m| m.takes_self && m.ty == name)
+              .map(|m| m.name.clone()),
+          );
           methods.sort();
           methods.dedup();
           self.diagnostics.push(

@@ -23,7 +23,7 @@ f __separator(separator: string): i32 = {
 // read of a field in quotes. `opened` and `quote_line`/`quote_column` are where its quote
 // was. `line` and `column` are the next character's place; `row_line` the line the row
 // started on, and `lines` each row's.
-struct __Read {
+pub struct __Read {
   rows: [[string]],
   row: [string],
   lines: [i32],
@@ -103,7 +103,7 @@ f __step(state: i32, start: i32, piece: string, row_empty: boolean, data: bytes,
 }
 
 // The rows of `text`, and what went wrong, if anything.
-f __read(text: string, separator: string): __Read = {
+pub f __read(text: string, separator: string): __Read = {
   let sep = __separator(separator)
   let all = text.to_bytes()
   // A byte order mark first (as spreadsheets write) isn't part of the first field.

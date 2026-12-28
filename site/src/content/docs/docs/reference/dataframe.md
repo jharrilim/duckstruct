@@ -13,7 +13,7 @@ use dataframe::{ DataFrame, DataFrameError, Column, Join, Kind }
 use dataframe::{ count, distinct_count, first, last, max, mean, median, min, rows, stddev, sum }
 ```
 
-**Backends:** both. `dataframe` is a builtin module: `use dataframe::...` means this one, not a `dataframe.ds`
+**Backends:** both, but for [`DataFrame::from_rows`](#dataframefrom_rows), which is native only as `sqlite` is. `dataframe` is a builtin module: `use dataframe::...` means this one, not a `dataframe.ds`
 of your own.
 
 A program that knows its columns when it's written needs no `DataFrame`. An array of a struct is a table too, whose fields are
@@ -526,6 +526,96 @@ print(sales.filter(f(i) = shop[i] == "Oslo" && price[i] > 2.0))
 // 1 row
 ```
 
+#### `DataFrame::from_csv`
+
+```duckstruct nocheck
+f from_csv(
+  text: string,
+  separator: string = ",",
+  types: Map<string, Kind> = [:],
+): Result<DataFrame, DataFrameError>
+```
+
+Reads the table that CSV `text` is, whose first row has the columns' names. An empty field is missing. What a column holds is worked out from
+all of its fields, or is what `types` says: see [What's read from text](#whats-read-from-text).
+
+**Errors:** [`DataFrameError::Unreadable`](#dataframeerror) when `text` isn't CSV, a row has more or fewer fields than the first, or a field isn't
+what `types` says its column holds; `Repeated` when two columns have the same name; and `NoColumn` when `types` names one there isn't.
+
+**Example:**
+
+```duckstruct
+use dataframe::{ DataFrame, Kind }
+
+let text = "shop,price,count\nOslo,2.50,3\nBergen,4.00,\n"
+let sales = DataFrame::from_csv(text)?
+print(sales)
+// shop    price  count
+// Oslo      2.5      3
+// Bergen      4      -
+// 2 rows
+
+print(sales.schema()) // ["shop": Kind::String, "price": Kind::F64, "count": Kind::I64]
+print(DataFrame::from_csv(text, types=["count": Kind::F64])?.column("count")?.kind()) // Kind::F64
+```
+
+A file without a row of names needs one put before it: `DataFrame::from_csv("shop,price,count\n" + text)`.
+
+#### `DataFrame::from_json_lines`
+
+```duckstruct nocheck
+f from_json_lines(
+  text: string,
+  types: Map<string, Kind> = [:],
+): Result<DataFrame, DataFrameError>
+```
+
+Reads the table that `text` is, with a JSON object on each line: a row, and a column for each key any of them has, in the order they're first
+seen. A key that a line doesn't have, or that's `null`, is missing there. Lines with nothing on them are skipped. An array or an object in a row
+is kept as its JSON, a string.
+
+**Errors:** [`DataFrameError::Unreadable`](#dataframeerror) when a line isn't a JSON object, or a value isn't what the ones before it in its
+column are, or what `types` says; and `NoColumn` when `types` names a column there isn't.
+
+**Example:**
+
+```duckstruct
+use dataframe::{ DataFrame }
+
+let lines = "{\"path\": \"/\", \"ms\": 12}\n{\"path\": \"/ducks\", \"ms\": 3.5, \"error\": \"no pond\"}\n"
+print(DataFrame::from_json_lines(lines)?)
+// path     ms  error
+// /        12  -
+// /ducks  3.5  no pond
+// 2 rows
+```
+
+#### `DataFrame::from_rows`
+
+```duckstruct nocheck
+f from_rows(rows: [Row], types: Map<string, Kind> = [:]): Result<DataFrame, DataFrameError>
+```
+
+Makes a table of the rows a [`sqlite`](../sqlite/) query gives, with a column for each of the query's. SQLite has no booleans or times: a column
+of 0 and 1 is `Kind::Boolean`, and one of ms since 1970 `Kind::Time`, if `types` says so. A column of only whole numbers is of `Kind::I64`, also if the
+database has it as `real`. No rows at all make a table with no columns, as there's nothing to say which there would be.
+
+**Backends:** LLVM only.
+
+**Errors:** [`DataFrameError::Unreadable`](#dataframeerror) when a column has bytes, or both text and numbers; `Repeated` when two of the query's
+columns have the same name (`select a.id, b.id`: use `as`); and `NoColumn` when `types` names one there isn't.
+
+**Example:**
+
+```duckstruct nocheck
+use dataframe::{ DataFrame, Kind }
+use sqlite::{ open }
+
+let db = open("shop.db")?
+let rows = db.query("select shop, price, open from sales", [])?
+let sales = DataFrame::from_rows(rows, types=["open": Kind::Boolean])?
+```
+
 #### `DataFrame.group_by`
 
 ```duckstruct nocheck
@@ -806,6 +896,36 @@ Returns the times of the column `name`, one for each row. They're in ms since 19
 `WrongKind` when it holds something else, and `Missing` when some of its rows have nothing in it: use
 [`optional_times`](#dataframeoptional_times) for those.
 
+#### `DataFrame.to_csv`
+
+```duckstruct nocheck
+f to_csv(self, separator: string = ","): string
+```
+
+Returns the table as CSV text, the columns' names first. What's missing is an empty field, and a time is as
+[`to_iso`](../time/) writes it in UTC. [`DataFrame::from_csv`](#dataframefrom_csv) with `types=table.schema()` gives the same table
+again, except that an empty string comes back missing.
+
+#### `DataFrame.to_json_lines`
+
+```duckstruct nocheck
+f to_json_lines(self): string
+```
+
+Returns the table as a JSON object for each row, one on a line. What's missing is `null`, and so is what JSON has no number for: `nan` and the
+infinities.
+
+**Example:**
+
+```duckstruct
+use dataframe::{ DataFrame, Column }
+
+let table = DataFrame::new([("shop", Column::strings(["Oslo", "Moss"])), ("open", Column::booleans([true, false]))])?
+print(table.to_json_lines().trim())
+// {"shop":"Oslo","open":true}
+// {"shop":"Moss","open":false}
+```
+
 #### `DataFrame.with`
 
 ```duckstruct nocheck
@@ -842,10 +962,11 @@ pub enum DataFrameError {
   Repeated { name: string },                                     // two columns would have the name
   Length { name: string, expected: i32, found: i32 },            // it isn't as long as the table
   OutOfRange { name: string, value: i64, field: string },        // `field` is a type: "u8"
+  Unreadable { reason: string, line: i32, column: i32 },         // where in the text, from 1; 0 if there's nothing to say
 }
 ```
 
-What's wrong with what was asked of a table. `name` is the column's. It implements [`Error`](../../errors/), and `message()` says it in
+What's wrong with what was asked of a table, or with the text it's read from. `name` is the column's. It implements [`Error`](../../errors/), and `message()` says it in
 a sentence: ``no column `nmae`: there are name, age``.
 
 ### `Join`
@@ -911,6 +1032,29 @@ It's also what makes a filter quick: the name is looked up once, not for each ro
 
 A row that has nothing in a column isn't one with `nan` in it. `nan` is a number, which a calculation gave, and stays one:
 [`f64s`](#dataframef64s) returns it with the others.
+
+### What's read from text
+
+CSV doesn't say what a field is, so [`DataFrame::from_csv`](#dataframefrom_csv) reads all of a column before it decides. It takes the first of
+these that every field is, leaving out the empty ones:
+
+| Kind | Fields |
+| --- | --- |
+| `I64` | whole numbers: `42`, `-7` |
+| `F64` | numbers: `4.00`, `42`, `1e-7`, `NaN`, `Infinity` |
+| `Boolean` | `true` and `false` |
+| `Time` | times in UTC as `to_csv` writes them: `2024-01-10T10:00:00.000Z` |
+| `String` | anything else, and a column with nothing in it |
+
+**What could be more than a number stays a string**, so nothing is lost: `007` and `+47` (a code, a phone number), `1e5` (a part's name), a number
+with more digits than an `f64` holds, `yes`, and dates in any other form. `types` is for when you know better, and takes more: with `Kind::I64`, `007`
+is 7, and with `Kind::Time` any date [`DateTime::parse`](../time/) reads is one. A field that doesn't fit is then an error that says which line.
+
+What's guessed depends on the file. One day's file may have no price with a fraction, and another a `n/a` in it. A program that's to work on more than
+the file in front of you should say in `types` what it relies on.
+
+JSON does say what a value is, so strings stay strings, but for a column whose every string is a time as `to_json_lines` writes them. Whole
+numbers are exact up to an `i64`'s limits, where `json::parse` rounds those past 2^53.
 
 ## See also
 

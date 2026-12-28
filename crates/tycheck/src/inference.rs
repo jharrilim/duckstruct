@@ -2242,18 +2242,24 @@ impl TyCheck {
     let (ty, _) = called.rsplit_once("::")?;
     let ty = ty.rsplit("::").next().unwrap_or(ty);
     let prefix = format!("{}::", ty);
-    let mut functions: Vec<&str> = self
-      .hir_db
-      .defs_iter()
-      .into_iter()
-      .map(|(_, stmt)| stmt)
-      .chain(self.hir_db.block_stmts())
-      .filter_map(|stmt| match stmt {
-        hir::Stmt::FunctionDef { name, .. } => hir::own_name(name).strip_prefix(prefix.as_str()),
-        _ => None,
-      })
-      .filter(|f| !f.starts_with("__") && !f.contains('$'))
-      .collect();
+    let mut functions: Vec<&str> =
+      self
+        .hir_db
+        .defs_iter()
+        .into_iter()
+        .map(|(_, stmt)| stmt)
+        .chain(self.hir_db.block_stmts())
+        .filter_map(|stmt| match stmt {
+          hir::Stmt::FunctionDef { name, .. } => hir::own_name(name).strip_prefix(prefix.as_str()),
+          _ => None,
+        })
+        .chain(
+          self.hir_db.left_out.iter().filter_map(|m| {
+            (!m.takes_self && hir::own_name(&m.ty) == ty).then_some(m.name.as_str())
+          }),
+        )
+        .filter(|f| !f.starts_with("__") && !f.contains('$'))
+        .collect();
     if functions.is_empty() {
       return None;
     }

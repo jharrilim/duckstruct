@@ -220,6 +220,11 @@ fn link_as(
     let redefined = crate::prelude::Redefined::by(&module.root);
     let keep = lowered.remove(&module.name);
     let left_out = left_out(&module.root, keep.as_deref());
+    let methods = methods_left_out(&module.root, keep.as_deref());
+    db.left_out.extend(methods.into_iter().map(|m| LeftOut {
+      ty: qualified(&module.name, &m.ty),
+      ..m
+    }));
     let (stmts, uses) = lower_items(&mut db, module.root, keep.as_deref());
     db.standard_library = false;
     db.linked.push((module.name.clone(), start..db.next_expr()));
@@ -724,6 +729,40 @@ fn left_out(root: &ast::Root, keep: Option<&[bool]>) -> Vec<(String, bool)> {
       }
       _ => {}
     }
+  }
+  out
+}
+
+/// A function or method of a type's own that the program has no use of, and so isn't lowered:
+/// for a message that says what the type has.
+#[derive(Debug)]
+pub struct LeftOut {
+  /// The type, as linked (`dataframe/DataFrame`).
+  pub ty: String,
+  pub name: String,
+  pub takes_self: bool,
+}
+
+/// Those in the impls of `root` that `keep` leaves out.
+fn methods_left_out(root: &ast::Root, keep: Option<&[bool]>) -> Vec<LeftOut> {
+  let mut out = Vec::new();
+  let items = root.stmts().filter(|s| !matches!(s, ast::Stmt::Use(_)));
+  for (stmt, kept) in items.zip(keep.unwrap_or_default()) {
+    let ast::Stmt::ImplDef(d) = stmt else {
+      continue;
+    };
+    if *kept || d.trait_name().is_some() {
+      continue;
+    }
+    let Some(ty) = d.target_type() else { continue };
+    out.extend(d.methods().filter_map(|m| {
+      let function = m.function_def()?;
+      Some(LeftOut {
+        ty: ty.text().to_string(),
+        name: function.name()?.text().to_string(),
+        takes_self: function.param_names().first().is_some_and(|p| p == "self"),
+      })
+    }));
   }
   out
 }

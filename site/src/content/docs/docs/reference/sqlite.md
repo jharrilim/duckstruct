@@ -392,4 +392,5 @@ print(db.query("select * from ponds", [])?.length())   // 0
 - [Errors](../../errors/): `Result`, `?` and the `Error` trait.
 - [`with let`](../../syntax/#closing-what-you-open-with-let): closing a database when you're
   done with it.
+- [`dataframe`](../dataframe/#dataframefrom_rows): a query's rows as a table.
 - [`json`](../json/): `Type::decode` and `Type::encode`, the same for JSON.

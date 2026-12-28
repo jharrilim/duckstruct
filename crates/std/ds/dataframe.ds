@@ -1,7 +1,9 @@
 // Tables whose columns are known by name, as a program runs (docs/design/dataframe.md). Both backends.
+use csv::{ write as __write_csv, __read as __read_csv }
+use json::{ parse as __parse_json, stringify, Json, Field }
 use math::{ Math }
 use stats
-use time::{ DateTime }
+use time::{ DateTime, __days_in, __wall }
 
 // What a column holds.
 pub enum Kind { F64, I64, Boolean, String, Time }
@@ -23,6 +25,8 @@ pub enum DataFrameError {
   Length { name: string, expected: i32, found: i32 },
   // A number of the column `name` doesn't fit the struct's field, a `field`.
   OutOfRange { name: string, value: i64, field: string },
+  // What was read isn't as it should be, at `line` and `column`, counted from 1. Each is 0 where there's none to say.
+  Unreadable { reason: string, line: i32, column: i32 },
 }
 
 impl Error for DataFrameError {
@@ -44,6 +48,10 @@ impl Error for DataFrameError {
       "column `" + name + "` has " + __counted(found, "row") + ", and the table " + expected,
     DataFrameError::OutOfRange { name, value, field } =>
       "column `" + name + "` has ${value}, which doesn't fit " + field,
+    DataFrameError::Unreadable { reason, line, column } =>
+      reason
+        + (if line > 0 { " at line ${line}" } else { "" })
+        + (if column > 0 { ", column ${column}" } else { "" }),
   }
 }
 
@@ -90,6 +98,7 @@ f __optional(xs, there: [boolean]) = for i in 0..xs.length() {
   if there.length() == 0 || there[i] { Option::Some { value: xs[i] } } else { Option::None }
 }
 
+// (In blocks by what they are for: a program is given only those that it names something of.)
 impl Column {
   f f64s(values: [f64]): Column = __full(__Values::F64 { all: values })
   f i64s(values: [i64]): Column = __full(__Values::I64 { all: values })
@@ -125,7 +134,46 @@ impl Column {
     __Values::String { all } => Kind::String,
     __Values::Time { all } => Kind::Time,
   }
+}
 
+impl Column {
+  // Each of its rows as text, with "" for what's missing.
+  f __texts(self): [string] {
+    let there = self.there
+    let texts = match self.values {
+      __Values::F64 { all } => for x in all { "${x}" },
+      __Values::I64 { all } => for x in all { "${x}" },
+      __Values::Boolean { all } => for x in all { if x { "true" } else { "false" } },
+      __Values::String { all } => all,
+      __Values::Time { all } => for x in all { DateTime::utc(x).to_iso() },
+    }
+    if there.length() == 0 {
+      texts
+    } else {
+      for i in 0..texts.length() { if there[i] { texts[i] } else { "" } }
+    }
+  }
+}
+
+impl Column {
+  // Each as JSON.
+  f __json_texts(self): [string] {
+    let there = self.there
+    let texts = match self.values {
+      __Values::F64 { all } => for x in all { if x - x == 0.0 { "${x}" } else { "null" } },
+      __Values::String { all } => for x in all { stringify(Json::String { value: x }) },
+      __Values::Time { all } => for x in all { "\"" + DateTime::utc(x).to_iso() + "\"" },
+      _ => self.__texts(),
+    }
+    if there.length() == 0 {
+      texts
+    } else {
+      for i in 0..texts.length() { if there[i] { texts[i] } else { "null" } }
+    }
+  }
+}
+
+impl Column {
   // How many of its rows have nothing in it.
   f missing(self): i32 = for x in self.there |0| |n| if x { n } else { n + 1 }
 
@@ -211,8 +259,9 @@ impl DataFrame {
       rows,
     }
   }
+}
 
-  // How many rows it has.
+impl DataFrame {
   // The rows of all of `tables`, one table's after another's. They have the same columns, in any order.
   f concat(tables: [DataFrame]): Result<DataFrame, DataFrameError> = if tables.length() == 0 {
     DataFrame { names: [], columns: [], rows: 0 }
@@ -226,7 +275,114 @@ impl DataFrame {
     }
     DataFrame { names, columns, rows: for table in tables |0| |n| n + table.rows }
   }
+}
 
+impl DataFrame {
+  // The table that CSV `text` is, whose first row has the columns' names. An empty field is missing. A column is of what
+  // `types` says, and otherwise of what all its fields are: whole numbers, numbers, booleans or times written as
+  // `to_csv` does, or else strings.
+  f from_csv(
+    text: string,
+    separator: string = ",",
+    types: Map<string, Kind> = [:],
+  ): Result<DataFrame, DataFrameError> {
+    let read = __read_csv(text, separator)
+    if read.error != "" {
+      __err(DataFrameError::Unreadable {
+        reason: read.error,
+        line: read.error_line,
+        column: read.error_column,
+      })?
+    } else {
+      true
+    }
+    let rows = read.rows
+    let names = if rows.length() == 0 { [] } else { rows[0] }
+    let width = names.length()
+    for i in 1..rows.length() where rows[i].length() != width {
+      __err(DataFrameError::Unreadable {
+        reason: "a row with "
+          + __counted(rows[i].length(), "field")
+          + ", where the header has ${width},",
+        line: read.lines[i],
+        column: 0,
+      })?
+    }
+    __no_repeats(names)?
+    __all_named(types, names)?
+    let columns = for j in 0..width {
+      let texts = for i in 1..rows.length() { rows[i][j] }
+      match types.get(names[j]) {
+        Option::Some { value } => __read_as(names[j], texts, value, read.lines)?,
+        Option::None => __guessed(texts),
+      }
+    }
+    DataFrame { names, columns, rows: if width == 0 { 0 } else { rows.length() - 1 } }
+  }
+}
+
+impl DataFrame {
+  // The table that `text` is, with an object on each line: a row, and a column for each key there is. One that isn't in a
+  // line, or is `null`, is missing. `types` says what a column is, and otherwise what's in it does.
+  f from_json_lines(
+    text: string,
+    types: Map<string, Kind> = [:],
+  ): Result<DataFrame, DataFrameError> {
+    let lines = text.split("\n")
+    let rows = for i in 0..lines.length() where lines[i].trim() != "" {
+      __json_row(lines[i], i + 1)?
+    }
+    let none: [string] = []
+    let names = for row in rows |none| |names| {
+      let fields = row.fields
+      for j in 0..fields.length() |names| |names| {
+        let key = fields[j].key
+        if (j < names.length() && names[j] == key) || names.contains(key) {
+          names
+        } else {
+          names.push(key)
+        }
+      }
+    }
+    __all_named(types, names)?
+    // Rows with every key, in order: where each is needn't be looked for.
+    let plain = for row in rows {
+      row.fields.length() == names.length()
+        && (0..names.length()).all(f(j) = row.fields[j].key == names[j])
+    }
+    let at = for row in rows { row.line }
+    let columns = for j in 0..names.length() {
+      let cells = for i in 0..rows.length() {
+        __json_cell(rows[i], if plain[i] { j } else { __last_named(rows[i].fields, names[j]) })
+      }
+      __from_cells(names[j], cells, types.get(names[j]), at)?
+    }
+    DataFrame { names, columns, rows: rows.length() }
+  }
+}
+
+impl DataFrame {
+  // CSV text, the columns' names first. What's missing is an empty field, and a time is in UTC, by ISO 8601.
+  f to_csv(self, separator: string = ","): string {
+    let columns = for c in self.columns { c.__texts() }
+    __write_csv([self.names] + (for i in 0..self.rows { for c in columns { c[i] } }), separator)
+  }
+}
+
+impl DataFrame {
+  // An object on each line, for each row. What's missing is `null`, and so is what JSON has no number for (`nan`).
+  f to_json_lines(self): string {
+    let columns = for c in self.columns { c.__json_texts() }
+    let keys = for name in self.names { stringify(Json::String { value: name }) + ":" }
+    let lines = for i in 0..self.rows {
+      "{" + (for j in 0..keys.length() { keys[j] + columns[j][i] }).join(",") + "}\n"
+    }
+    lines.join("")
+  }
+}
+
+impl DataFrame {
+  // How many rows it has.
   f length(self): i32 = self.rows
 
   // How many rows, and how many columns.
@@ -284,7 +440,9 @@ impl DataFrame {
     __none_missing(name, column)?
     all
   }
+}
 
+impl DataFrame {
   // The same, some of it missing.
   f optional_f64s(self, name: string): Result<[Option<f64>], DataFrameError> {
     let column = self.column(name)?
@@ -306,7 +464,9 @@ impl DataFrame {
     let column = self.column(name)?
     __optional(__times(name, column)?, column.there)
   }
+}
 
+impl DataFrame {
   // Only the columns `names`, in that order.
   f select(self, names: [string]): Result<DataFrame, DataFrameError> {
     let places = for name in names { self.__place(name)? }
@@ -354,13 +514,17 @@ impl DataFrame {
     columns: for c in self.columns { c.__taken(places) },
     rows: places.length(),
   }
+}
 
+impl DataFrame {
   // The rows with nothing missing from the columns `names`.
   f drop_missing(self, names: [string]): Result<DataFrame, DataFrameError> {
     let all = self.select(names)?.__none_lacking()
     if all.length() == 0 { self } else { self.filter(f(i) = all[i]) }
   }
+}
 
+impl DataFrame {
   // In the order of the column `name`, rows with the same in it staying in theirs. Those that are missing it are last.
   f sort_by(self, name: string, descending: boolean = false): Result<DataFrame, DataFrameError> {
     let column = self.column(name)?
@@ -383,7 +547,9 @@ impl DataFrame {
       sorted + (for i in 0..self.rows where !there[i] { i })
     })
   }
+}
 
+impl DataFrame {
   // The first row with each of what the columns `names` hold together.
   f distinct(self, names: [string]): Result<DataFrame, DataFrameError> =
     self.__taken(self.__groups(names)?.firsts)
@@ -400,7 +566,9 @@ impl DataFrame {
       }
     }
   }
+}
 
+impl DataFrame {
   // A row for each of what the columns `names` hold together, in the order they're first seen, with what
   // `aggregates` say of its rows. With no `names`, all rows are of one group.
   f group_by(self, names: [string], aggregates: [Aggregate]): Result<DataFrame, DataFrameError> {
@@ -414,7 +582,9 @@ impl DataFrame {
     }
     DataFrame { names: called, columns: keys + made, rows: count }
   }
+}
 
+impl DataFrame {
   // Each row with those of `other` that have the same in the columns `on`, in their order: `on` and this table's other
   // columns, then `other`'s. `how` says what comes of rows with no match, what they lack being missing.
   f join(
@@ -441,7 +611,9 @@ impl DataFrame {
     let others = for name in more { __picked(other.column(name)?, rights) }
     DataFrame { names: self.names + more, columns: columns + others, rows: lefts.length() }
   }
+}
 
+impl DataFrame {
   // For each row, whether it has something in every column. Empty if they all do.
   f __none_lacking(self): [boolean] {
     let some = for c in self.columns where c.there.length() > 0 { c.there }
@@ -453,7 +625,9 @@ impl DataFrame {
       }
     }
   }
+}
 
+impl DataFrame {
   // A row for each column of numbers, that says how they're spread.
   f describe(self): DataFrame {
     let places = for i in 0..self.names.length() where __is_numbers(self.columns[i]) { i }
@@ -490,7 +664,9 @@ impl DataFrame {
       rows: places.length(),
     }
   }
+}
 
+impl DataFrame {
   // With `value` where the column `name` is missing one.
   f fill_missing(
     self,
@@ -504,7 +680,9 @@ impl DataFrame {
       rows: self.rows,
     }
   }
+}
 
+impl DataFrame {
   // The rows from `start` up to `end`, as many of them as there are.
   f slice(self, start: i32, end: i32): DataFrame {
     let from = __within(start, self.rows)
@@ -534,6 +712,486 @@ impl DataFrame {
       + __counted(self.rows, "row")
       + (if more > 0 { ", ${more} not shown" } else { "" })
   }
+}
+
+// ---- Reading text ----
+
+// An error unless there's a column for each of `types`.
+f __all_named(types: Map<string, Kind>, names: [string]): Result<boolean, DataFrameError> {
+  for name in types.keys() where !names.contains(name) {
+    __err(DataFrameError::NoColumn { name, names })?
+  }
+  true
+}
+
+// `text` as a whole number, if it's one that an `i64` holds, and written as one would be: with no `+`, and no 0 before it
+// unless `loose`.
+f __whole(text: string, loose: boolean): Option<i64> {
+  let data = text.to_bytes()
+  let n = data.length()
+  let negative = n > 0 && data[0] == 45
+  let first = if negative || (loose && n > 0 && data[0] == 43) { 1 } else { 0 }
+  if n == first || (!loose && data[first] == 48 && n > 1) {
+    Option::None
+  } else {
+    // Below 0, as there's one more there. (Above it says that it isn't one.)
+    let value = for k in first..n |0i64| |v| {
+      let digit = (data[k] as i32) - 48
+      if digit < 0
+        || digit > 9
+        || v < -922337203685477580i64
+        || (v == -922337203685477580i64 && digit > 8) {
+        break 1i64
+      }
+      v * 10i64 - (digit as i64)
+    }
+    if value > 0i64 || (!negative && value < -9223372036854775807i64) {
+      Option::None
+    } else {
+      Option::Some { value: if negative { value } else { 0i64 - value } }
+    }
+  }
+}
+
+f __exact(whole: i64): boolean {
+  let x = whole as f64
+  x < 9223372036854775807.0 && x as i64 == whole
+}
+
+// `text` as a number, if it's one written in decimal that an `f64` holds as closely as it's written: `1.50` and `2e-7`, and not
+// `007`, `1e5` (which may be a code) or one with more digits than there's room for.
+f __decimal(text: string): Option<f64> = match __whole(text, false) {
+  Option::Some { value } => if __exact(value) {
+    Option::Some { value: value as f64 }
+  } else {
+    Option::None
+  },
+  Option::None =>
+    if text == "NaN" { Option::Some { value: 0.0 / 0.0 } }
+    else if text == "Infinity" { Option::Some { value: 1.0 / 0.0 } }
+    else if text == "-Infinity" { Option::Some { value: -1.0 / 0.0 } }
+    else {
+      match text.to_number() {
+        Option::Some { value } => if (value - value == 0.0)
+          && (__is_plain(text.to_bytes()) || "${value}" == text) {
+          Option::Some { value }
+        } else {
+          Option::None
+        },
+        Option::None => Option::None,
+      }
+    },
+}
+
+// Whether `data`, a number's text, has a digit before a point or a power with its sign, no 0s before it, and at most 17 digits
+// that count.
+f __is_plain(data: bytes): boolean {
+  let n = data.length()
+  let first = if data[0] == 45 { 1 } else { 0 }
+  let digits = f(from: i32): i32 = while from < n
+    && data[from] >= 48
+    && data[from] <= 57 |from| |from| from + 1
+  let whole = digits(first)
+  let point = whole < n && data[whole] == 46
+  let end = if point { digits(whole + 1) } else { whole }
+  let signed =
+    end + 1 < n
+      && (data[end] == 101 || data[end] == 69)
+      && (data[end + 1] == 43 || data[end + 1] == 45)
+  let counted = for k in first..end |0| |count| if data[k] == 46 || (count == 0 && data[k] == 48) {
+    count
+  } else {
+    count + 1
+  }
+  whole > first
+    && (data[first] != 48 || whole == first + 1)
+    && (point || signed)
+    && (!point || end > whole + 1)
+    && (end == n || signed)
+    && counted <= 17
+}
+
+f __truth(text: string): Option<boolean> = if text == "true" {
+  Option::Some { value: true }
+} else if text == "false" {
+  Option::Some { value: false }
+} else {
+  Option::None
+}
+
+// The number that the `count` digits at `at` make, or less than 0 if they aren't all digits.
+f __digits(data: bytes, at: i32, count: i32): i32 = for i in at..at + count |0| |n| {
+  let d = (data[i] as i32) - 48
+  if d < 0 || d > 9 { break -1 }
+  n * 10 + d
+}
+
+// `text` as a time, if it's one that `to_iso` writes in UTC: `2024-01-10T10:00:00.000Z`.
+f __iso(text: string): Option<f64> {
+  let data = text.to_bytes()
+  let n = data.length()
+  if n < 24 || data[n - 1] != 90 {
+    Option::None
+  } else if n > 24 {
+    // One of a year with a sign and six digits.
+    match DateTime::parse(text) {
+      Result::Ok { value } where value.to_iso() == text => Option::Some { value: value.ms },
+      _ => Option::None,
+    }
+  } else {
+    let (year, month, day) = (__digits(data, 0, 4), __digits(data, 5, 2), __digits(data, 8, 2))
+    let (hour, minute, second) =
+      (__digits(data, 11, 2), __digits(data, 14, 2), __digits(data, 17, 2))
+    let ms = __digits(data, 20, 3)
+    let split =
+      data[4] == 45
+        && data[7] == 45
+        && data[10] == 84
+        && data[13] == 58
+        && data[16] == 58
+        && data[19] == 46
+    let date = year >= 0 && month >= 1 && month <= 12 && day >= 1 && day <= __days_in(year, month)
+    let clock = hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && second >= 0 && second < 60
+    if split && date && clock && ms >= 0 {
+      Option::Some { value: __wall(year, month, day, hour, minute, second, ms) }
+    } else {
+      Option::None
+    }
+  }
+}
+
+f __any_time(text: string): Option<f64> = match DateTime::parse(text) {
+  Result::Ok { value } => Option::Some { value: value.ms },
+  Result::Err { error } => Option::None,
+}
+
+// Each of `texts` by `read`, with `blank` for an empty one, up to the first that it isn't for.
+f __each_read(texts: [string], blank, read) = for text in texts {
+  if text == "" {
+    blank
+  } else {
+    match read(text) { Option::Some { value } => value, Option::None => { break } }
+  }
+}
+
+// A column of what all of `texts` are.
+f __guessed(texts: [string]): Column {
+  let n = texts.length()
+  let there = for text in texts { text != "" }
+  let strings = __Values::String { all: texts }
+  if !there.any(f(x) = x) {
+    __column(strings, there)
+  } else {
+    let wholes = __each_read(texts, 0i64, f(t) = __whole(t, false))
+    if wholes.length() == n {
+      __column(__Values::I64 { all: wholes }, there)
+    } else {
+      let numbers = __each_read(texts, 0.0, __decimal)
+      if numbers.length() == n {
+        __column(__Values::F64 { all: numbers }, there)
+      } else {
+        let booleans = __each_read(texts, false, __truth)
+        if booleans.length() == n {
+          __column(__Values::Boolean { all: booleans }, there)
+        } else {
+          let times = __each_read(texts, 0.0, __iso)
+          __column(if times.length() == n { __Values::Time { all: times } } else { strings }, there)
+        }
+      }
+    }
+  }
+}
+
+// A column of a `kind` of what `texts` say, each at its line.
+f __read_as(
+  name: string,
+  texts: [string],
+  kind: Kind,
+  lines: [i32],
+): Result<Column, DataFrameError> {
+  let values = match kind {
+    Kind::F64 => __Values::F64 {
+      all: __each_read(texts, 0.0, f(t) = match __decimal(t) {
+        Option::Some { value } => Option::Some { value },
+        Option::None => t.to_number(),
+      }),
+    },
+    Kind::I64 => __Values::I64 { all: __each_read(texts, 0i64, f(t) = __whole(t, true)) },
+    Kind::Boolean => __Values::Boolean { all: __each_read(texts, false, __truth) },
+    Kind::String => __Values::String { all: texts },
+    Kind::Time => __Values::Time { all: __each_read(texts, 0.0, __any_time) },
+  }
+  let read = __full(values).length()
+  if read < texts.length() {
+    __unfit(name, "`" + texts[read] + "`", kind, lines[read + 1], 0)?
+  } else {
+    true
+  }
+  __column(values, for text in texts { text != "" })
+}
+
+f __one_of(kind: Kind): string = match kind {
+  Kind::F64 => "a number",
+  Kind::I64 => "a whole number that an `i64` holds",
+  Kind::Boolean => "a boolean",
+  Kind::String => "a string",
+  Kind::Time => "a time",
+}
+
+f __unfit(
+  name: string,
+  found: string,
+  kind: Kind,
+  line: i32,
+  row: i32,
+): Result<boolean, DataFrameError> = __err(DataFrameError::Unreadable {
+  reason: "column `"
+    + name
+    + "` has "
+    + found
+    + ", not "
+    + __one_of(kind)
+    + ","
+    + (if row > 0 { " in row ${row}" } else { "" }),
+  line,
+  column: 0,
+})
+
+// A value of a row that's read, before it's known what its column is.
+enum __Cell {
+  Nothing,
+  Whole { value: i64 },
+  Number { value: f64 },
+  Truth { value: boolean },
+  Text { value: string },
+}
+
+// A line's object, and its text.
+struct __JsonRow { fields: [Field], text: string, line: i32 }
+
+f __json_row(text: string, line: i32): Result<__JsonRow, DataFrameError> {
+  let none: [Field] = []
+  let fields = match __parse_json(text) {
+    Result::Ok { value } => match value {
+      Json::Object { fields } => fields,
+      _ => {
+        __err(DataFrameError::Unreadable { reason: "expected an object", line, column: 0 })?
+        none
+      },
+    },
+    Result::Err { error } => {
+      __err(DataFrameError::Unreadable {
+        reason: error.reason,
+        line,
+        column: (error.at as i32) + 1,
+      })?
+      none
+    },
+  }
+  __JsonRow { fields, text, line }
+}
+
+// Where the last of `fields` called `name` is, or -1.
+f __last_named(fields: [Field], name: string): i32 = for i in 0..fields.length() |0
+  - 1| |at| if fields[i].key == name { i } else { at }
+
+f __json_cell(row: __JsonRow, at: i32): __Cell = if at < 0 {
+  __Cell::Nothing
+} else {
+  match row.fields[at].value {
+    Json::Null => __Cell::Nothing,
+    Json::Bool { value } => __Cell::Truth { value },
+    Json::String { value } => __Cell::Text { value },
+    // From 2^53 on it may not be the number that was written, so that's looked at again.
+    Json::Number { value } => if value.abs() < 9007199254740992.0 {
+      __number_cell(value)
+    } else {
+      match __whole(__value_text(row.text, at), false) {
+        Option::Some { value } => __Cell::Whole { value },
+        Option::None => __Cell::Number { value },
+      }
+    },
+    // An array or an object is kept as its text.
+    _ => __Cell::Text { value: stringify(row.fields[at].value) },
+  }
+}
+
+f __number_cell(value: f64): __Cell = if value.abs() < 9007199254740992.0
+  && (value as i64) as f64 == value {
+  __Cell::Whole { value: value as i64 }
+} else {
+  __Cell::Number { value }
+}
+
+// How the value at `at` of the object that `text` is was written.
+f __value_text(text: string, at: i32): string {
+  let data = text.to_bytes()
+  // How deep it is, whether it's in a string, whether that has just had a `\`, which value it's in, and where that starts.
+  let (_, _, _, _, start, end) = for i in 0..data.length() |(0, false, false, 0, 0, 0)| |(
+    depth,
+    quoted,
+    escaped,
+    nth,
+    start,
+    end,
+  )| {
+    let b = data[i] as i32
+    if quoted {
+      (depth, escaped || b != 34, !escaped && b == 92, nth, start, end)
+    } else if b == 34 {
+      (depth, true, false, nth, start, end)
+    } else if b == 123 || b == 91 {
+      (depth + 1, false, false, nth, start, end)
+    } else if b == 58 && depth == 1 && nth == at {
+      (depth, false, false, nth, i + 1, end)
+    } else if (b == 44 && depth == 1) || ((b == 125 || b == 93) && depth == 1) {
+      if nth == at { break (depth, false, false, nth, start, i) }
+      (depth, false, false, nth + 1, start, end)
+    } else if b == 125 || b == 93 {
+      (depth - 1, false, false, nth, start, end)
+    } else {
+      (depth, false, false, nth, start, end)
+    }
+  }
+  data.slice(start, end).to_text_lossy().trim()
+}
+
+f __cell_text(cell: __Cell): string = match cell {
+  __Cell::Nothing => "",
+  __Cell::Whole { value } => "${value}",
+  __Cell::Number { value } => "${value}",
+  __Cell::Truth { value } => if value { "true" } else { "false" },
+  __Cell::Text { value } => value,
+}
+
+f __cell_kind(cell: __Cell): Option<Kind> = match cell {
+  __Cell::Nothing => Option::None,
+  __Cell::Whole { value } => Option::Some { value: Kind::I64 },
+  __Cell::Number { value } => Option::Some { value: Kind::F64 },
+  __Cell::Truth { value } => Option::Some { value: Kind::Boolean },
+  __Cell::Text { value } => Option::Some { value: Kind::String },
+}
+
+// What all of `cells` are, but for how far that is so: the first that's something else, or how many there are.
+f __kind_of(cells: [__Cell]): (Kind, i32) {
+  let (kind, _, end) = for i in 0..cells.length() |(Kind::String, false, cells.length())| |(
+    kind,
+    known,
+    end,
+  )| match __cell_kind(cells[i]) {
+    Option::None => (kind, known, end),
+    Option::Some { value } => if !known || value == kind {
+      (value, true, end)
+    } else if (value == Kind::F64 && kind == Kind::I64)
+      || (value == Kind::I64 && kind == Kind::F64) {
+      (Kind::F64, true, end)
+    } else {
+      break (kind, true, i)
+    },
+  }
+  (kind, end)
+}
+
+// The first that isn't a whole number.
+f __first_part(cells: [__Cell]): i32 = for i in 0..cells.length() |0| |at| match cells[i] {
+  __Cell::Number { value } => { break i },
+  _ => at,
+}
+
+f __each_cell(cells: [__Cell], blank, read) = for cell in cells {
+  match cell {
+    __Cell::Nothing => blank,
+    _ => match read(cell) { Option::Some { value } => value, Option::None => { break } },
+  }
+}
+
+// The column `name` of `cells`, of the kind that's given or else what they all are. Each is at its line, or if there are no
+// `lines`, in its row.
+f __from_cells(
+  name: string,
+  cells: [__Cell],
+  given: Option<Kind>,
+  lines: [i32],
+): Result<Column, DataFrameError> {
+  let there = for cell in cells { match cell { __Cell::Nothing => false, _ => true } }
+  let line = f(i: i32): i32 = if lines.length() == 0 { 0 } else { lines[i] }
+  let row = f(i: i32): i32 = if lines.length() == 0 { i + 1 } else { 0 }
+  let said = match given { Option::Some { value } => true, Option::None => false }
+  let kind = match given {
+    Option::Some { value } => value,
+    Option::None => {
+      let (kind, end) = __kind_of(cells)
+      if end < cells.length() {
+        __unfit(name, "`" + __cell_text(cells[end]) + "`", kind, line(end), row(end))?
+      } else {
+        true
+      }
+      kind
+    },
+  }
+  let values = match kind {
+    Kind::F64 => __Values::F64 {
+      all: __each_cell(cells, 0.0, f(cell) = match cell {
+        __Cell::Whole { value } => if __exact(value) || said {
+          Option::Some { value: value as f64 }
+        } else {
+          Option::None
+        },
+        __Cell::Number { value } => Option::Some { value },
+        _ => Option::None,
+      }),
+    },
+    Kind::I64 => __Values::I64 {
+      all: __each_cell(cells, 0i64, f(cell) = match cell {
+        __Cell::Whole { value } => Option::Some { value },
+        _ => Option::None,
+      }),
+    },
+    // (SQLite has 0 and 1 for these.)
+    Kind::Boolean => __Values::Boolean {
+      all: __each_cell(cells, false, f(cell) = match cell {
+        __Cell::Truth { value } => Option::Some { value },
+        __Cell::Whole { value } => if value == 0i64 || value == 1i64 {
+          Option::Some { value: value == 1i64 }
+        } else {
+          Option::None
+        },
+        _ => Option::None,
+      }),
+    },
+    Kind::String => {
+      let texts = for cell in cells { __cell_text(cell) }
+      // Strings that are all times, as they're written in JSON.
+      let times = if !said && there.any(f(x) = x) {
+        __each_cell(cells, 0.0, f(cell) = __iso(__cell_text(cell)))
+      } else {
+        []
+      }
+      if times.length() == cells.length() && cells.length() > 0 {
+        __Values::Time { all: times }
+      } else {
+        __Values::String { all: texts }
+      }
+    },
+    Kind::Time => __Values::Time {
+      all: __each_cell(cells, 0.0, f(cell) = match cell {
+        __Cell::Text { value } => __any_time(value),
+        __Cell::Whole { value } => Option::Some { value: value as f64 },
+        __Cell::Number { value } => Option::Some { value },
+        _ => Option::None,
+      }),
+    },
+  }
+  let read = __full(values).length()
+  if read < cells.length() {
+    // (Beside whole numbers that an `f64` doesn't hold, others can't be without changing them.)
+    let kind = match cells[read] { __Cell::Whole { value } => Kind::I64, _ => kind }
+    let at = if kind == Kind::I64 && !said { __first_part(cells) } else { read }
+    __unfit(name, "`" + __cell_text(cells[at]) + "`", kind, line(at), row(at))?
+  } else {
+    true
+  }
+  __column(values, there)
 }
 
 // What's worked out of each group's rows, and what that column is called: as the one it's of, if `called` is "".

@@ -46,6 +46,8 @@ pub struct Database {
   /// The modules linked into this program (`crate::link`), each with the run of
   /// expressions lowered from it, in the order they were linked.
   pub(crate) linked: Vec<(String, std::ops::Range<u32>)>,
+  /// The functions and methods of the linked modules' types that weren't lowered.
+  pub left_out: Vec<crate::link::LeftOut>,
   /// The blocks that define types, each named as a module would be: `__block1`, or
   /// `lib/shapes/__block1` in a module. Its types are called by that name too (`__block1/Point`),
   /// so that those of two functions aren't mixed up.

@@ -1,0 +1,32 @@
+// What only native programs have, as `sqlite` is theirs.
+use sqlite::{ Row, Value }
+
+impl DataFrame {
+  // The table that `rows`, what a query gave, are. `types` says what a column is, and otherwise what's in it does.
+  f from_rows(rows: [Row], types: Map<string, Kind> = [:]): Result<DataFrame, DataFrameError> {
+    let names = if rows.length() == 0 { [] } else { rows[0].columns }
+    __no_repeats(names)?
+    __all_named(types, names)?
+    let columns = for j in 0..names.length() {
+      let cells = for i in 0..rows.length() {
+        match rows[i].values[j] {
+          Value::Null => __Cell::Nothing,
+          Value::Number { value } => __number_cell(value),
+          Value::Text { value } => __Cell::Text { value },
+          Value::Bytes { value } => {
+            __err(DataFrameError::Unreadable {
+              reason: "column `"
+                + names[j]
+                + "` has bytes, which a table can't hold, in row ${i + 1}",
+              line: 0,
+              column: 0,
+            })?
+            __Cell::Nothing
+          },
+        }
+      }
+      __from_cells(names[j], cells, types.get(names[j]), [])?
+    }
+    DataFrame { names, columns, rows: if names.length() == 0 { 0 } else { rows.length() } }
+  }
+}

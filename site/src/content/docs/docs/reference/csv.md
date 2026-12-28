@@ -164,5 +164,6 @@ What's wrong with CSV text, and on which line and column. It implements `Error`:
 ## See also
 
 - [`json`](../json/) for `Json` and `Type::from_json`.
+- [`dataframe`](../dataframe/#dataframefrom_csv) for a table with a column of numbers where a file has one.
 - [`file`](../file/) for reading and writing files.
 - [Design notes](https://github.com/jharrilim/duckstruct/blob/main/docs/design/data-formats.md).
