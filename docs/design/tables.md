@@ -48,6 +48,10 @@ Only the last was slower anywhere: at 130, which is just enough for the loop for
 The shortest ways between all of `n` places (Floyd and Warshall's), whose inner loop goes along one row and reads another:
 87 ms to 17 for 300 places, 66 to 47 for 45, and the same for 10.
 
+What it costs to compile: a program with one such loop has an object file of 17 KB where it was 15, and takes 0.04 s longer
+(`knapsack`, 0.62 to 0.66 s). `tables.ds`, which is nearly all such loops, goes from 132 KB to 164, and from 1.54 s to 1.86. One
+with none of them is the size it was.
+
 ## What it does
 
 `check_ahead` already makes a loop twice, without its checks and as it was, and asks ahead which to go to (see
