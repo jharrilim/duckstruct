@@ -1,5 +1,5 @@
 use time::{ sleep }
-use math::{ Math, infinity }
+use math::{ Math, infinity, pi }
 
 // Sounds, and playing them (docs/design/audio.md). Natively SDL 3 plays them, which is loaded when a program first
 // opens the speakers, and in a page the browser does. Hidden speakers need neither, for tests.
@@ -47,6 +47,13 @@ impl Sound {
 
   // A WAV file's: of 8, 16, 24 or 32 bits, or of floats.
   f from_wav(data: bytes): Result<Sound, AudioError> = __wav(data)
+
+  // A sound file's: WAV or FLAC, by what it starts with.
+  f read(data: bytes): Result<Sound, AudioError> = {
+    let at = __after_id3(data)
+    let starts = data.slice(at, at + 4)
+    if starts == b"RIFF" { __wav(data) } else if starts == b"fLaC" { __flac(data) } else if starts == b"OggS" { __vorbis(data, at) } else if __mp3_from(data, at) >= 0 { __mp3(data) } else { __bad("it isn't a sound file that can be read: WAV, FLAC, MP3 or Ogg Vorbis") }
+  }
 }
 
 impl Sound {

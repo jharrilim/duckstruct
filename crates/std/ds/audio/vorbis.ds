@@ -1,0 +1,495 @@
+
+// ---- Ogg Vorbis (RFC 3533, and the Vorbis I specification) ----
+
+// The 25 bits from place `p` on, the first lowest, with 0s after the end.
+f __low_bits(data: bytes, p: i32): i32 = {
+  let at = p >> 3
+  if at + 4 <= data.length() { (data.read_u32_le(at) >> (p & 7)) as i32 & 33554431 } else {
+    let whole = for i in 0..4 |0 as u32| |sum| if at + i < data.length() { sum | ((data[at + i] as u32) << (8 * i)) } else { sum }
+    (whole >> (p & 7)) as i32 & 33554431
+  }
+}
+// `n` of them, 25 or fewer.
+f __low(data: bytes, p: i32, n: i32): i32 = __low_bits(data, p) & ((1 << n) - 1)
+f __low_32(data: bytes, p: i32): u32 = (__low(data, p, 16) as u32) | ((__low(data, p + 16, 16) as u32) << 16)
+
+// How many bits a number takes.
+f __bit_count(x: i32): i32 = while (x >> n) > 0 |0| |n| n + 1
+
+let __OGG_SUMS = for i in 0..256 { for _ in 0..8 |(i as u32) << 24| |c| (c << 1) ^ (if c >= 2147483648u32 { 79764919u32 } else { 0u32 }) }
+
+// A stream's packets, and how many samples it says there are, or below 0. `is_whole` is whether the file isn't damaged.
+struct Ogg { packets: [bytes], samples: f64, is_whole: boolean }
+
+// The packets of the first stream in the file: it's in pages, each with parts of 255 bytes, where a shorter one ends a packet.
+f __ogg(data: bytes, start: i32): Ogg = {
+  let n = data.length()
+  let none: [bytes] = []
+  let (packets, _, samples, _, _, is_whole) = while at >= 0 |(none, b"", -1.0, 0u32, start, true)| |(packets, part, samples, stream, at, _)| {
+    if at + 27 > n { (packets, part, samples, stream, -1, true) } else if data.slice(at, at + 4) != b"OggS" { (packets, part, samples, stream, -1, false) } else {
+      let count = data[at + 26] as i32
+      let body = at + 27 + count
+      let size = if body > n { 0 } else { for i in 0..count |0| |sum| sum + (data[at + 27 + i] as i32) }
+      let next = body + size
+      if next > n { (packets, part, samples, stream, -1, true) } else {
+        let own = data.read_u32_le(at + 14)
+        let kind = data[at + 5] as i32
+        let sum = for i in at..next |0u32| |c| (c << 8) ^ __OGG_SUMS[((c >> 24) ^ (if i >= at + 22 && i < at + 26 { 0u32 } else { data[i] as u32 })) as i32]
+        if sum != data.read_u32_le(at + 22) { (packets, part, samples, stream, -1, false) }
+        // (Another stream that starts after this one is another sound.)
+        else if packets.length() > 0 && own != stream { (packets, part, samples, stream, if (kind & 2) != 0 && packets.length() > 3 { -1 } else { next }, true) } else {
+          let (packets, part, _) = for i in 0..count |(packets, if (kind & 1) == 1 { part } else { b"" }, body)| |(packets, part, from)| {
+            let size = data[at + 27 + i] as i32
+            let part = part + data.slice(from, from + size)
+            if size < 255 { (packets.push(part), b"", from + size) } else { (packets, part, from + size) }
+          }
+          let ends = data.read_i64_le(at + 6) as f64
+          (packets, part, if ends >= 0.0 { ends } else { samples }, own, if (kind & 4) != 0 { -1 } else { next }, true)
+        }
+      }
+    }
+  }
+  Ogg { packets, samples, is_whole }
+}
+
+// Codes for numbers. `quick` has, for each 10 bits, what they start with: 32 times its number and its size, or -1 for a longer code. For those there are
+// `codes` in order, of 32 bits with the first highest, and their `sizes` and `numbers`. `values` are the `width` values of each number.
+struct VorbisBook { width: i32, count: i32, quick: [i32], codes: [u32], sizes: [i32], numbers: [i32], values: [f64] }
+// How a curve is written. `parts` are of `kinds`, each with how many points, a number of bits to choose a book with, a book for that and those to choose from.
+// `places` are where points are, `order` is of those from left to right, and `lows` and `highs` are each one's neighbours of those before it.
+struct VorbisCurve { parts: [i32], points: [i32], choices: [i32], choosers: [i32], books: [[i32]], times: i32, places: [i32], order: [i32], lows: [i32], highs: [i32] }
+// How what's left when the curve's taken out is written: from `from` to `to` in parts of `size`, each of a class, with a book of `books` for each of 8 rounds.
+struct VorbisRest { kind: i32, from: i32, to: i32, size: i32, classes: i32, chooser: i32, books: [i32] }
+struct VorbisMap { pairs: [(i32, i32)], groups: [i32], curves: [i32], rests: [i32] }
+struct VorbisMode { is_long: boolean, map: i32 }
+struct Vorbis { rate: i32, channels: i32, sizes: [i32], waves: [[f64]], books: [VorbisBook], curves: [VorbisCurve], rests: [VorbisRest], maps: [VorbisMap], modes: [VorbisMode] }
+
+f __vorbis(data: bytes, start: i32): Result<Sound, AudioError> = {
+  let ogg = __ogg(data, start)
+  let packets = ogg.packets
+  if !ogg.is_whole { __bad("it's damaged") }
+  else if packets.length() == 0 { __bad("it ends too soon") }
+  else if packets[0].slice(0, 7) != b"\x01vorbis" || packets[0].length() < 30 { __bad(if packets[0].slice(0, 8) == b"OpusHead" { "it's Opus, which can't be read" } else { "it's an Ogg file without Vorbis in it" }) }
+  else if packets.length() < 3 { __bad("it ends too soon") } else {
+    let first = packets[0]
+    let channels = first[11] as i32
+    let rate = first.read_u32_le(12) as f64
+    let (short, long) = ((first[28] as i32) & 15, (first[28] as i32) >> 4)
+    if first.read_u32_le(7) != 0u32 || short < 6 || long > 13 || short > long { __bad("it's damaged") }
+    else if channels < 1 || channels > 8 { __bad("it has ${channels} channels, and from 1 to 8 can be read") }
+    else if rate < 1000.0 || rate > 384000.0 { __bad("it has ${rate} samples a second, and from 1,000 to 384,000 can be read") }
+    else {
+      match __vorbis_setup(packets[2], channels, rate as i32, [1 << short, 1 << long]) {
+        Option::None => __bad("it's damaged"),
+        Option::Some { value: how } => {
+          let quiet: [[f64]] = []
+          let (pcm, _, _) = for i in 3..packets.length() |(b"", quiet, 0)| |(pcm, before, was)| {
+            let (now, size) = __vorbis_packet(how, packets[i])
+            if size == 0 { (pcm, before, was) } else if was == 0 { (pcm, now, size) } else { (pcm + __vorbis_pcm(before, was, now, size), now, size) }
+          }
+          // (The last page says where the sound ends in its last packet.)
+          let size = (pcm.length() / (2 * channels)) as f64
+          let pcm = if ogg.samples >= 0.0 && ogg.samples < size { pcm.slice(0, ogg.samples as i32 * 2 * channels) } else { pcm }
+          if pcm.length() == 0 { __bad("it has no samples") } else { Result::Ok { value: Sound { rate: rate as i32, channels, pcm } } }
+        },
+      }
+    }
+  }
+}
+
+// ---- How it's written ----
+
+// Reads `count` of something, one after another, from place `p`. Below 0 is the place after what can't be.
+f __each<T>(count: i32, p: i32, read: f(i32): (T, i32)): ([T], i32) = for _ in 0..count |([], p)| |(all, p)| if p < 0 { (all, p) } else { let (one, p) = read(p); (all.push(one), p) }
+
+f __vorbis_setup(data: bytes, channels: i32, rate: i32, sizes: [i32]): Option<Vorbis> = {
+  let end = data.length() * 8
+  if data.slice(0, 7) != b"\x05vorbis" { Option::None } else {
+    let (books, p) = __each(__low(data, 56, 8) + 1, 64, f(p: i32) = __vorbis_book(data, p, end))
+    // (Something that's all 0.)
+    let p = if p < 0 { p } else { p + 6 + 16 * (__low(data, p, 6) + 1) }
+    let (curves, p) = if p < 0 { ([], p) } else { __each(__low(data, p, 6) + 1, p + 6, f(p: i32) = __vorbis_curve(data, p, books)) }
+    let (rests, p) = if p < 0 { ([], p) } else { __each(__low(data, p, 6) + 1, p + 6, f(p: i32) = __vorbis_rest(data, p, books)) }
+    let (maps, p) = if p < 0 { ([], p) } else { __each(__low(data, p, 6) + 1, p + 6, f(p: i32) = __vorbis_map(data, p, channels, curves.length(), rests.length())) }
+    let (modes, p) = if p < 0 { ([], p) } else {
+      __each(__low(data, p, 6) + 1, p + 6, f(p: i32) = {
+        let map = __low(data, p + 33, 8)
+        (VorbisMode { is_long: __low(data, p, 1) == 1, map }, if map >= maps.length() { -1 } else { p + 41 })
+      })
+    }
+    if p < 0 || p >= end { Option::None } else { Option::Some { value: Vorbis { rate, channels, sizes, waves: for n in sizes { __vorbis_waves(n) }, books, curves, rests, maps, modes } } }
+  }
+}
+
+// Each 8 bits, the other way round.
+let __TURNED = for i in 0..256 { for b in 0..8 |0| |sum| sum | (((i >> b) & 1) << (7 - b)) }
+f __turned(x: u32): u32 = {
+  let part = f(from: i32): u32 = __TURNED[((x >> from) & 255u32) as i32] as u32
+  (part(0) << 24) | (part(8) << 16) | (part(16) << 8) | part(24)
+}
+
+let __NO_BOOK = VorbisBook { width: 0, count: 0, quick: [], codes: [], sizes: [], numbers: [], values: [] }
+
+f __vorbis_book(data: bytes, p: i32, end: i32): (VorbisBook, i32) = {
+  let (width, count) = (__low(data, p + 24, 16), __low(data, p + 40, 24))
+  if __low(data, p, 24) != 5653314 || width == 0 || count == 0 || (count as f64) * (width as f64) > 1000000.0 { (__NO_BOOK, -1) } else {
+    // How long each number's code is, or 0 for one that has none.
+    let none: [i32] = []
+    let (lengths, p) = if __low(data, p + 64, 1) == 1 {
+      let (lengths, p, _) = while lengths.length() < count && p < end |(none, p + 70, __low(data, p + 65, 5) + 1)| |(lengths, p, size)| {
+        let left = count - lengths.length()
+        let bits = __bit_count(left)
+        let more = __low(data, p, bits)
+        (lengths + __all_of(if size > 32 { 0 } else { size }, __imin(more, left)), p + bits, size + 1)
+      }
+      (lengths, p)
+    } else if __low(data, p + 65, 1) == 1 {
+      while lengths.length() < count && p < end |(none, p + 66)| |(lengths, p)| if __low(data, p, 1) == 0 { (lengths.push(0), p + 1) } else { (lengths.push(__low(data, p + 1, 5) + 1), p + 6) }
+    } else { (for i in 0..(if p + 66 + 5 * count > end { 0 } else { count }) { __low(data, p + 66 + 5 * i, 5) + 1 }, p + 66 + 5 * count) }
+    let kind = __low(data, p, 4)
+    let p = p + 4
+    let (values, p) = if kind == 0 { ([], p) } else {
+      let (low, step) = (__vorbis_float(__low_32(data, p)), __vorbis_float(__low_32(data, p + 32)))
+      let (bits, adds) = (__low(data, p + 64, 4) + 1, __low(data, p + 68, 1) == 1)
+      // Either a value for each, or those that all of them are made from: as many as there can be.
+      let many = if kind == 2 { count * width } else { __root(count, width) }
+      let p = p + 69
+      if kind > 2 || (many as f64) * (bits as f64) > ((end - p) as f64) { ([], -1) } else {
+        let all = for i in 0..many { (__low(data, p + i * bits, bits) as f64) * step + low }
+        let (values, _, _) = for i in 0..count * width |([], 0.0, 0)| |(values, last, rest)| {
+          let k = i % width
+          let (last, rest) = if k == 0 { (0.0, i / width) } else { (last, rest) }
+          let value = (if kind == 2 { all[i] } else { all[rest % many] }) + last
+          (values.push(value), if adds { value } else { 0.0 }, rest / many)
+        }
+        (values, p + many * bits)
+      }
+    }
+    let codes = __vorbis_codes(lengths)
+    if p < 0 || p > end || lengths.length() != count || codes.length() != count { (__NO_BOOK, -1) } else {
+      let sorted = (for i in 0..count where lengths[i] > 0 { i }).sort_by(f(i) = codes[i] as f64)
+      let book = VorbisBook { width, count, quick: [], codes: for i in sorted { codes[i] }, sizes: for i in sorted { lengths[i] }, numbers: sorted, values }
+      let quick = for i in 0..1024 {
+        let k = __vorbis_find(book, __turned(i as u32))
+        // (One of more than 10 bits, or one that isn't there, is found the long way.)
+        if k < 0 || book.sizes[k] > 10 { -1 } else { book.numbers[k] * 32 + book.sizes[k] }
+      }
+      (VorbisBook { ...book, quick }, p)
+    }
+  }
+}
+
+f __vorbis_float(x: u32): f64 = {
+  let value = ((x & 2097151u32) as f64) * (2.0).pow((((x >> 21) & 1023u32) as f64) - 788.0)
+  if x >= 2147483648u32 { -value } else { value }
+}
+// The most that there can be of a number with `width` digits below `count`.
+f __root(count: i32, width: i32): i32 = {
+  let power = f(x: i32): f64 = for _ in 0..width |1.0| |all| if all > 16777216.0 { all } else { all * (x as f64) }
+  while power(n + 1) <= (count as f64) |1| |n| n + 1
+}
+
+// The codes, of 32 bits with the first highest: each number has the lowest there's left that's as long as its own. `[]` when there aren't enough.
+f __vorbis_codes(lengths: [i32]): [u32] = {
+  // `free` has one that's free of each length, or 1 for none. (Those that are free are all even, but for the last of 32 bits.)
+  let free = for _ in 0..33 { 1u32 }
+  let (codes, _, is_fine) = for size in lengths |([], free.set(0, 0u32), true)| |(codes, free, is_fine)| {
+    if size == 0 || !is_fine { (codes.push(0u32), free, is_fine) } else {
+      let from = while from >= 0 && free[from] == 1u32 |size| |from| from - 1
+      if from < 0 { (codes, free, false) } else {
+        let code = free[from]
+        (codes.push(code), [1u32] + (for k in 1..33 { if k == from { 1u32 } else if k > from && k <= size { code | (1u32 << (32 - k)) } else { free[k] } }), true)
+      }
+    }
+  }
+  if is_fine { codes } else { [] }
+}
+
+// Which of a book's codes `bits` start with, the first highest, or -1.
+f __vorbis_find(book: VorbisBook, bits: u32): i32 = {
+  let codes = book.codes
+  // The last that isn't above.
+  let (low, _) = while low + 1 < high |(0, codes.length())| |(low, high)| { let middle = (low + high) / 2; if codes[middle] <= bits { (middle, high) } else { (low, middle) } }
+  if codes.length() > 0 && codes[low] <= bits && ((codes[low] ^ bits) >> (32 - book.sizes[low])) == 0u32 { low } else { -1 }
+}
+
+// The number at place `p`, 64 times, and how many bits its code has. Below 0 when it's none.
+f __vorbis_number(book: VorbisBook, data: bytes, p: i32): i32 = {
+  let quick = book.quick[__low_bits(data, p) & 1023]
+  if quick >= 0 { (quick >> 5) * 64 + (quick & 31) } else {
+    let k = __vorbis_find(book, __turned(__low_32(data, p)))
+    if k < 0 { -1 } else { book.numbers[k] * 64 + book.sizes[k] }
+  }
+}
+
+f __vorbis_curve(data: bytes, p: i32, books: [VorbisBook]): (VorbisCurve, i32) = {
+  let none = VorbisCurve { parts: [], points: [], choices: [], choosers: [], books: [], times: 0, places: [], order: [], lows: [], highs: [] }
+  // (The other kind was never used but by the first encoders.)
+  if __low(data, p, 16) != 1 { (none, -1) } else {
+    let count = __low(data, p + 16, 5)
+    let parts = for i in 0..count { __low(data, p + 21 + 4 * i, 4) }
+    let kinds = for part in parts |0| |most| if part + 1 > most { part + 1 } else { most }
+    let (all, p) = __each(kinds, p + 21 + 4 * count, f(p: i32) = {
+      let bits = __low(data, p + 3, 2)
+      let q = if bits == 0 { p + 5 } else { p + 13 }
+      let each = for i in 0..1 << bits { __low(data, q + 8 * i, 8) - 1 }
+      let chooser = if bits == 0 { -1 } else { __low(data, p + 5, 8) }
+      ((__low(data, p, 3) + 1, bits, chooser, each), if chooser >= books.length() || each.any(f(b) = b >= books.length()) { -1 } else { q + (8 << bits) })
+    })
+    if p < 0 { (none, -1) } else {
+      let (times, bits) = (__low(data, p, 2) + 1, __low(data, p + 2, 4))
+      let points = for kind in all { kind.0 }
+      let total = for part in parts |0| |sum| sum + points[part]
+      let places = [0, 1 << bits] + (for i in 0..total { __low(data, p + 6 + bits * i, bits) })
+      let order = (for i in 0..places.length() { i }).sort_by(f(i) = places[i])
+      let near = f(i: i32, is_low: boolean): i32 = for j in 0..i |if is_low { 0 } else { 1 }| |best| {
+        let (x, y) = (places[j], places[best])
+        if is_low { if x < places[i] && x > y { j } else { best } } else if x > places[i] && x < y { j } else { best }
+      }
+      let curve = VorbisCurve {
+        parts, points, choices: for kind in all { kind.1 }, choosers: for kind in all { kind.2 }, books: for kind in all { kind.3 }, times, places, order,
+        lows: for i in 0..places.length() { near(i, true) }, highs: for i in 0..places.length() { near(i, false) },
+      }
+      // (No two may be at the same place.)
+      let is_fine = (1..order.length()).all(f(k) = places[order[k]] > places[order[k - 1]])
+      (curve, if is_fine { p + 6 + bits * total } else { -1 })
+    }
+  }
+}
+
+f __vorbis_rest(data: bytes, p: i32, books: [VorbisBook]): (VorbisRest, i32) = {
+  let (kind, from, to, size) = (__low(data, p, 16), __low(data, p + 16, 24), __low(data, p + 40, 24), __low(data, p + 64, 24) + 1)
+  let (classes, chooser) = (__low(data, p + 88, 6) + 1, __low(data, p + 94, 8))
+  let (rounds, p) = __each(classes, p + 102, f(p: i32) = if __low(data, p + 3, 1) == 1 { (__low(data, p, 3) | (__low(data, p + 4, 5) << 3), p + 9) } else { (__low(data, p, 3), p + 4) })
+  let (of, p) = for i in 0..classes * 8 |([], p)| |(of, p)| if ((rounds[i / 8] >> (i % 8)) & 1) == 1 { (of.push(__low(data, p, 8)), p + 8) } else { (of.push(-1), p) }
+  let is_fine = kind < 3 && from <= to && chooser < books.length() && of.all(f(b) = b < books.length() && (b < 0 || books[b].values.length() > 0))
+  (VorbisRest { kind, from, to, size, classes, chooser, books: of }, if is_fine { p } else { -1 })
+}
+
+f __vorbis_map(data: bytes, p: i32, channels: i32, curves: i32, rests: i32): (VorbisMap, i32) = {
+  let start = p + 17
+  let (count, q) = if __low(data, p + 16, 1) == 1 { (__low(data, start, 4) + 1, start + 4) } else { (1, start) }
+  let bits = __bit_count(channels - 1)
+  let steps = if __low(data, q, 1) == 1 { __low(data, q + 1, 8) + 1 } else { 0 }
+  let from = if steps > 0 { q + 9 } else { q + 1 }
+  let pairs = for i in 0..steps { (__low(data, from + 2 * bits * i, bits), __low(data, from + 2 * bits * i + bits, bits)) }
+  let q = from + 2 * bits * steps + 2
+  let groups = for i in 0..channels { if count > 1 { __low(data, q + 4 * i, 4) } else { 0 } }
+  let q = if count > 1 { q + 4 * channels } else { q }
+  let map = VorbisMap { pairs, groups, curves: for i in 0..count { __low(data, q + 24 * i + 8, 8) }, rests: for i in 0..count { __low(data, q + 24 * i + 16, 8) } }
+  let is_fine = __low(data, p, 16) == 0 && pairs.all(f(pair) = pair.0 != pair.1 && pair.0 < channels && pair.1 < channels) && groups.all(f(g) = g < count) &&
+    map.curves.all(f(i) = i < curves) && map.rests.all(f(i) = i < rests)
+  (map, if is_fine { q + 24 * count } else { -1 })
+}
+
+// ---- A packet ----
+
+// A packet's moments for each channel, and how many samples it's over; 0 for one that isn't sound.
+f __vorbis_packet(how: Vorbis, data: bytes): ([[f64]], i32) = {
+  let { channels, books } = how
+  let end = data.length() * 8
+  let bits = __bit_count(how.modes.length() - 1)
+  let which = __low(data, 1, bits)
+  if end == 0 || __low(data, 0, 1) != 0 || which >= how.modes.length() { ([], 0) } else {
+    let mode = how.modes[which]
+    let size = how.sizes[if mode.is_long { 1 } else { 0 }]
+    let half = size / 2
+    let map = how.maps[mode.map]
+    // (Long ones say if those next to them are, which their sizes do.)
+    let start = 1 + bits + (if mode.is_long { 2 } else { 0 })
+    let (curves, p) = for c in 0..channels |([], start)| |(all, p)| {
+      let (points, p) = __vorbis_points(how.curves[map.curves[map.groups[c]]], books, data, p, end)
+      (all.push(points), p)
+    }
+    // Of two that are one in the middle and one for how they differ, both are there if either is.
+    let has = for pair in map.pairs |for points in curves { points.length() > 0 }| |has| { let (a, b) = pair; let both = has[a] || has[b]; has.set(a, both).set(b, both) }
+    let silent = for _ in 0..half { 0.0 }
+    let (all, _) = for g in 0..map.rests.length() |(for _ in 0..channels { silent }, p)| |(all, p)| {
+      let of = for c in 0..channels where map.groups[c] == g { c }
+      let (made, p) = __vorbis_left(how.rests[map.rests[g]], books, data, p, end, half, for c in of { has[c] })
+      (for c in 0..channels { let k = of.position(f(o) = o == c); match k { Option::Some { value } => made[value], Option::None => all[c] } }, p)
+    }
+    let all = for i in 0..map.pairs.length() |all| |all| {
+      let (a, b) = map.pairs[map.pairs.length() - 1 - i]
+      let (x, y) = (all[a], all[b])
+      let first = for k in 0..half { let (m, d) = (x[k], y[k]); if d > 0.0 { m } else if m > 0.0 { m + d } else { m - d } }
+      let other = for k in 0..half { let (m, d) = (x[k], y[k]); if d > 0.0 { if m > 0.0 { m - d } else { m + d } } else { m } }
+      all.set(a, first).set(b, other)
+    }
+    let waves = how.waves[if mode.is_long { 1 } else { 0 }]
+    (for c in 0..channels { if curves[c].length() == 0 { silent } else { __vorbis_moments(__vorbis_shaped(how.curves[map.curves[map.groups[c]]], curves[c], all[c]), waves) } }, size)
+  }
+}
+
+// How high a curve's points are, each times 2, with 1 more for one that a line is drawn to. `[]` when the channel's silent.
+f __vorbis_points(curve: VorbisCurve, books: [VorbisBook], data: bytes, p: i32, end: i32): ([i32], i32) = {
+  if p >= end || __low(data, p, 1) == 0 { ([], p + 1) } else {
+    let most = [256, 128, 86, 64][curve.times - 1]
+    let bits = __bit_count(most - 1)
+    let start = [__low(data, p + 1, bits), __low(data, p + 1 + bits, bits)]
+    let (read, p) = for part in curve.parts |(start, p + 1 + 2 * bits)| |(read, p)| {
+      let choices = curve.choices[part]
+      let (which, p) = if choices == 0 || p > end { (0, p) } else { let code = __vorbis_number(books[curve.choosers[part]], data, p); if code < 0 { (0, end + 1) } else { (code >> 6, p + (code & 63)) } }
+      let (read, p, _) = for _ in 0..curve.points[part] |(read, p, which)| |(read, p, which)| {
+        let book = curve.books[part][which & ((1 << choices) - 1)]
+        if book < 0 || p > end { (read.push(0), p, which >> choices) } else {
+          let code = __vorbis_number(books[book], data, p)
+          if code < 0 { (read.push(0), end + 1, 0) } else { (read.push(code >> 6), p + (code & 63), which >> choices) }
+        }
+      }
+      (read, p)
+    }
+    if p > end { ([], p) } else {
+      let { places, lows, highs } = curve
+      // Each is how far it's from the line between its neighbours, in turns up and down until there's room only one way.
+      let points = for i in 2..read.length() |[read[0] * 2 + 1, read[1] * 2 + 1]| |points| {
+        let (low, high) = (lows[i], highs[i])
+        let guess = __on_line(places[low], places[high], points[low] >> 1, points[high] >> 1, places[i])
+        let off = read[i]
+        if off == 0 { points.push(guess * 2) } else {
+          let (above, below) = (most - guess, guess)
+          let room = 2 * __imin(above, below)
+          let at = if off >= room { if above > below { off } else { most - 1 - off } } else if (off & 1) == 1 { guess - (off + 1) / 2 } else { guess + off / 2 }
+          points.set(low, points[low] | 1).set(high, points[high] | 1).push(at * 2 + 1)
+        }
+      }
+      (points, p)
+    }
+  }
+}
+// How high the line from one point to another is at `x`.
+f __on_line(x0: i32, x1: i32, y0: i32, y1: i32, x: i32): i32 = if y1 < y0 { y0 - (y0 - y1) * (x - x0) / (x1 - x0) } else { y0 + (y1 - y0) * (x - x0) / (x1 - x0) }
+
+let __LOUDNESS = for i in 0..256 { (10.0).pow(((i - 255) as f64) * 0.02734375) }
+
+// What was left, with the curve put back.
+f __vorbis_shaped(curve: VorbisCurve, points: [i32], left: [f64]): [f64] = {
+  let half = left.length()
+  let { places, times } = curve
+  let ends = for i in curve.order where (points[i] & 1) == 1 { i }
+  let loudness = f(y: i32): f64 = __LOUDNESS[if y < 0 { 0 } else if y > 255 { 255 } else { y }]
+  let (out, _) = for k in 0..half |([], 1)| |(out, next)| {
+    let next = if next < ends.length() && k >= places[ends[next]] { next + 1 } else { next }
+    let from = ends[next - 1]
+    let y = if next == ends.length() { (points[from] >> 1) * times } else { let to = ends[next]; __on_line(places[from], places[to], (points[from] >> 1) * times, (points[to] >> 1) * times, k) }
+    (out.push(left[k] * loudness(y)), next)
+  }
+  out
+}
+
+// What's left without the curves, for each of `has`, which says which of them aren't silent.
+f __vorbis_left(rest: VorbisRest, books: [VorbisBook], data: bytes, p: i32, end: i32, half: i32, has: [boolean]): ([[f64]], i32) = {
+  let count = has.length()
+  // In the last kind they're one, with a number of each in turn.
+  let is_one = rest.kind == 2
+  let (size, has) = if is_one { (half * count, [has.any(f(h) = h)]) } else { (half, has) }
+  let from = __imin(rest.from, size)
+  let parts = (__imin(rest.to, size) - from) / rest.size
+  let chooser = books[rest.chooser]
+  let each = chooser.width
+  let rows = has.length()
+  let start = (for _ in 0..size * rows { 0.0 }, __all_of(0, parts * rows), p)
+  let (out, _, p) = for round in 0..8 |start| |(out, classes, p)| {
+    if p > end || !(0..rest.classes).any(f(c) = rest.books[c * 8 + round] >= 0) && round > 0 { (out, classes, p) } else {
+      for part in 0..parts |(out, classes, p)| |(out, classes, p)| {
+        // Which class each part is of, several in one number.
+        let (classes, p) = if round > 0 || part % each != 0 { (classes, p) } else {
+          for row in 0..rows |(classes, p)| |(classes, p)| if !has[row] || p > end { (classes, p) } else {
+            let code = __vorbis_number(chooser, data, p)
+            if code < 0 { (classes, end + 1) } else {
+              let (classes, _) = for i in 0..each |(classes, code >> 6)| |(classes, number)| {
+                let to = part + each - 1 - i
+                (if to < parts { classes.set(row * parts + to, number % rest.classes) } else { classes }, number / rest.classes)
+              }
+              (classes, p + (code & 63))
+            }
+          }
+        }
+        let (out, p) = for row in 0..rows |(out, p)| |(out, p)| {
+          let book = if has[row] { rest.books[classes[row * parts + part] * 8 + round] } else { -1 }
+          if book < 0 || p > end { (out, p) } else { __vorbis_add(out, books[book], data, p, end, row * size + from + part * rest.size, rest.size, rest.kind == 0) }
+        }
+        (out, classes, p)
+      }
+    }
+  }
+  if is_one { (for c in 0..count { for k in 0..half { out[k * count + c] } }, p) } else { (for c in 0..count { out.slice(c * half, (c + 1) * half) }, p) }
+}
+
+// Adds a part's numbers to what's from `at` on. When they're `apart`, those of one code aren't next to each other.
+f __vorbis_add(out: [f64], book: VorbisBook, data: bytes, p: i32, end: i32, at: i32, size: i32, apart: boolean): ([f64], i32) = {
+  let { width, values } = book
+  let steps = size / width
+  let (out, p, _) = while i < steps && p <= end |(out, p, 0)| |(out, p, i)| {
+    let code = __vorbis_number(book, data, p)
+    let q = p + (code & 63)
+    if code < 0 || q > end { (out, end + 1, i) } else {
+      let from = (code >> 6) * width
+      (for k in 0..width |out| |out| { let to = if apart { at + i + k * steps } else { at + i * width + k }; out.set(to, out[to] + values[from + k]) }, q, i + 1)
+    }
+  }
+  (out, p)
+}
+
+// ---- Into sound ----
+
+// The waves for a block of `n` samples: for `n / 4` points, by how far to turn each before they're summed, and in the sums, and after.
+f __vorbis_waves(n: i32): [f64] = {
+  let points = n / 4
+  let turn = f(x: f64): [f64] = [x.cos(), -x.sin()]
+  ((for i in 0..points { turn(pi * (i as f64 + 0.25) / ((2 * points) as f64)) }) + (for i in 0..points { turn(2.0 * pi * (i as f64) / (points as f64)) }) + (for i in 0..points { turn(pi * (i as f64) / ((2 * points) as f64)) })).flatten()
+}
+
+// `n / 2` frequencies as as many moments, which all `n` are made of: a cosine transform (DCT-IV), as a Fourier transform of half as many points.
+f __vorbis_moments(all: [f64], waves: [f64]): [f64] = {
+  let size = all.length()
+  let points = size / 2
+  let start = for i in 0..points |[]| |out| {
+    let (a, b, c, s) = (all[2 * i], all[size - 1 - 2 * i], waves[2 * i], waves[2 * i + 1])
+    out.push(a * c - b * s).push(a * s + b * c)
+  }
+  let (sums, _) = while apart < points |(start, 1)| |(from, apart)| {
+    let next = for i in 0..points |[]| |out| {
+      // Two that are half of them apart, as their sum, or as how they differ, turned.
+      let (k, row) = (i & (apart - 1), i / apart)
+      let one = 2 * (k + apart * (row >> 1))
+      let two = one + points
+      if (row & 1) == 0 { out.push(from[one] + from[two]).push(from[one + 1] + from[two + 1]) } else {
+        let (x, y) = (from[one] - from[two], from[one + 1] - from[two + 1])
+        let w = 2 * (points + apart * (row >> 1))
+        out.push(x * waves[w] - y * waves[w + 1]).push(x * waves[w + 1] + y * waves[w])
+      }
+    }
+    (next, apart * 2)
+  }
+  for i in 0..size {
+    // Those at even places from the start, and at odd ones from the end.
+    let k = 2 * (if (i & 1) == 0 { i / 2 } else { (size - 1 - i) / 2 })
+    let w = 2 * size + k
+    if (i & 1) == 0 { sums[k] * waves[w] - sums[k + 1] * waves[w + 1] } else { -(sums[k] * waves[w + 1] + sums[k + 1] * waves[w]) }
+  }
+}
+
+// Which of Vorbis's channels each of a sound's is, for each number of them.
+let __VORBIS_ORDER = [[0], [0, 1], [0, 2, 1], [0, 1, 2, 3], [0, 2, 1, 3, 4], [0, 2, 1, 5, 3, 4], [0, 2, 1, 6, 5, 3, 4], [0, 2, 1, 7, 5, 6, 3, 4]]
+
+// From the middle of a block of `was` samples to the middle of the next, of `size`: the second half of one going over into the first half of the other.
+f __vorbis_pcm(before: [[f64]], was: i32, now: [[f64]], size: i32): bytes = {
+  let channels = now.length()
+  let count = (was + size) / 4
+  let over = __imin(was, size) / 2
+  let start = was / 4 - over / 2
+  let (a, b) = (was / 4, size / 4)
+  let rise = for i in 0..over { let s = (pi / 2.0 * (i as f64 + 0.5) / (over as f64)).sin(); (pi / 2.0 * s * s).sin() }
+  let made = for c in 0..channels {
+    let (old, new) = (before[__VORBIS_ORDER[channels - 1][c]], now[__VORBIS_ORDER[channels - 1][c]])
+    for i in 0..count {
+      let k = i - start
+      let j = i - a + b
+      let first = if k >= over { 0.0 } else { (if i < a { -old[a - 1 - i] } else { -old[i - a] }) * (if k < 0 { 1.0 } else { rise[over - 1 - k] }) }
+      let second = if k < 0 { 0.0 } else { (if j < b { new[j + b] } else { -new[3 * b - 1 - j] }) * (if k >= over { 1.0 } else { rise[k] }) }
+      (first + second) * 32768.0
+    }
+  }
+  if channels == 1 { let one = made[0]; (for x in one { __mp3_16(x) }).to_le_bytes() } else { (for i in 0..count * channels { __mp3_16(made[i % channels][i / channels]) }).to_le_bytes() }
+}

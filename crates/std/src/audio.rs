@@ -9,7 +9,13 @@ use tycheck::typed_hir::Ty;
 
 use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
-const SOURCE: &str = include_str!("../ds/audio.ds");
+const SOURCE: &str = concat!(
+  include_str!("../ds/audio/audio.ds"),
+  include_str!("../ds/audio/flac.ds"),
+  include_str!("../ds/audio/mp3_tables.ds"),
+  include_str!("../ds/audio/mp3.ds"),
+  include_str!("../ds/audio/vorbis.ds"),
+);
 
 /// A leaf's signature, written with a letter for each type: `n`umber, `s`tring, `b`ytes.
 fn signature(params: &str, ret: char) -> Ty {
