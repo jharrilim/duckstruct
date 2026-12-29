@@ -436,6 +436,8 @@ traits_with_await: live=0 allocations=12 bytes=666
 try_operator: live=0 allocations=23 bytes=815
 try_unions: live=0 allocations=55 bytes=3006
 try_unreached: live=0 allocations=2 bytes=75
+tuple_structs: live=0 allocations=451 bytes=24199
+tuple_structs_modules: live=0 allocations=5 bytes=154
 tuples: live=0 allocations=731 bytes=31869
 tuples_of_literals: live=0 allocations=37 bytes=2196
 two_arrays: live=0 allocations=36 bytes=2871
