@@ -125,6 +125,8 @@ pub struct Needs {
   pub websocket: bool,
   /// It uses the `file` module's folders and paths (`files.c`).
   pub files: bool,
+  /// Whether it calls `hid.c`'s functions, for the `hid` module.
+  pub hid: bool,
   /// It asks about the system or the user (`system.c`).
   pub system: bool,
   /// It asks the terminal for raw mode or its size (`term.c`).
@@ -728,6 +730,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
       websocket: module::uses(module, &format!("ds_net_{}", mir::NetOp::WsOpen.name())),
       files: module::uses(module, &format!("ds_net_{}", mir::NetOp::Fs.name())),
+      hid: [mir::NetOp::Hid, mir::NetOp::HidNow]
+        .iter()
+        .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
       system: string_methods::SYSTEM_FUNCTIONS
         .iter()
         .any(|f| module::uses(module, f)),

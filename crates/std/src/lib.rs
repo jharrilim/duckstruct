@@ -434,6 +434,7 @@ register_stdlib! {
     file => file::DESCRIPTOR;
     flags => flags::DESCRIPTOR;
     hex => hex::DESCRIPTOR;
+    hid => hid::DESCRIPTOR;
     html => html::DESCRIPTOR;
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
