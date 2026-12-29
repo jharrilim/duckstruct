@@ -4425,6 +4425,22 @@ mod nested_coverage {
   }
 
   #[test]
+  fn a_case_that_matches_no_array_leaves_both_array_patterns_reachable() {
+    for before in ["number => 0", "1 => 0, number => 0"] {
+      for (a, b) in [("[]", "[first, ...]"), ("[first, ...]", "[]")] {
+        let t = check(&format!(
+          "f g(v: number | [number]) = match v {{\n  {before},\n  {a} => 1,\n  {b} => 2,\n}}"
+        ));
+        assert!(
+          t.diagnostics.items().is_empty(),
+          "{:?}",
+          t.diagnostics.items()
+        );
+      }
+    }
+  }
+
+  #[test]
   fn a_case_its_earlier_cases_cover_is_unreachable() {
     let t = check(&format!(
       "{SHAPES}f g(l: Labeled) = match l {{\n  Labeled {{ shape: Shape::Circle {{ r }} }} => r,\n  Labeled {{ label, shape: Shape::Circle }} => 0,\n  _ => 1,\n}}"

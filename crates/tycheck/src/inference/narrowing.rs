@@ -393,7 +393,13 @@ impl TyCheck {
         (0, true) => nonempty_covered,
         _ => false,
       };
-      if guard_holds && checks_hold {
+      // Only a case that any array passes says so: `number` or a literal matches none.
+      let takes_arrays = case.literals.is_empty()
+        && (tests.is_empty()
+          || tests
+            .iter()
+            .any(|t| self.test_member(&Ty::any_array(), t) == Some(true)));
+      if takes_arrays && guard_holds && checks_hold {
         empty_covered |= min_len == 0;
         nonempty_covered |= min_len <= 1 && !case.exact_len;
       }

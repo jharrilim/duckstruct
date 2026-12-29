@@ -1,0 +1,23 @@
+// An array or map goes into a union whose array or map holds more than it does: `[]` and
+// `[:]`, of nothing, and `[n]` where the elements are wider.
+f show_one(v: number | [number]) = print(v)
+f show_all(vs: [number | [number]]) = for v in vs print(v)
+f show_either(vs: [[number] | [string] | number]) = for v in vs print(v)
+f show_nested(vs: [number | [[number]]]) = for v in vs print(v)
+f show_maps(vs: [number | Map<string, number | string>]) = for v in vs print(v)
+
+struct Held { v: number | [number] }
+
+f show(n: number) {
+  let mixed = [[n, 6], [], n];
+  for v in mixed show_one(v);
+  for v in mixed print(Held { v: v });
+  show_all(mixed);
+  show_either([[n], [], ["a" + n], n]);
+  show_nested([[[n]], [], [[]], n]);
+  show_maps([["a": n], [:], ["b": "c" + n], n]);
+  let grown = [n, [n]].push([]);
+  show_all(grown);
+  print(mixed)
+}
+show(5)

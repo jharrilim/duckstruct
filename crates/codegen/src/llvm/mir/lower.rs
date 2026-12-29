@@ -6488,11 +6488,18 @@ impl Lowerer<'_, '_> {
     let number_member = members
       .iter()
       .position(|k| from.is_number() && k.is_number());
+    // An array or map where the union's holds more (`[]`, `[n]`, `[:]`): made one of those
+    // first.
+    let holding_member = self.generator.holding_member(from, &members);
     let (member, v) = match (members.iter().position(|k| *k == from), boxed_member) {
       (Some(m), _) => (m, v),
       (None, _) if number_member.is_some() => {
         let m = number_member.unwrap_or_default();
         (m, self.convert_number(b, v, members[m])?)
+      }
+      (None, _) if holding_member.is_some() => {
+        let m = holding_member.unwrap_or_default();
+        (m, self.coerce(b, v, members[m])?)
       }
       // A struct value whose union member is its box.
       (None, Some(m)) => {
@@ -6627,6 +6634,7 @@ impl Lowerer<'_, '_> {
       (_, Kind::Union(_)) => {
         let members = self.generator.members(to);
         members.contains(&from)
+          || self.generator.holding_member(from, &members).is_some()
           || (from.is_number() && members.iter().any(|k| k.is_number()))
           || members
             .iter()
