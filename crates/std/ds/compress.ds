@@ -1,8 +1,13 @@
 use time::{ DateTime }
 
 // Why `decompress` couldn't decompress what it was given: it isn't in that format, it's
-// corrupt, or it ends too soon.
-pub struct CompressError { reason: string }
+// corrupt, or it ends too soon, which is `truncated`: what's there is right as far as it goes,
+// so with more after it, it may decompress.
+pub struct CompressError { reason: string, truncated: boolean = false }
+
+// What `decompress_at` read: the bytes that were compressed, and how many bytes they were
+// compressed to, so what comes after them starts that many after where they did.
+pub struct Decompressed { data: bytes, used: i64 }
 
 impl Error for CompressError {
   f message(self) = self.reason
@@ -18,9 +23,20 @@ f __encoded(name: string, data: bytes, level: i32, format: i32): bytes = {
 // more than `limit` bytes, unless that's below 0.
 f __decoded(name: string, data: bytes, format: i32, limit: i64): Result<bytes, CompressError> = {
   let out = __compress_inflate(data, format, limit)
-  let why = __compress_failure()
-  if why.length() == 0 { Result::Ok(out) }
-  else { Result::Err(CompressError { reason: name + ": " + why }) }
+  if __compress_used() >= 0 { Result::Ok(out) } else { Result::Err(__compress_error(name)) }
+}
+
+// Why the last of those failed.
+f __compress_error(name: string): CompressError =
+  CompressError { reason: name + ": " + __compress_failure(), truncated: __compress_used() == -2 }
+
+// What the stream in `format` that starts at `at` in `data` decompresses to, and its length.
+f __decoded_at(name: string, data: bytes, at: i64, format: i32, limit: i64): Result<Decompressed, CompressError> = {
+  if at < 0 { __stop("compress::" + name + "::decompress_at takes a position from 0, not " + at) }
+  let out = __compress_inflate_at(data, at, format, limit)
+  let used = __compress_used()
+  if used >= 0 { Result::Ok(Decompressed { data: out, used: used as i64 }) }
+  else { Result::Err(__compress_error(name)) }
 }
 
 // Raw DEFLATE (RFC 1951), with no header or check of its own: what zip files and some
@@ -33,6 +49,12 @@ impl Deflate {
 
   // The bytes `data` was compressed from: at most `limit` of them, unless it's below 0.
   f decompress(data: bytes, limit: i64 = -1): Result<bytes, CompressError> = __decoded("Deflate", data, 0, limit)
+
+  // The stream that starts at `at` in `data`, and how many bytes it took: whatever comes after
+  // it is left, and isn't looked at. At most `limit` bytes of what it holds, unless that's
+  // below 0.
+  f decompress_at(data: bytes, at: i64 = 0, limit: i64 = -1): Result<Decompressed, CompressError> =
+    __decoded_at("Deflate", data, at, 0, limit)
 }
 
 // The zlib format (RFC 1950): DEFLATE with a 2-byte header and an Adler-32 check, as PNG
@@ -46,6 +68,12 @@ impl Zlib {
   // The bytes `data` was compressed from, once its check matches them: at most `limit` of
   // them, unless it's below 0.
   f decompress(data: bytes, limit: i64 = -1): Result<bytes, CompressError> = __decoded("Zlib", data, 1, limit)
+
+  // The stream that starts at `at` in `data`, and how many bytes it took: whatever comes after
+  // it is left, and isn't looked at. At most `limit` bytes of what it holds, unless that's
+  // below 0.
+  f decompress_at(data: bytes, at: i64 = 0, limit: i64 = -1): Result<Decompressed, CompressError> =
+    __decoded_at("Zlib", data, at, 1, limit)
 }
 
 // The gzip format (RFC 1952): DEFLATE with a 10-byte header and a CRC-32 check, as `.gz`
@@ -60,6 +88,12 @@ impl Gzip {
   // them, unless it's below 0. Members one after
   // another, as `cat a.gz b.gz` makes, give their bytes one after another, as `gzip -d` does.
   f decompress(data: bytes, limit: i64 = -1): Result<bytes, CompressError> = __decoded("Gzip", data, 2, limit)
+
+  // The one member that starts at `at` in `data`, and how many bytes it took: whatever comes after
+  // it is left, and isn't looked at. At most `limit` bytes of what it holds, unless that's
+  // below 0.
+  f decompress_at(data: bytes, at: i64 = 0, limit: i64 = -1): Result<Decompressed, CompressError> =
+    __decoded_at("Gzip", data, at, 2, limit)
 }
 
 // The CRC-32 of `data`, as gzip, zip and PNG check theirs: from 0 to 2^32 - 1.

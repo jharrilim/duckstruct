@@ -1336,15 +1336,19 @@ impl AudioOp {
 pub(crate) enum CompressOp {
   Deflate,
   Inflate,
+  InflateAt,
+  Used,
   Failure,
   Crc32,
   Adler32,
 }
 
 impl CompressOp {
-  pub(crate) const ALL: [CompressOp; 5] = [
+  pub(crate) const ALL: [CompressOp; 7] = [
     CompressOp::Deflate,
     CompressOp::Inflate,
+    CompressOp::InflateAt,
+    CompressOp::Used,
     CompressOp::Failure,
     CompressOp::Crc32,
     CompressOp::Adler32,
@@ -1362,6 +1366,8 @@ impl CompressOp {
     match self {
       CompressOp::Deflate => "deflate",
       CompressOp::Inflate => "inflate",
+      CompressOp::InflateAt => "inflate_at",
+      CompressOp::Used => "used",
       CompressOp::Failure => "failure",
       CompressOp::Crc32 => "crc32",
       CompressOp::Adler32 => "adler32",
@@ -1369,12 +1375,14 @@ impl CompressOp {
   }
 
   /// What it takes: the data, then for `deflate` the level and format, and for `inflate`
-  /// the format and the most bytes it may give (none when below 0).
+  /// the format and the most bytes it may give (none when below 0); `inflate_at` takes where
+  /// to start before those.
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
       CompressOp::Deflate => &[Kind::Bytes, Kind::Number, Kind::Number],
       CompressOp::Inflate => &[Kind::Bytes, Kind::Number, Kind::Number],
-      CompressOp::Failure => &[],
+      CompressOp::InflateAt => &[Kind::Bytes, Kind::Number, Kind::Number, Kind::Number],
+      CompressOp::Failure | CompressOp::Used => &[],
       CompressOp::Crc32 | CompressOp::Adler32 => &[Kind::Bytes],
     }
   }
@@ -1382,9 +1390,9 @@ impl CompressOp {
   /// What it gives.
   pub(crate) fn gives(self) -> Kind {
     match self {
-      CompressOp::Deflate | CompressOp::Inflate => Kind::Bytes,
+      CompressOp::Deflate | CompressOp::Inflate | CompressOp::InflateAt => Kind::Bytes,
       CompressOp::Failure => Kind::Str,
-      CompressOp::Crc32 | CompressOp::Adler32 => Kind::Number,
+      CompressOp::Crc32 | CompressOp::Adler32 | CompressOp::Used => Kind::Number,
     }
   }
 }

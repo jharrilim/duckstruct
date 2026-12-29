@@ -614,6 +614,8 @@ Duckstruct.Lib.Compress =
     // ---- Inflating ----
 
     var failed = "";
+    // The bytes the last `inflate` read, -1 if it failed, and -2 if the data ended first.
+    var used = 0;
     var CUT = "the data ends before the compressed stream does";
     function Failure(why) {
       this.why = why;
@@ -845,7 +847,8 @@ Duckstruct.Lib.Compress =
         if ((this.byte() | (this.byte() << 8)) !== crc) throw new Failure("header crc mismatch");
       }
     };
-    I.all = function (format) {
+    // One stream in `format` (which for gzip is a member), whatever comes after it.
+    I.one = function (format) {
       if (format === 0) this.stream(0);
       else if (format === 1) {
         var a = this.byte();
@@ -862,42 +865,62 @@ Duckstruct.Lib.Compress =
         for (i = 0; i < 4; i++) check = check * 256 + this.byte();
         if (check !== adler32(this.out.data.subarray(0, this.out.length))) throw new Failure("incorrect data check");
       } else {
-        do {
-          this.gzipHeader();
-          var start = this.out.length;
-          this.stream(start);
-          var four = this;
-          var number = function () {
-            return (four.byte() | (four.byte() << 8) | (four.byte() << 16) | (four.byte() << 24)) >>> 0;
-          };
-          if (number() !== crc32(this.out.data, start, this.out.length)) throw new Failure("incorrect data check");
-          if (number() !== this.out.length - start) throw new Failure("incorrect length check");
-        } while (this.at < this.data.length);
+        this.gzipHeader();
+        var start = this.out.length;
+        this.stream(start);
+        var four = this;
+        var number = function () {
+          return (four.byte() | (four.byte() << 8) | (four.byte() << 16) | (four.byte() << 24)) >>> 0;
+        };
+        if (number() !== crc32(this.out.data, start, this.out.length)) throw new Failure("incorrect data check");
+        if (number() !== this.out.length - start) throw new Failure("incorrect length check");
       }
+    };
+    I.all = function (format) {
+      do this.one(format);
+      while (format === 2 && this.at < this.data.length);
       var after = this.data.length - this.at;
       if (after > 0) throw new Failure(after + " bytes come after the end of the compressed data");
     };
 
     // `data` decompressed from `format`. Empty when it can't be, and then `failure` says why.
     function inflate(data, format, limit) {
-      failed = "";
       limit = Number(limit);
-      var room = data.length < 1024 ? 4096 : data.length * 4;
+      return unpack(data, limit, data.length < 1024 ? 4096 : data.length * 4, function (from) {
+        from.all(format);
+      });
+    }
+    // The stream that starts at `at` in `data`, whatever comes after it.
+    function inflateAt(data, at, format, limit) {
+      limit = Number(limit);
+      return unpack(data.subarray(Number(at)), limit, limit < 0 ? 4096 : 1048576, function (from) {
+        from.one(format);
+      });
+    }
+    function unpack(data, limit, room, read) {
+      failed = "";
       if (limit >= 0 && room > limit + 1) room = limit + 1;
       var out = new Out(room);
+      var from = new Inflater(data, out, limit);
       try {
-        new Inflater(data, out, limit).all(format);
+        read(from);
       } catch (e) {
         if (!(e instanceof Failure)) throw e;
         failed = e.why;
+        used = e.why === CUT ? -2 : -1;
         return new Uint8Array(0);
       }
+      used = from.at;
       return out.done();
     }
 
     return {
       deflate: deflate,
       inflate: inflate,
+      inflate_at: inflateAt,
+      used: function () {
+        return used;
+      },
       failure: function () {
         return failed;
       },
