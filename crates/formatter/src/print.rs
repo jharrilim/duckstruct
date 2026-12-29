@@ -302,7 +302,7 @@ impl Printer<'_> {
       UseStatement => self.use_statement(node),
       UseItem => self.joined(node, " "),
       LetStatement | LetElseStatement => self.let_statement(node),
-      GuardStatement | TestStatement => self.joined(node, " "),
+      GuardStatement | TestStatement | BenchStatement => self.joined(node, " "),
       StructStatement | EnumStatement | EnumVariant => self.declaration(node),
       // An `extern` block's functions are laid out as a trait's methods are.
       TraitStatement | ExternBlock => self.trait_statement(node),

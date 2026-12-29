@@ -222,7 +222,7 @@ native backend can't lay out or doesn't support. Such an error starts with
 
 How much LLVM optimizes is the build's [profile](../../cli/#profiles). `ds run` and
 `ds test` use `dev`, which doesn't optimize and builds several times faster. `ds compile`
-uses `release`. Profiles change nothing for JavaScript.
+and `ds bench` use `release`. Profiles change nothing for JavaScript.
 
 Two things are kept between builds:
 

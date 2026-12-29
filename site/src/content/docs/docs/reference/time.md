@@ -62,6 +62,8 @@ anything.
 It's `CLOCK_MONOTONIC` in a native program and `performance.now()` in a page, which browsers
 round to about a tenth of a millisecond. Setting the system's clock doesn't change it.
 
+To see how long a piece of your code takes, write a [benchmark](../../benchmarking/).
+
 ```duckstruct
 use time::{ monotonic, sleep }
 

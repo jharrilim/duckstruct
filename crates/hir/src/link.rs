@@ -137,18 +137,14 @@ pub fn link(
   link_as(program, imports, modules, None, false, Tests::LeftOut)
 }
 
-/// What the source of a file whose tests are run has after it: the parts of `testing` its
-/// tests are lowered to, and the end of them.
-pub const RUN_TESTS: &str = "\nuse testing::{ __case, __begin, __with }\ntest __begin()\n";
-
-/// `link`, for running the program's tests ([`Tests::Run`]), or checking them too.
+/// `link`, for running the program's tests or benchmarks, or checking them too.
 pub fn link_tests(
   program: ast::Root,
   imports: &Imports,
   modules: Vec<Module>,
   tests: Tests,
 ) -> (Database, Vec<LinkProblem>) {
-  let prune = tests != Tests::Run;
+  let prune = !tests.is_run();
   link_as(program, imports, modules, None, prune, tests)
 }
 
@@ -682,8 +678,8 @@ fn lower_items(db: &mut Database, root: ast::Root, keep: Option<&[bool]>) -> (Ve
     if keep.is_some_and(|k| !k[i - 1]) {
       continue;
     }
-    if db.tests == Tests::Run {
-      if let ast::Stmt::Test(_) = stmt {
+    if db.tests.is_run() {
+      if let ast::Stmt::Test(_) | ast::Stmt::Bench(_) = stmt {
         tests.extend(db.lower_stmts(stmt));
         continue;
       }

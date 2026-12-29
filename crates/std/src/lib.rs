@@ -427,6 +427,7 @@ register_stdlib! {
     audio => audio::DESCRIPTOR;
     base32 => base32::DESCRIPTOR;
     base64 => base64::DESCRIPTOR;
+    bench => bench::DESCRIPTOR;
     big => big::DESCRIPTOR;
     bigfloat => bigfloat::DESCRIPTOR;
     brotli => brotli::DESCRIPTOR;

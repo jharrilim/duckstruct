@@ -1,0 +1,41 @@
+26
+3000000000
+200
+-7
+1.5
+2.25
+true
+dück!
+2
+[1, 3, 5]
+["b", "a", "c"]
+["a": 1, "b": 2]
+(1, "two")
+x
+Point { x: 1, y: 2.5 }
+Named { name: "n", tags: ["t"] }
+9
+3
+3
+12
+["a", "b"]
+["a", "b", "c"]
+7
+round 0
+round 1
+round 2
+0
+0
+none
+some 3
+some 1
+some 2
+some 4
+some 5
+["k": Option::Some(1)]
+nothing
+Result::Ok(1)
+2997
+[1, 2, 3]
+2
+done

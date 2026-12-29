@@ -166,17 +166,38 @@ pub struct Database {
   pub(crate) asserted: data_structures::FxHashSet<DatabaseIdx>,
 }
 
-/// What becomes of a file's tests, `test "name" { ... }`, when it's lowered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// What becomes of a file's tests, `test "name" { ... }`, and its benchmarks, when it's lowered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Tests {
   /// They're left out: it's a program to run, or a module.
   #[default]
   LeftOut,
   /// They're kept, for an editor to check with the rest of the file.
   Checked,
-  /// They're the program: its own statements that aren't definitions are left out. The file
-  /// must end with [`crate::RUN_TESTS`].
+  /// The tests are the program: its own statements that aren't definitions are left out, and
+  /// its benchmarks. The file must end with [`Tests::ending`].
   Run,
+  /// The benchmarks are, the same way, and its tests are left out.
+  Benchmark,
+}
+
+impl Tests {
+  /// Whether the file's tests or benchmarks are the program.
+  pub fn is_run(self) -> bool {
+    matches!(self, Self::Run | Self::Benchmark)
+  }
+
+  /// What the source of a file whose tests or benchmarks are run has after it: the parts of
+  /// `testing` and `bench` they're lowered to, and the end of them.
+  pub fn ending(self) -> &'static str {
+    match self {
+      Self::LeftOut | Self::Checked => "",
+      Self::Run => "\nuse testing::{ __case, __begin, __with }\ntest __begin()\n",
+      Self::Benchmark => {
+        "\nuse testing::{ __begin, __with }\nuse bench::{ __case }\nbench __begin()\n"
+      }
+    }
+  }
 }
 
 /// What a function that gives a default gives it to.
@@ -592,7 +613,7 @@ impl Database {
       .collect()
   }
 
-  /// Whether `body` is a test's body (`test "name" { ... }`), which the test runner calls.
+  /// Whether `body` is a test's or a benchmark's body (`test "name" { ... }`), which the test runner calls.
   pub fn is_test_body(&self, body: DatabaseIdx) -> bool {
     self.test_bodies.contains(&body)
   }
@@ -915,7 +936,16 @@ impl Database {
   /// destructuring `let` becomes several.
   pub(crate) fn lower_stmts(&mut self, ast: ast::Stmt) -> Vec<Stmt> {
     if let ast::Stmt::Test(test) = ast {
-      return self.lower_test(test);
+      return match self.tests {
+        Tests::Checked | Tests::Run => self.lower_test(test),
+        Tests::LeftOut | Tests::Benchmark => Vec::new(),
+      };
+    }
+    if let ast::Stmt::Bench(bench) = ast {
+      return match self.tests {
+        Tests::Checked | Tests::Benchmark => self.lower_test(bench),
+        Tests::LeftOut | Tests::Run => Vec::new(),
+      };
     }
     if let ast::Stmt::Extern(block) = ast {
       if block.is_js() {
@@ -1527,10 +1557,11 @@ impl Database {
         }))
       }
       // Only at the top level (`lower_stmts`).
-      // (Tests are lowered before this, as several.)
+      // (Tests and benchmarks are lowered before this, as several.)
       // An `export type` is read before (`check_foreign_names`): it defines nothing.
       ast::Stmt::EnumDef(_)
       | ast::Stmt::Test(_)
+      | ast::Stmt::Bench(_)
       | ast::Stmt::Extern(_)
       | ast::Stmt::ExportType(_) => return None,
       ast::Stmt::StructDef(ast) => {
@@ -2197,7 +2228,7 @@ impl Database {
     let body = self.lower_block(body);
     let mut close = self.lower_close(&name);
     let mut opened = None;
-    if self.tests == Tests::Run {
+    if self.tests.is_run() {
       // A test added inside it would find its value closed.
       opened = Some(Stmt::Expr(self.lower_as_if("__with(1)", name.text_range())));
       let closed = self.lower_as_if("__with(-1)", name.text_range());
@@ -2226,11 +2257,8 @@ impl Database {
     self.exprs.alloc(Expr::Block { stmts, span })
   }
 
-  /// A test: what's called to add it.
+  /// A test, or benchmark: what's called to add it.
   fn lower_test(&mut self, test: ast::stmt::TestStatement) -> Vec<Stmt> {
-    if self.tests == Tests::LeftOut {
-      return Vec::new();
-    }
     if let Some(call) = test.call() {
       return vec![Stmt::Expr(self.lower_expr(Some(call)))];
     }

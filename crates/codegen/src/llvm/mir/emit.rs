@@ -1216,6 +1216,38 @@ impl<'ctx> Emitter<'_, 'ctx> {
     Ok(())
   }
 
+  /// `v`, as LLVM must take it to be anything: an instruction written by hand, which there's none
+  /// of, is said to give it and to change any memory. A whole number of 32 or 64 bits or a pointer
+  /// goes through a register, and anything else through the stack.
+  fn hidden(&self, v: BasicValueEnum<'ctx>) -> Result<BasicValueEnum<'ctx>, String> {
+    let (context, builder) = (self.context, self.builder);
+    let ty = v.get_type();
+    let in_register = match ty {
+      BasicTypeEnum::IntType(t) => matches!(t.get_bit_width(), 32 | 64),
+      BasicTypeEnum::PointerType(_) => true,
+      _ => false,
+    };
+    if in_register {
+      let asm_t = ty.fn_type(&[ty.into()], false);
+      let how = "=r,0,~{memory}".to_string();
+      let asm = context.create_inline_asm(asm_t, String::new(), how, true, false, None, false);
+      let site = e(builder.build_indirect_call(asm_t, asm, &[v.into()], "hidden"))?;
+      return match site.try_as_basic_value() {
+        ValueKind::Basic(same) => Ok(same),
+        _ => Err("MIR: hidden gave no value".to_string()),
+      };
+    }
+    let slot = self.rc().slot(builder, ty)?;
+    e(builder.build_store(slot, v))?;
+    let asm_t = context
+      .void_type()
+      .fn_type(&[slot.get_type().into()], false);
+    let how = "r,~{memory}".to_string();
+    let asm = context.create_inline_asm(asm_t, String::new(), how, true, false, None, false);
+    e(builder.build_indirect_call(asm_t, asm, &[slot.into()], ""))?;
+    e(builder.build_load(ty, slot, "hidden"))
+  }
+
   /// `n` as a constant of the number kind `kind`.
   fn num_const(&self, kind: Kind, n: tycheck::typed_hir::Num) -> BasicValueEnum<'ctx> {
     use tycheck::typed_hir::Num;
@@ -1648,6 +1680,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let same = same.into_int_value();
         Some(e(builder.build_int_truncate_or_bit_cast(same, int_t, ""))?.into())
       }
+      Op::Hidden(v) => Some(self.hidden(value(v))?),
       Op::TopBit(v) => {
         let x = values[v].into_int_value();
         let (int_t, bits) = (x.get_type(), x.get_type().get_bit_width());

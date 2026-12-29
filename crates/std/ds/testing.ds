@@ -27,7 +27,15 @@ pub f here(): string = __here()
 f __run_case(name: string, body: f(): _) {
   if __test_turn(name, 0).await.ok {
     let given = body().await
-    __check(given)
+    __check(given, "test")
+    let next = __test_ended()
+  }
+}
+
+// (3 is a benchmark: see `bench.ds`.)
+f __run_benchmark(name: string, body: f(): _) {
+  if __test_turn(name, 3).await.ok {
+    let given = body().await
     let next = __test_ended()
   }
 }
@@ -35,7 +43,7 @@ f __run_case(name: string, body: f(): _) {
 f __run_group(name: string, body: f(): _) {
   if __test_turn(name, 1).await.ok {
     let given = body().await
-    __check(given)
+    __check(given, "test")
     let next = __test_ended()
   }
 }
@@ -43,18 +51,18 @@ f __run_group(name: string, body: f(): _) {
 f __run_after(body: f(): _) {
   if __test_turn("", 2).await.ok {
     let given = body().await
-    __check(given)
+    __check(given, "test")
     let next = __test_ended()
   }
 }
 
-// What a test's `?` gave up with.
-f __check(given) = match given {
+// What the `?` of a test, or of `what` else, gave up with.
+pub f __check(given, what: string) = match given {
   Result::Err(error) => match error {
     string text => __stop(text),
     _ => __stop(error.message()),
   },
-  Option::None => __stop("the test gave `Option::None`, as a `?` does that finds nothing"),
+  Option::None => __stop("the ${what} gave `Option::None`, as a `?` does that finds nothing"),
   _ => {},
 }
 
@@ -63,3 +71,10 @@ f __check(given) = match given {
 pub f __case(name: string, body: f(): _) { case(name, body) }
 pub f __begin() { let first = __test_ended() }
 pub f __with(change: number) { let depth = __test_within(change) }
+
+// What the `bench` module is made with: adding a benchmark, whose `body` times itself, and
+// saying that `rounds` rounds of what it times took `ms` milliseconds.
+pub f __benchmark(name: string, body: f(): _) {
+  let waiting = __run_benchmark(name, body)
+}
+pub f __sample(rounds: number, ms: number) { let said = __test_sample(rounds, ms) }

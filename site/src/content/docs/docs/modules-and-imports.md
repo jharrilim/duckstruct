@@ -267,7 +267,7 @@ ds add acme::text --git https://github.com/acme/packages.git --dir text --versio
 
 ### Fetching and `duckstruct.lock`
 
-`ds run`, `ds test` and `ds compile` fetch git dependencies that aren't here yet, with the
+`ds run`, `ds test`, `ds bench` and `ds compile` fetch git dependencies that aren't here yet, with the
 `git` command, so they reach private repositories as `git` does (your keys and credentials).
 Each commit is kept once, under the cache folder (`~/.cache/duckstruct/git` on Linux,
 `~/Library/Caches/duckstruct/git` on macOS, or `$DUCKSTRUCT_CACHE/git`).
@@ -413,6 +413,7 @@ See the Reference section for what each builtin module has:
 [`brotli`](../reference/brotli/) for unpacking what Brotli compressed,
 [`crypto`](../reference/crypto/) for SHA-256 and SHA-512, HMACs, and hashing and checking passwords,
 [`time`](../reference/time/) for what time it is, dates and times, waiting, or giving up on waiting,
+[`bench`](../reference/bench/) for [benchmarks](../benchmarking/), and timing your own code,
 [`task`](../reference/task/) for waiting for whichever of several tasks finishes first,
 [`websocket`](../reference/websocket/) for connections that stay open,
 [`testing`](../testing/#testing-libraries) for making tests,

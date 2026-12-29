@@ -2266,14 +2266,19 @@ pub(crate) fn object_field(p: &mut Parser) -> CompletedMarker {
 }
 
 /// `test "name" { ... }`: the block is a function's body, as each test is called; or
-/// `test` before a call, which a testing library's tests start with.
+/// `test` before a call, which a testing library's tests start with. A benchmark is the same with
+/// `bench`.
 pub(super) fn test_stmt(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
-  // `test`.
+  let kind = match p.source.at_bench() {
+    true => SyntaxKind::BenchStatement,
+    false => SyntaxKind::TestStatement,
+  };
+  // `test` or `bench`.
   p.bump();
   if p.at(TokenKind::Identifier) {
     expr(p);
-    return m.complete(p, SyntaxKind::TestStatement);
+    return m.complete(p, kind);
   }
   p.struct_literals(false, expr);
   if p.at(TokenKind::LeftBrace) {
@@ -2283,7 +2288,7 @@ pub(super) fn test_stmt(p: &mut Parser) -> CompletedMarker {
   } else {
     p.expected(TokenKind::LeftBrace);
   }
-  m.complete(p, SyntaxKind::TestStatement)
+  m.complete(p, kind)
 }
 
 /// `with let name = value { ... }`: the block, with `name`, which is closed as it ends.

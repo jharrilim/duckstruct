@@ -433,6 +433,8 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     // The array isn't shared yet: it's written in place, and takes the element over.
     Op::ArraySet(xs, i, v) | Op::ArrayPut(xs, i, v) => (vec![*xs, *v], vec![*i]),
     Op::ArrayOwnIf(xs, cond, _) => (vec![*xs], vec![*cond]),
+    // The same reference, handed on.
+    Op::Hidden(v) => (vec![*v], Vec::new()),
     Op::ArrayInit(xs, i, v) => (vec![*v], vec![*xs, *i]),
     Op::Concat(left, right) => (vec![*left], vec![*right]),
     Op::Map(MapOp::Set, args) => (args.clone(), Vec::new()),

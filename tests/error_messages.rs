@@ -1115,6 +1115,11 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   ("map entry after an element", "let m = [1, \"b\": 2]"),
   ("map entries without a comma", "let m = [\"a\": 1 \"b\": 2]"),
   ("test without a block", "test \"adds\"\nprint(1)"),
+  ("bench without a block", "bench \"adds\"\nprint(1)"),
+  (
+    "bench inside a function",
+    "f g() {\n  bench \"adds\" { 1 }\n}",
+  ),
   (
     "test inside a function",
     "f g() {\n  test \"adds\" { 1 }\n}",

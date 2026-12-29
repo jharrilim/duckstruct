@@ -12,7 +12,7 @@ use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 const SOURCE: &str = include_str!("../ds/testing.ds");
 
 /// `__test_turn(name, what)`: a task that ends when it's the turn of the test (0), group (1)
-/// or cleaning up (2) it adds: `ok` if it should run. It's of what `net`'s leaves give.
+/// or cleaning up (2), or benchmark (3), it adds: `ok` if it should run. It's of what `net`'s leaves give.
 fn turn_ty() -> Ty {
   Ty::Function {
     params: vec![Ty::String(None), Ty::number()],
@@ -32,6 +32,14 @@ fn ended_ty() -> Ty {
 fn within_ty() -> Ty {
   Ty::Function {
     params: vec![Ty::number()],
+    ret: Some(Box::new(Ty::number())),
+  }
+}
+
+/// `__test_sample(rounds, ms)`: how long some rounds of a benchmark took.
+fn sample_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::number(), Ty::number()],
     ret: Some(Box::new(Ty::number())),
   }
 }
@@ -57,6 +65,11 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       name: "__test_within",
       backends: BackendSet::ALL,
       signature: within_ty,
+    },
+    ExternalDescriptor {
+      name: "__test_sample",
+      backends: BackendSet::ALL,
+      signature: sample_ty,
     },
   ],
 };

@@ -143,6 +143,7 @@ impl Display for Op {
       Op::Neg(v) => write!(f, "neg {}", v),
       Op::TopBit(v) => write!(f, "top_bit {}", v),
       Op::Opaque(v) => write!(f, "opaque {}", v),
+      Op::Hidden(v) => write!(f, "hidden {}", v),
       Op::NumConst(n) => write!(f, "num {}", n.text()),
       Op::ArithOk(op, a, b) => write!(f, "{}_ok {} {}", op, a, b),
       Op::Convert(v) => write!(f, "convert {}", v),

@@ -589,8 +589,9 @@ impl TyCheck {
 
   /// A value that doesn't exist used as one: the result of `print` and similar.
   pub(super) fn push_no_value(&mut self, span: TextRange) {
-    // What a test gives is looked at for an error, whether or not it gives anything.
-    if self.code_module.as_deref() == Some("testing") {
+    // What a test, or a benchmark, gives is looked at for an error, whether or not it gives
+    // anything.
+    if matches!(self.code_module.as_deref(), Some("testing" | "bench")) {
       return;
     }
     self.diagnostics.push(

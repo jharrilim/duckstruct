@@ -25,13 +25,14 @@ you're about to use before guessing at syntax or a standard library name.
 | `use`, `pub`, dependencies | <https://josephharrisonlim.com/duckstruct/docs/modules-and-imports/> |
 | Tasks and `await` | <https://josephharrisonlim.com/duckstruct/docs/async/> |
 | Tests | <https://josephharrisonlim.com/duckstruct/docs/testing/> |
+| Benchmarks | <https://josephharrisonlim.com/duckstruct/docs/benchmarking/> |
 | `ds` commands and `duckstruct.toml` | <https://josephharrisonlim.com/duckstruct/docs/cli/> |
 
 Each standard library type and module has a reference page at
 `https://josephharrisonlim.com/duckstruct/docs/reference/<name>/`: `prelude`, `strings`,
 `arrays`, `maps`, `sets`, `bytes`, `file`, `path`, `os`, `http`, `net`, `websocket`, `json`,
 `csv`, `toml`, `yaml`, `time`, `task`, `thread`, `math`, `random`, `regex`, `log`, `flags`,
-`crypto`, `sqlite`, `browser`, `testing` (on the Tests page) and more.
+`crypto`, `sqlite`, `browser`, `bench`, `testing` (on the Tests page) and more.
 
 ## Commands
 
@@ -40,6 +41,7 @@ Each standard library type and module has a reference page at
 | `ds init [folder]` | Makes a project: `duckstruct.toml` and `src/main.ds` |
 | `ds run [path]` | Compiles and runs a project or a `.ds` file; program arguments go after `--` |
 | `ds test [path]` | Runs the `test` blocks |
+| `ds bench [path]` | Times the `bench` blocks, in optimized native programs (a `ds` built with LLVM) |
 | `ds compile [path]` | Builds into `output/` |
 | `ds fmt [paths]` | Formats in place; `--check` only reports |
 | `ds add <name>` | Adds a dependency (`--path` or `--git`) |
@@ -158,6 +160,21 @@ f total(xs: [number]) = match xs {
 print(label(1))         // 2
 print(kind(-5))         // negative
 print(total([5, 6]))    // 11
+```
+
+Benchmarks, which `ds bench` times:
+
+```duckstruct
+use bench::{ hidden, case, group }
+
+// `hidden` keeps the compiler from working out the answer ahead of time: put it around inputs.
+bench "sort five" { hidden([5, 3, 1, 4, 2]).sort() }
+
+// With something made first, which isn't timed.
+bench group("sort", f() {
+  let xs = for i in 0..1000 { i * 7919 % 1000 }
+  case("a thousand", f() = xs.sort())
+})
 ```
 
 Modules and async:

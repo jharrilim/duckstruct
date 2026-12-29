@@ -1,0 +1,53 @@
+use testing::{ group as __add_group, after as __add_after, __benchmark, __check, __sample }
+use time::{ monotonic as __clock }
+
+// `value`, with nothing known about it: the compiler can't work out ahead of time what's done
+// with it, leave out the work of making it, or do that work once for many rounds of a loop.
+pub f hidden(value) = __bench_hidden(value)
+
+// Adds a benchmark to the group being collected: `body` is timed when its turn comes.
+pub f case(name: string, body: f(): _) = __benchmark(name, f() { __time(body).await })
+
+// Adds a group: when its turn comes `body` is called, which adds its benchmarks, and then they
+// run.
+pub f group(name: string, body: f(): _) = __add_group(name, body)
+
+// Runs `body` once the group's benchmarks are done. The last one added runs first.
+pub f after(body: f(): _) = __add_after(body)
+
+// What `bench "name" { ... }` is lowered to.
+pub f __case(name: string, body: f(): _) { case(name, body) }
+
+// How many rounds were done, how long the last of them took, and all of them, in ms.
+struct __Warmed { rounds: i32, last: f64, all: f64 }
+
+// Times `body`: rounds of it for 100 ms, twice as many each time, to warm up and to see how long
+// one takes, and then 50 samples of 10 ms. A round longer than that is a sample, and there are as
+// many as fit in 5 s, but at least 10.
+f __time(body: f(): _) {
+  let first = body().await
+  __check(first, "benchmark")
+  let warm = while s.all < 100.0 && s.rounds < 1000000000 |__Warmed { rounds: 0, last: 0.0, all: 0.0 }| |s| {
+    let rounds = if s.rounds == 0 { 1 } else { s.rounds * 2 }
+    let last = __rounds(body, rounds).await
+    __Warmed { rounds, last, all: s.all + last }
+  }
+  let each = warm.last / (warm.rounds as f64)
+  let rounds = if each >= 10.0 { 1 } else { (10.0 / each) as i32 }
+  let fit = if each <= 100.0 { 50 } else { (5000.0 / each) as i32 }
+  for i in 0..(if fit < 10 { 10 } else { fit }) {
+    __sample(rounds, __rounds(body, rounds).await)
+  }
+  let done = 0
+}
+
+// How many ms `rounds` rounds of `body` take. What it holds is hidden in each, so that no work is
+// done once for all of them, and so is what it gives, so that none is left out.
+f __rounds(body: f(): _, rounds: i32): Task<f64> = {
+  let start = __clock()
+  for i in 0..rounds {
+    let given = hidden(body)().await
+    let kept = hidden(given)
+  }
+  __clock() - start
+}

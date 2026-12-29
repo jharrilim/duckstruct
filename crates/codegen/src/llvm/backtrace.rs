@@ -57,8 +57,13 @@ const IS_TABLE: u64 = 2;
 /// The name of the program's top level, `main`.
 const TOP_LEVEL: &str = "the top level";
 
-/// What the source names of the test runner's functions start with: the top of a test.
-const TEST_RUNNER: &str = "testing/";
+/// What the source names of the test runner's functions start with: the top of a test, or of a
+/// benchmark.
+const TEST_RUNNER: [&str; 2] = ["testing/", "bench/"];
+
+fn is_runner(source: &str) -> bool {
+  TEST_RUNNER.iter().any(|module| source.starts_with(module))
+}
 
 /// The source name of a test's body, which is the top of the test too.
 pub(crate) const TEST_BODY: &str = "testing/a test";
@@ -81,7 +86,7 @@ pub(crate) fn failed_in<'ctx>(
   module: &Module<'ctx>,
   source: Option<&str>,
 ) -> Result<PointerValue<'ctx>, String> {
-  match source.filter(|name| !name.starts_with(TEST_RUNNER)) {
+  match source.filter(|name| !is_runner(name)) {
     Some(name) => {
       let global = format!("ds_failed_in_{}", short(stable_hash(&[name.as_bytes()])));
       Ok(super::strings::c_string(module, &global, name)?.as_pointer_value())
@@ -173,7 +178,7 @@ fn rows<'ctx>(
     let (source, top) = match llvm_name.split('.').next() {
       Some("main") => (Some(TOP_LEVEL), true),
       _ => match source_name(&llvm_name, |name| source_names.get(name).copied()) {
-        Some(runner) if runner.starts_with(TEST_RUNNER) => (None, true),
+        Some(runner) if is_runner(runner) => (None, true),
         source => (source, false),
       },
     };
@@ -341,7 +346,7 @@ fn add_debug_tables(
     for (llvm_name, source) in sorted.into_iter().chain([(&main.0, &main.1)]) {
       let is_main = llvm_name == "main";
       let debug_name = super::debug::subprogram_name(llvm_name, Some(source), is_main);
-      let (name, top) = match source.starts_with(TEST_RUNNER) {
+      let (name, top) = match is_runner(source) {
         true => (ptr_t.const_null(), true),
         false => (text(source), is_main),
       };

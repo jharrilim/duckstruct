@@ -122,6 +122,27 @@ enum Command {
     timeout: u64,
   },
 
+  /// Time the benchmarks in a project's files: `bench "name" { ... }`
+  Bench {
+    /// A .ds file, or a directory for every one in it (default: the current project)
+    path: Option<PathBuf>,
+    /// The benchmarks of every project in the workspace, not only the current one's
+    #[arg(long, conflicts_with = "path")]
+    workspace: bool,
+    /// Build with the dev profile, which optimizes nothing, rather than release
+    #[arg(long)]
+    dev: bool,
+    /// Run only the benchmarks with this text in their names, or their groups'
+    #[arg(long, value_name = "TEXT")]
+    only: Option<String>,
+    /// Write every sample, as JSON
+    #[arg(long)]
+    json: bool,
+    /// How long a round of a benchmark may take, in seconds
+    #[arg(long, value_name = "SECONDS", default_value_t = 60)]
+    timeout: u64,
+  },
+
   /// Fetch the project's git dependencies that aren't here yet, and write duckstruct.lock
   Fetch,
 
@@ -308,7 +329,11 @@ pub fn run() -> Result<()> {
   if matches!(
     args.command,
     Some(
-      Command::Run { .. } | Command::Debug { .. } | Command::Test { .. } | Command::Compile { .. }
+      Command::Run { .. }
+        | Command::Debug { .. }
+        | Command::Test { .. }
+        | Command::Bench { .. }
+        | Command::Compile { .. }
     )
   ) {
     compile::deps::allow_fetching();
@@ -408,6 +433,26 @@ pub fn run() -> Result<()> {
       timeout,
     };
     std::process::exit(commands::test::run(options));
+  }
+
+  if let Some(Command::Bench {
+    path,
+    workspace,
+    dev,
+    only,
+    json,
+    timeout,
+  }) = args.command
+  {
+    let options = commands::bench::Options {
+      path,
+      workspace,
+      profile: profile(!dev),
+      only,
+      json,
+      timeout,
+    };
+    std::process::exit(commands::bench::run(options));
   }
 
   if let Some(Command::Compile {

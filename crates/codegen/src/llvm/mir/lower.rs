@@ -4623,6 +4623,20 @@ impl Lowerer<'_, '_> {
           }
           return self.written(b, v);
         }
+        (tycheck::BENCH_HIDDEN, [arg]) if is_external => {
+          let v = self.expr(b, arg, scope)?;
+          if self.nevers.contains(&v) {
+            return Ok(v);
+          }
+          // (One variant of an enum is given as any of them.)
+          let wanted = self.generator.kind_from_ty(ty);
+          let v = match wanted.filter(|k| *k != b.kind(v) && self.can_coerce(b.kind(v), *k)) {
+            Some(kind) => self.coerce(b, v, kind)?,
+            None => v,
+          };
+          let kind = b.kind(v);
+          return Ok(b.emit(kind, Op::Hidden(v)));
+        }
         // `log`'s leaves: a line on stderr, as `os`'s `eprint` writes one, and a variable of the
         // environment, as `os`'s `env` reads it.
         ("__log_write", [line]) if is_external => {

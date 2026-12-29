@@ -12,7 +12,7 @@
 void ds_net_hold(void);
 void ds_net_done(void *task, int ok);
 
-enum { CASE = 0, GROUP = 1, AFTER = 2 };
+enum { CASE = 0, GROUP = 1, AFTER = 2, BENCHMARK = 3 };
 
 typedef struct {
   char *name;
@@ -81,6 +81,17 @@ static void stop(const char *before, const char *name, const char *after) {
   exit(1);
 }
 
+// `ds bench` runs benchmarks, and `ds test` tests.
+static void check_kind(const char *name, double what) {
+  bool benchmarks = *setting("DS_TEST_BENCHMARKS") != 0;
+  if (what == CASE && benchmarks) {
+    stop("`", name, "` is a test, which `ds bench` doesn't run: add a benchmark, with `bench::case`");
+  }
+  if (what == BENCHMARK && !benchmarks) {
+    stop("`", name, "` is a benchmark, which only `ds bench` runs: add a test, with `testing::case`");
+  }
+}
+
 // Its own lines start with the word `ds test` gave it. They're sent at once, as a test may
 // end the program before anything else is.
 static void say(const char *line, const char *name) {
@@ -144,6 +155,7 @@ void ds_net_turn(void *task, const char *name, double what) {
          "` is added inside `with let`, which closes its value before the test runs: use `let`, "
          "and close it in `after`");
   }
+  check_kind(name, what);
   Added it = {joined(name, ""), (int)what, task};
   for (char *c = it.name; *c; c++) {
     if (*c == '\n') *c = ' ';
@@ -170,4 +182,10 @@ double ds_net_turned(void) {
 double ds_net_within(double change) {
   within += (int64_t)change;
   return (double)within;
+}
+
+double ds_net_sample(double rounds, double ms) {
+  printf("%s sample %.0f %.17g\n", setting("DS_TEST_WORD"), rounds, ms);
+  fflush(stdout);
+  return 0;
 }

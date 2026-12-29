@@ -60,7 +60,7 @@ with no `entrypoint`:
 members = ["core", "text", "http"]
 ```
 
-`ds test` and `ds compile` there are about every member, as with `--workspace`. `ds run` needs to
+`ds test`, `ds bench` and `ds compile` there are about every member, as with `--workspace`. `ds run` needs to
 be told which, such as `ds run http`. There's still one `duckstruct.lock`, at the top, and
 `[fmt]` and `[profile]` there are the members' too. Anything else is a project's, so it goes in a
 member's `duckstruct.toml`.
@@ -83,6 +83,7 @@ ds compile web           # the page on its own, in web/output/js
 
 ```bash
 ds test --workspace
+ds bench --workspace
 ds compile --workspace
 ```
 
@@ -157,7 +158,7 @@ The files are those that `ds compile web` writes: the program, `index.js`; its
 [workers](../reference/browser/#workers) and [packages](../calling-javascript/#packages); and what's in
 its [`public` folder](../cli/#in-a-page), where the page's HTML and CSS go.
 
-`ds run`, `ds test` and `ds compile` build the page first when anything in it has changed. The editor
+`ds run`, `ds test`, `ds bench` and `ds compile` build the page first when anything in it has changed. The editor
 doesn't build it, so a mistake in the page isn't one in the server until it's built.
 
 The page's modules can be used as any dependency's are: `use web::list::{ Item }` is `web/src/list.ds`,

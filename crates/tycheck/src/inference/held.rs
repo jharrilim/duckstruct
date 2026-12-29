@@ -671,7 +671,7 @@ impl TyCheck {
   /// The type of the array or map `known`, which nothing says more of, where the variants in it
   /// may be any of their enums': `[Shape::Dot]` may be given a `Shape::Circle`. `None` when
   /// there are none.
-  fn of_whole_enums(&self, known: &Ty) -> Option<Ty> {
+  pub(super) fn of_whole_enums(&self, known: &Ty) -> Option<Ty> {
     let whole = match known {
       Ty::Array(array) => Ty::array_of(self.whole_enums(&array.element())),
       Ty::Map(key, value) => Ty::map_of(&self.whole_enums(key), &self.whole_enums(value)),
@@ -680,7 +680,7 @@ impl TyCheck {
     (whole != known.deconst()).then_some(whole)
   }
 
-  fn whole_enums(&self, ty: &Ty) -> Ty {
+  pub(super) fn whole_enums(&self, ty: &Ty) -> Ty {
     let whole = |ty: &Ty| self.whole_enums(ty);
     match ty {
       Ty::Union(members) => Ty::union(members.iter().map(whole)),

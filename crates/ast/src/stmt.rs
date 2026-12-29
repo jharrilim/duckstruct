@@ -19,6 +19,8 @@ pub enum Stmt {
   Guard(Guard),
   /// `test "name" { <block> }`, or `test <call>`.
   Test(TestStatement),
+  /// `bench "name" { <block> }`, or `bench <call>` (docs/design/bench.md).
+  Bench(TestStatement),
   /// `extern "c" { ... }`: foreign functions (docs/design/ffi.md).
   Extern(ExternBlock),
   /// `object.property = value` (docs/design/browser.md).
@@ -42,6 +44,7 @@ impl Stmt {
       SyntaxKind::LetElseStatement => Self::LetElse(LetElse(node)),
       SyntaxKind::GuardStatement => Self::Guard(Guard(node)),
       SyntaxKind::TestStatement => Self::Test(TestStatement(node)),
+      SyntaxKind::BenchStatement => Self::Bench(TestStatement(node)),
       SyntaxKind::ExternBlock => Self::Extern(ExternBlock(node)),
       SyntaxKind::SetStatement => Self::Set(SetStatement(node)),
       SyntaxKind::ExportType => Self::ExportType(ExportType(node)),
@@ -61,7 +64,9 @@ impl Stmt {
       Stmt::Use(_) => None,
       Stmt::LetElse(def) => def.value(),
       Stmt::Guard(guard) => guard.condition(),
-      Stmt::Test(test) => test.body().map(Expr::Function).or_else(|| test.call()),
+      Stmt::Test(test) | Stmt::Bench(test) => {
+        test.body().map(Expr::Function).or_else(|| test.call())
+      }
       Stmt::Extern(_) | Stmt::ExportType(_) => None,
       Stmt::Set(set) => set.value(),
       Stmt::Expr(expr) => Some(expr.clone()),
@@ -460,7 +465,7 @@ impl ExternFunction {
   }
 }
 
-/// A test, which only `ds test` runs.
+/// A test, which only `ds test` runs; or a benchmark, which is written the same way.
 #[derive(Debug, Clone)]
 pub struct TestStatement(SyntaxNode);
 
@@ -492,7 +497,7 @@ impl TestStatement {
     }
   }
 
-  /// `test` itself.
+  /// `test` itself, or `bench`.
   pub fn keyword_span(&self) -> TextRange {
     let word = self.0.first_token();
     word.map_or(crate::span_of(&self.0), |t| t.text_range())

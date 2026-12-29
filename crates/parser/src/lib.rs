@@ -882,6 +882,29 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_bench() {
+    let code = "bench \"halves ${n}\" {\n  half(4)\n}\nbench group(\"half\", f() { case(\"a\", f() = half(4)) })\nbench bench::run()";
+    assert!(parse(code).errors.is_empty());
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn bench_is_a_name_elsewhere() {
+    for code in [
+      "let bench = 1\nbench + 1",
+      "f bench(x) = x\nbench(2)",
+      "use bench::{ hidden }",
+      "bench\n\"a string of its own\"",
+      "bench\ng(1)",
+      "let bench = { bench: 1 }\nbench.bench",
+    ] {
+      let parse = parse(code);
+      assert!(parse.errors.is_empty(), "{}: {:?}", code, parse.errors);
+      assert!(!parse.debug_tree().contains("BenchStatement@"), "{}", code);
+    }
+  }
+
+  #[test]
   fn parse_while_expression() {
     let code = "while ready() {\n  step()\n}";
     parse_snapshot!(code);

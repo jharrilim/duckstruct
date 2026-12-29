@@ -910,6 +910,45 @@ fn constant_prints_are_told_apart() {
   ));
 }
 
+/// The work done on what's `hidden` stays in its loop, where LLVM would do it once ahead of the loop
+/// or leave it out (docs/design/bench.md). Each `true` is a division in a block that goes back to
+/// itself.
+#[cfg(feature = "llvm")]
+#[test]
+fn hidden_work_stays_in_its_loop() {
+  let divisions = |round: &str| -> Vec<bool> {
+    let source = format!(
+      "use bench::{{ hidden }}
+use time::{{ now }}
+f run(n: i32, body: f(): f64) {{ for _ in 0..n {{ {round} }} }}
+f go(n: i32, x: f64) = run(n, f() = x / 3.0 / (x + 1.0))
+go(now() as i32 % 7 + 1000, now())
+"
+    );
+    let dir = tempfile::tempdir().expect("temp dir");
+    fs::write(dir.path().join("main.ds"), &source).expect("write program");
+    Compiler::new()
+      .compile_file(dir.path().join("main.ds"), None, TargetLang::Llvm)
+      .unwrap_or_else(|e| panic!("compile error:\n{}\n{}", e, source));
+    let ir = fs::read_to_string(dir.path().join("main.ll")).expect("read main.ll");
+    let blocks = ir.split("\n\n").flat_map(|block| {
+      let label = block.trim_start().split(':').next().unwrap_or_default();
+      let again = block.contains(&format!("label %{},", label))
+        || block.contains(&format!("label %{}\n", label))
+        || block.ends_with(&format!("label %{}", label));
+      vec![again; block.matches(" = fdiv ").count()]
+    });
+    blocks.collect()
+  };
+  assert!(divisions("let r = body()").is_empty(), "nothing uses it");
+  assert_eq!(
+    divisions("let r = hidden(body())"),
+    [false, false],
+    "it's the same in every round"
+  );
+  assert_eq!(divisions("let r = hidden(hidden(body)())"), [true, true]);
+}
+
 /// Compile `program` with `compiler` as a linked LLVM executable in `dir`, returning its
 /// path.
 #[cfg(feature = "llvm")]

@@ -104,6 +104,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::type_test` | `is` or a `match` case with a type that can't be checked at runtime. |
 | `type::non_exhaustive` | A `match` that doesn't cover every type the value can have. |
 | `type::unreachable_case` | (warning) A `match` case that can never be taken. |
+| `bench::known` | (warning) A benchmark whose body the compiler has worked out already, so there's no work to time. |
 | `type::missing_method`, `type::duplicate_impl`, `type::impl_target` | An impl without a trait's method; a second impl; an impl for something that isn't a struct or primitive. |
 
 Each mistake reports once. An argument that doesn't fit its parameter stops the call from

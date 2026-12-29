@@ -144,15 +144,24 @@ impl<'l, 'input> Source<'l, 'input> {
   /// Whether a test starts here: the name `test`, and on the same line a string, or a name
   /// that's called. Anywhere but at a file's top level, and before anything else, it's a name.
   pub(crate) fn at_test(&self) -> bool {
+    self.at_block_named("test")
+  }
+
+  /// Whether a benchmark starts here: `bench`, where `test` would start a test.
+  pub(crate) fn at_bench(&self) -> bool {
+    self.at_block_named("bench")
+  }
+
+  fn at_block_named(&self, word: &str) -> bool {
     let called = || {
-      self.word_before_at(0, "test", TokenKind::Identifier)
+      self.word_before_at(0, word, TokenKind::Identifier)
         && matches!(
           self.peek_nth_kind(2),
           Some(TokenKind::LeftParenthesis | TokenKind::DoubleColon)
         )
     };
-    self.word_before_at(0, "test", TokenKind::String)
-      || self.word_before_at(0, "test", TokenKind::StringStart)
+    self.word_before_at(0, word, TokenKind::String)
+      || self.word_before_at(0, word, TokenKind::StringStart)
       || called()
   }
 

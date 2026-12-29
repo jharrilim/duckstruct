@@ -1,0 +1,93 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "bench \"halves ${n}\" {\n  half(4)\n}\nbench group(\"half\", f() { case(\"a\", f() = half(4)) })\nbench bench::run()"
+---
+Root@0..106
+  BenchStatement@0..34
+    Identifier@0..5 "bench"
+    Whitespace@5..6 " "
+    InterpolatedString@6..20
+      StringStart@6..16 "\"halves ${"
+      VariableReference@16..17
+        Identifier@16..17 "n"
+      StringEnd@17..19 "}\""
+      Whitespace@19..20 " "
+    AnonymousFunction@20..34
+      BlockExpression@20..34
+        LeftBrace@20..21 "{"
+        Whitespace@21..24 "\n  "
+        FunctionCallExpression@24..32
+          VariableReference@24..28
+            Identifier@24..28 "half"
+          ArgumentList@28..32
+            LeftParenthesis@28..29 "("
+            Number@29..30
+              Number@29..30 "4"
+            RightParenthesis@30..31 ")"
+            Whitespace@31..32 "\n"
+        RightBrace@32..33 "}"
+        Whitespace@33..34 "\n"
+  BenchStatement@34..88
+    Identifier@34..39 "bench"
+    Whitespace@39..40 " "
+    FunctionCallExpression@40..88
+      VariableReference@40..45
+        Identifier@40..45 "group"
+      ArgumentList@45..88
+        LeftParenthesis@45..46 "("
+        String@46..52
+          String@46..52 "\"half\""
+        Comma@52..53 ","
+        Whitespace@53..54 " "
+        AnonymousFunction@54..86
+          Function@54..55 "f"
+          ArgumentList@55..58
+            LeftParenthesis@55..56 "("
+            RightParenthesis@56..57 ")"
+            Whitespace@57..58 " "
+          BlockExpression@58..86
+            LeftBrace@58..59 "{"
+            Whitespace@59..60 " "
+            FunctionCallExpression@60..85
+              VariableReference@60..64
+                Identifier@60..64 "case"
+              ArgumentList@64..85
+                LeftParenthesis@64..65 "("
+                String@65..68
+                  String@65..68 "\"a\""
+                Comma@68..69 ","
+                Whitespace@69..70 " "
+                AnonymousFunctionExpression@70..83
+                  Function@70..71 "f"
+                  ArgumentList@71..74
+                    LeftParenthesis@71..72 "("
+                    RightParenthesis@72..73 ")"
+                    Whitespace@73..74 " "
+                  Equals@74..75 "="
+                  Whitespace@75..76 " "
+                  FunctionCallExpression@76..83
+                    VariableReference@76..80
+                      Identifier@76..80 "half"
+                    ArgumentList@80..83
+                      LeftParenthesis@80..81 "("
+                      Number@81..82
+                        Number@81..82 "4"
+                      RightParenthesis@82..83 ")"
+                RightParenthesis@83..84 ")"
+                Whitespace@84..85 " "
+            RightBrace@85..86 "}"
+        RightParenthesis@86..87 ")"
+        Whitespace@87..88 "\n"
+  BenchStatement@88..106
+    Identifier@88..93 "bench"
+    Whitespace@93..94 " "
+    FunctionCallExpression@94..106
+      PathExpression@94..104
+        Identifier@94..99 "bench"
+        DoubleColon@99..101 "::"
+        Identifier@101..104 "run"
+      ArgumentList@104..106
+        LeftParenthesis@104..105 "("
+        RightParenthesis@105..106 ")"

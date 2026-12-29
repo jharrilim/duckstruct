@@ -101,6 +101,12 @@ user's cache directory for a file on its own.
 Runs tests: see [Testing](../testing/). With `--workspace`, those of every project in the
 [workspace](../workspaces/).
 
+### `ds bench [path]`
+
+Times the project's benchmarks: see [Benchmarking](../benchmarking/). It builds native programs with the
+`release` profile, whatever the project is for, so it needs a `ds` built with LLVM. `--dev` builds with `dev`, and
+`--workspace` is as for `ds test`.
+
 ### `ds fmt [paths]`
 
 Formats `.ds` files in place, so everyone's code is laid out the same way. With
@@ -151,7 +157,7 @@ those named.
 
 ### `--locked` and `--offline`
 
-For `ds run`, `ds test`, `ds compile` and `ds fetch`. `--locked` fails rather than change
+For `ds run`, `ds test`, `ds bench`, `ds compile` and `ds fetch`. `--locked` fails rather than change
 `duckstruct.lock`, as a CI build should when the lockfile wasn't kept with a change to the
 dependencies. `--offline` fetches nothing: a dependency that isn't in the cache is an error.
 
@@ -196,8 +202,8 @@ A native program is built for one of two profiles, which decide how much LLVM op
 
 | Profile | Used by | Optimizes | |
 |---|---|---|---|
-| `dev` | `ds run`, `ds test`, `ds compile --dev` | `none` | Compiles fast: a large program in a fraction of the time |
-| `release` | `ds compile`, `ds run --release`, `ds test --release` | `full` | Runs fast: what you ship |
+| `dev` | `ds run`, `ds test`, `ds compile --dev`, `ds bench --dev` | `none` | Compiles fast: a large program in a fraction of the time |
+| `release` | `ds compile`, `ds run --release`, `ds test --release`, `ds bench` | `full` | Runs fast: what you ship |
 
 A program does the same whichever it's built with. A dev build runs slower, most of all in
 code that does a lot of small steps, like reading and writing JSON (around three times
