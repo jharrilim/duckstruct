@@ -442,6 +442,7 @@ optimize = "full"
 shapes = { path = "../shapes" }
 text = { git = "https://github.com/someone/text.git", version = "1.2" }
 web = { path = "web", artifact = "js" }  # what it's built to (see Workspaces)
+acme.json = { git = "https://github.com/acme/packages.git", dir = "json" }  # `use acme::json`
 
 # Projects in this one's folder that it's worked on with (see Workspaces)
 [workspace]
