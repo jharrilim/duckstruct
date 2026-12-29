@@ -603,6 +603,18 @@ impl Default for Scope {
   }
 }
 
+/// Whether `Scope::flatten` checks what it gives against the whole scope flattened again, frame by
+/// frame. That's on every closure capture, and most of the time a debug build takes to check a large
+/// program, so it's only for this crate's own tests and for who sets `DS_CHECK_SCOPES`.
+#[cfg(debug_assertions)]
+fn checks_flattening() -> bool {
+  static ASKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+  cfg!(test)
+    || *ASKED.get_or_init(|| {
+      std::env::var_os("DS_CHECK_SCOPES").is_some_and(|v| !v.is_empty() && v != "0")
+    })
+}
+
 impl Scope {
   pub fn current_frame(&self) -> &Frame {
     self.frames.last().unwrap()
@@ -1135,12 +1147,14 @@ impl Scope {
       flat.lay_over(frame, false);
     }
     #[cfg(debug_assertions)]
-    for every in [false, true] {
-      let mut whole = self.flat_outermost();
-      for frame in &self.frames[1..] {
-        whole.lay_over(frame, every);
+    if checks_flattening() {
+      for every in [false, true] {
+        let mut whole = self.flat_outermost();
+        for frame in &self.frames[1..] {
+          whole.lay_over(frame, every);
+        }
+        flat.assert_same_names(&whole, !every);
       }
-      flat.assert_same_names(&whole, !every);
     }
     flat.taken = self.watch.as_ref().map(|watch| {
       Rc::new(Taken {

@@ -731,6 +731,8 @@ pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String
 #[cfg(test)]
 mod tests {
   use std::fs;
+  use std::sync::atomic::{AtomicUsize, Ordering};
+  use std::sync::Arc;
 
   use diagnostics::byte_offset_to_line_character_utf16;
   use tempfile::tempdir;
@@ -1346,29 +1348,43 @@ elements.define(\"x-a\", {})
   #[test]
   fn ide_queries_never_panic() {
     let programs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/programs");
-    let mut asked = 0;
     // (In order of their names: a directory lists them in its own, so which are asked about would differ.)
     let mut paths: Vec<_> = fs::read_dir(programs).unwrap().flatten().collect();
     paths.sort_by_key(|entry| entry.file_name());
-    for entry in paths.iter().step_by(19) {
-      let path = entry.path();
+    let paths: Vec<_> = paths.iter().step_by(19).map(|entry| entry.path()).collect();
+    let mut questions = Vec::new();
+    for path in paths {
       if path.extension().is_none_or(|e| e != "ds") {
         continue;
       }
-      let source = fs::read_to_string(&path).unwrap();
+      let source = Arc::new(fs::read_to_string(&path).unwrap());
       let parsed = parse(&source);
       let names = parsed.syntax().descendants_with_tokens();
       let names = names.filter_map(SyntaxElement::into_token);
       let names = names.filter(|t| t.kind() == SyntaxKind::Identifier);
       let names: Vec<_> = names.collect();
-      // (Each question checks the program, and what it uses, again.)
       for name in names.iter().step_by((names.len() / 30).max(13)) {
         let offset = u32::from(name.text_range().start()) as usize;
-        let (line, col) = byte_offset_to_line_character_utf16(&source, offset);
-        ide_query_at_position(&source, &path, None, line, col);
-        asked += 1;
+        let at = byte_offset_to_line_character_utf16(&source, offset);
+        questions.push((path.clone(), source.clone(), at));
       }
     }
+    // Each question checks the program, and what it uses, again: as many at a time as there
+    // are cores.
+    let next = AtomicUsize::new(0);
+    let jobs = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|scope| {
+      for _ in 0..jobs {
+        scope.spawn(|| {
+          while let Some((path, source, (line, col))) =
+            questions.get(next.fetch_add(1, Ordering::Relaxed))
+          {
+            ide_query_at_position(source, path, None, *line, *col);
+          }
+        });
+      }
+    });
+    let asked = questions.len();
     assert!(asked > 20, "{asked}");
   }
 }
