@@ -201,12 +201,13 @@ pub(crate) fn link_executable(
   let mut runtimes = Vec::new();
   let mut runtime = |name, text| runtimes.push(Runtime { name, text });
   // `time`, `task`, `testing`, `os`, `file` (for folders and paths), `crypto` (for
-  // password hashing), `thread`, `hid` and `term` (for its keys, from stdin) wait with the `net`
+  // password hashing), `thread`, `hid`, `usb` and `term` (for its keys, from stdin) wait with the `net`
   // runtime.
   let mut modules: Vec<&str> = modules
     .iter()
     .map(|m| match *m {
-      "time" | "task" | "testing" | "os" | "file" | "crypto" | "thread" | "term" | "hid" => "net",
+      "time" | "task" | "testing" | "os" | "file" | "crypto" | "thread" | "term" | "hid"
+      | "usb" => "net",
       other => other,
     })
     .collect();
@@ -287,11 +288,14 @@ pub(crate) fn link_executable(
   }
   if needs.hid {
     runtime("hid", net::HID_C);
-    if cfg!(target_os = "macos") {
-      parts
-        .link_flags
-        .extend(["-framework", "IOKit", "-framework", "CoreFoundation"]);
-    }
+  }
+  if needs.usb {
+    runtime("usb", net::USB_C);
+  }
+  if (needs.hid || needs.usb) && cfg!(target_os = "macos") {
+    parts
+      .link_flags
+      .extend(["-framework", "IOKit", "-framework", "CoreFoundation"]);
   }
   if needs.term {
     runtime("term", net::TERM_C);
@@ -355,6 +359,9 @@ pub(crate) fn link_executable(
   }
   if needs.hid {
     parts.defines.push("-DDS_HID");
+  }
+  if needs.usb {
+    parts.defines.push("-DDS_USB");
   }
   if needs.cancel {
     parts.defines.push("-DDS_CANCEL");

@@ -1,7 +1,7 @@
 # HID: using a device directly
 
 Status: built, natively for Linux and macOS: listing devices, reading reports, sending them, and features. Part of
-[#51](https://github.com/jharrilim/duckstruct/issues/51); gamepads are in `window`, and raw USB transfers aren't built. Run on Linux only
+[#51](https://github.com/jharrilim/duckstruct/issues/51); gamepads are in `window`, and raw USB transfers in `usb` ([usb.md](usb.md)). Run on Linux only
 so far, against a kernel's own drivers with an emulated mouse and keyboard and a made-up gadget. No real device has been tried. The macOS
 part has never been run: only its types are checked, against declarations of IOKit's. The user docs are `site/src/content/docs/docs/reference/hid.md`.
 
@@ -65,6 +65,5 @@ number. A module over both would be the smaller of them. `browser` declares WebH
 
 ## Not built
 
-- Raw USB transfers, for gadgets that aren't HID.
 - Being told when a device is plugged in. `devices()` can be asked again.
 - Splitting a report by its descriptor.

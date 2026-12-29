@@ -163,6 +163,7 @@ export default defineConfig({
 						'docs/reference/time',
 						'docs/reference/toml',
 						'docs/reference/url',
+						'docs/reference/usb',
 						'docs/reference/path',
 						'docs/reference/net',
 						'docs/reference/http',

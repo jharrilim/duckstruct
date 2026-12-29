@@ -47,7 +47,7 @@ fn returned<'ctx>(
 }
 
 /// The library's structs that name something kept for one thread's tasks, and what to say of each.
-const KEPT: [(&str, &str); 13] = [
+const KEPT: [(&str, &str); 14] = [
   ("net/Connection", "a connection"),
   ("net/Listener", "a listener"),
   ("net/Socket", "a UDP socket"),
@@ -58,6 +58,7 @@ const KEPT: [(&str, &str); 13] = [
   ("audio/Playing", "a sound that's playing"),
   ("audio/Microphone", "a microphone"),
   ("hid/Device", "a device"),
+  ("usb/Device", "a device"),
   ("os/Child", "a program that was started"),
   ("os/Reader", "what a program writes"),
   ("os/Stdin", "stdin"),

@@ -1,0 +1,306 @@
+use hex::{ decode }
+
+// USB devices (docs/design/usb.md), for one that no driver is for, nor `hid`. A device has interfaces, one for each thing it
+// does, and those have endpoints, each of which data goes to or comes from. What the data means is the device's own.
+
+pub enum UsbError {
+  // There's none like it, or it's been taken out.
+  Gone { device: string },
+  // The system doesn't let this program use it.
+  Denied { device: string },
+  // A driver of the system's, or another program, has the interface.
+  Busy { device: string },
+  // The device refuses what it was asked, or the endpoint has stopped until `clear_halt`.
+  Stalled { device: string },
+  // It was closed.
+  Closed { device: string },
+  Failed { device: string, reason: string },
+}
+impl Error for UsbError {
+  f message(self) = match self {
+    UsbError::Gone { device } => "${device} isn't connected",
+    UsbError::Denied { device } => "not allowed to use ${device}",
+    UsbError::Busy { device } => "a driver or another program is using ${device}",
+    UsbError::Stalled { device } => "${device} refused it",
+    UsbError::Closed { device } => "${device} was closed",
+    UsbError::Failed { device, reason } => "couldn't use ${device}: ${reason}",
+  }
+}
+f __usb_error(code: string, device: string): UsbError =
+  if code == "GONE" { UsbError::Gone { device } } else if code == "DENIED" { UsbError::Denied { device } }
+  else if code == "BUSY" { UsbError::Busy { device } } else if code == "CLOSED" { UsbError::Closed { device } }
+  else if code == "STALLED" { UsbError::Stalled { device } }
+  else { UsbError::Failed { device, reason: if code == "UNCLAIMED" { "its interface isn't claimed" } else { code } } }
+
+pub enum EndpointKind { Control, Isochronous, Bulk, Interrupt }
+
+// Where data goes to a device, or comes from it. From 128 on, an address is one that data comes from.
+pub struct Endpoint {
+  address: i32,
+  kind: EndpointKind,
+  // The most bytes in a packet.
+  size: i32,
+}
+impl Endpoint {
+  // Whether data comes from it.
+  f is_in(self): boolean = self.address >= 128
+}
+
+// One of the things a device does. `class`, `subclass` and `protocol` are the USB standard's numbers for what that is: a
+// class of 255 is the maker's own.
+pub struct Interface {
+  number: i32,
+  // An interface can have several forms, of which one is in use: 0 until `set_alternate`.
+  alternate: i32 = 0,
+  class: i32 = 255,
+  subclass: i32 = 0,
+  protocol: i32 = 0,
+  endpoints: [Endpoint],
+}
+
+// A device that's connected.
+pub struct DeviceInfo {
+  // Where the system has it, while it's connected: "/dev/bus/usb/001/002", say.
+  path: string,
+  // The maker's number, and the maker's for this product.
+  vendor: i32,
+  product: i32,
+  // "" for what it doesn't say.
+  name: string,
+  maker: string,
+  serial: string,
+  // What it is, or 0 when that's for its interfaces to say.
+  class: i32,
+  // Those of the configuration it's in.
+  configuration: i32,
+  interfaces: [Interface],
+}
+
+// What a hidden device was sent: to an endpoint, or with 0 for one, by a control transfer.
+pub struct Sent { endpoint: i32, request: i32, value: i32, index: i32, data: bytes }
+
+// Whose a request is: the USB standard's, a class of devices', or a maker's own.
+pub enum RequestKind { Standard, Class, Vendor }
+
+// What of the device it's for.
+pub enum Recipient { Device, Interface, Endpoint, Other }
+
+// An open device. Copies of it are the same one.
+pub opaque struct Device { handle: number, info: DeviceInfo }
+
+// The devices that are connected.
+pub f devices(): Task<[DeviceInfo]> = {
+  let r = await __usb(0, 0, 0, 0, 0, b"")
+  for line in r.data.to_text_lossy().split("\u{1e}") where line != "" {
+    let parts = line.split("\u{1f}")
+    let number = f(i: i32): i32 = match parts[i].to_number() { Option::Some { value } => value as i32, Option::None => 0 }
+    let about = __read(match decode(parts[7]) { Result::Ok { value } => value, Result::Err => b"" }, number(6))
+    DeviceInfo {
+      path: parts[0], vendor: number(1), product: number(2), name: parts[3], maker: parts[4], serial: parts[5],
+      class: about.class, configuration: about.configuration, interfaces: about.interfaces,
+    }
+  }
+}
+
+// Opens the first device that's connected with these numbers.
+pub f open(vendor: i32, product: i32): Task<Result<Device, UsbError>> =
+  match devices().await.find(f(d) = d.vendor == vendor && d.product == product) {
+    Option::Some { value } => __open(value).await,
+    Option::None => Result::Err { error: UsbError::Gone { device: "device ${__four(vendor)}:${__four(product)}" } },
+  }
+
+f __open(info: DeviceInfo): Task<Result<Device, UsbError>> = {
+  let r = await __usb(1, 0, 0, 0, 0, info.path.to_bytes())
+  if r.ok {
+    let about = __read(r.data, info.configuration)
+    let handle = r.n
+    if about.vendor == info.vendor && about.product == info.product {
+      Result::Ok { value: Device { handle, info: DeviceInfo { ...info, configuration: about.configuration, interfaces: about.interfaces } } }
+    } else {
+      // Another can be where it was by now.
+      let _ = __usb_now(0, handle, 0, b"")
+      Result::Err { error: UsbError::Gone { device: __called(info) } }
+    }
+  } else { Result::Err { error: __usb_error(r.text, __called(info)) } }
+}
+
+impl DeviceInfo {
+  f open(self): Task<Result<Device, UsbError>> = __open(self)
+}
+
+impl Device {
+  // A device that's only in memory, for tests: `arrive` says what it sent and `answer` what it answers, and `sent` is what it
+  // was sent.
+  f hidden(name: string = "a hidden device", vendor: i32 = 0, product: i32 = 0, interfaces: [Interface] = []): Device = {
+    let info = DeviceInfo { path: "", vendor, product, name, maker: "", serial: "", class: 0, configuration: 1, interfaces }
+    Device { handle: __usb_now(1, 0, 0, b""), info }
+  }
+}
+
+impl Device {
+  f info(self): DeviceInfo = self.info
+
+  // Takes an interface for this program, which what's read and written needs. With `force`, from the system's driver, which has
+  // it back when it's released.
+  f claim(self, interface: i32 = 0, force: boolean = false): Task<Result<boolean, UsbError>> =
+    __do(self, 2, __byte(interface, "an interface's number"), if force { 1 } else { 0 })
+
+  // Lets an interface go. What waits to read from it ends with an error.
+  f release(self, interface: i32 = 0): Task<Result<boolean, UsbError>> = __do(self, 3, __byte(interface, "an interface's number"), 0)
+
+  // Has an interface take another of its forms.
+  f set_alternate(self, interface: i32, alternate: i32): Task<Result<boolean, UsbError>> =
+    __do(self, 4, __byte(interface, "an interface's number"), __byte(alternate, "an alternate's number"))
+
+  // Has an endpoint that stalled go on.
+  f clear_halt(self, endpoint: i32): Task<Result<boolean, UsbError>> = match __find(self, endpoint) {
+    Result::Ok { value } => __do(self, 5, endpoint, value.0).await,
+    Result::Err { error } => Result::Err { error },
+  }
+
+  // Waits for what comes from an endpoint: up to `length` bytes, or a packet's worth.
+  f read(self, endpoint: i32, length: i32 = 0): Task<Result<bytes, UsbError>> = {
+    if length < 0 || length > 262144 { __stop("usb: a read is of up to 262144 bytes, not ${length}") }
+    match __find(self, endpoint) {
+      Result::Err { error } => Result::Err { error },
+      Result::Ok { value } => if endpoint < 128 { __failed(self, "endpoint 0x${__two_digits(endpoint)} is only written to") } else {
+        let r = await __usb(6, self.handle, endpoint, value.0, if length > 0 { length } else { value.1 }, b"")
+        if r.ok { Result::Ok { value: r.data } } else { Result::Err { error: __usb_error(r.text, __called(self.info)) } }
+      },
+    }
+  }
+
+  // Sends `data` to an endpoint, and waits until the device has it.
+  f write(self, endpoint: i32, data: bytes): Task<Result<boolean, UsbError>> = match __find(self, endpoint) {
+    Result::Err { error } => Result::Err { error },
+    Result::Ok { value } => if endpoint >= 128 { __failed(self, "endpoint 0x${__two_digits(endpoint)} is only read from") } else {
+      // In parts, each of whole packets, as the system may not take all of it at once.
+      let whole = if value.1 < 65536 { 65536 / value.1 * value.1 } else { value.1 }
+      let (_, code) = while true |0| |at| {
+        let part = data.slice(at, at + whole)
+        let r = await __usb(7, self.handle, endpoint, value.0, 0, part)
+        if !r.ok { break (at, r.text) }
+        if at + whole >= data.length() { break (at, "") }
+        at + whole
+      }
+      if code == "" { Result::Ok { value: true } } else { Result::Err { error: __usb_error(code, __called(self.info)) } }
+    },
+  }
+
+  // Asks the device for up to `length` bytes, by a control transfer.
+  f control_in(
+    self, request: i32, length: i32, value: i32 = 0, index: i32 = 0, kind: RequestKind = RequestKind::Vendor,
+    to: Recipient = Recipient::Device,
+  ): Task<Result<bytes, UsbError>> = {
+    let r = await __usb(8, self.handle, 0, 0, 0, __setup(128, request, value, index, __two(length, "a length"), kind, to))
+    if r.ok { Result::Ok { value: r.data } } else { Result::Err { error: __usb_error(r.text, __called(self.info)) } }
+  }
+
+  // Tells the device something, by a control transfer.
+  f control_out(
+    self, request: i32, data: bytes = b"", value: i32 = 0, index: i32 = 0, kind: RequestKind = RequestKind::Vendor,
+    to: Recipient = Recipient::Device,
+  ): Task<Result<boolean, UsbError>> = {
+    let r = await __usb(8, self.handle, 0, 0, 0, __setup(0, request, value, index, __two(data.length(), "a length"), kind, to) + data)
+    if r.ok { Result::Ok { value: true } } else { Result::Err { error: __usb_error(r.text, __called(self.info)) } }
+  }
+
+  // Closes it: whether it was open. What goes on with it ends with an error, and its interfaces are released.
+  f close(self): boolean = __usb_now(0, self.handle, 0, b"") == 1
+
+  // For a hidden device: says that `data` came from `endpoint`. Whether it's done.
+  f arrive(self, endpoint: i32, data: bytes): boolean = __usb_now(2, self.handle, __byte(endpoint, "an endpoint"), data) == 1
+
+  // For a hidden device: what it answers `control_in` with, for this request from now on. Whether it's done.
+  f answer(self, request: i32, data: bytes): boolean = __usb_now(4, self.handle, __byte(request, "a request"), data) == 1
+
+  // For a hidden device: takes it out. Whether it's done.
+  f unplug(self): boolean = __usb_now(3, self.handle, 0, b"") == 1
+
+  // What a hidden device was sent since the last call.
+  f sent(self): Task<[Sent]> = {
+    let none: [Sent] = []
+    while true |none| |all| {
+      let r = await __usb(9, self.handle, 0, 0, 0, b"")
+      if !r.ok || r.n == 0 { break all }
+      let d = r.data
+      all.push(Sent {
+        endpoint: d[0] as i32, request: d[2] as i32, value: d.read_u16_le(3) as i32, index: d.read_u16_le(5) as i32,
+        data: d.slice(9, d.length()),
+      })
+    }
+  }
+}
+
+f __called(info: DeviceInfo): string =
+  if info.name != "" { info.name } else if info.vendor != 0 { "device ${__four(info.vendor)}:${__four(info.product)}" } else { "the device" }
+
+f __four(n: i32): string = (n as u16).to_be_bytes().to_hex()
+f __two_digits(n: i32): string = (n as u16).to_be_bytes().to_hex().slice(2)
+
+f __byte(n: i32, what: string): i32 = {
+  if n < 0 || n > 255 { __stop("usb: ${what} is from 0 to 255, not ${n}") }
+  n
+}
+f __two(n: i32, what: string): bytes = {
+  if n < 0 || n > 65535 { __stop("usb: ${what} is from 0 to 65535, not ${n}") }
+  (n as u16).to_le_bytes()
+}
+
+f __failed<T>(device: Device, reason: string): Result<T, UsbError> =
+  Result::Err { error: UsbError::Failed { device: __called(device.info), reason } }
+
+f __do(device: Device, what: number, a: i32, b: i32): Task<Result<boolean, UsbError>> = {
+  let r = await __usb(what, device.handle, a, b, 0, b"")
+  if r.ok { Result::Ok { value: true } } else { Result::Err { error: __usb_error(r.text, __called(device.info)) } }
+}
+
+// The interface that has an endpoint, and the most bytes a packet of it has in any of the interface's forms.
+f __find(device: Device, endpoint: i32): Result<(i32, i32), UsbError> = {
+  let start = (-1, 1, false)
+  let (interface, size, timed) = for i in device.info.interfaces |start| |s| {
+    for e in i.endpoints |s| |s| if e.address != endpoint { s } else {
+      (i.number, if e.size > s.1 { e.size } else { s.1 }, e.kind == EndpointKind::Isochronous)
+    }
+  }
+  if interface < 0 { __failed(device, "it has no endpoint 0x${__two_digits(endpoint)}") }
+  else if timed { __failed(device, "endpoint 0x${__two_digits(endpoint)} is isochronous, which `usb` can't use") }
+  else { Result::Ok { value: (interface, size) } }
+}
+
+f __setup(way: i32, request: i32, value: i32, index: i32, length: bytes, kind: RequestKind, to: Recipient): bytes = {
+  let whose = match kind { RequestKind::Standard => 0, RequestKind::Class => 32, RequestKind::Vendor => 64 }
+  let what = match to { Recipient::Device => 0, Recipient::Interface => 1, Recipient::Endpoint => 2, Recipient::Other => 3 }
+  [(way + whose + what) as u8, __byte(request, "a request") as u8].to_bytes() + __two(value, "a value") + __two(index, "an index") + length
+}
+
+// ---- What descriptors say: each starts with how long it is and what it is ----
+
+struct __About { vendor: i32, product: i32, class: i32, configuration: i32, interfaces: [Interface], here: boolean, at: i32 }
+
+// `configuration` is the one it's in, or 0 for the first.
+f __read(d: bytes, configuration: i32): __About = {
+  let start = __About { vendor: 0, product: 0, class: 0, configuration, interfaces: [], here: false, at: 0 }
+  while a.at + 2 <= d.length() |start| |a| {
+    let size = d[a.at] as i32
+    let end = a.at + size
+    if size < 2 || end > d.length() { break a }
+    let kind = d[a.at + 1] as i32
+    let byte = f(i: i32): i32 = d[a.at + i] as i32
+    if kind == 1 && size >= 18 {
+      __About { ...a, at: end, class: byte(4), vendor: d.read_u16_le(a.at + 8) as i32, product: d.read_u16_le(a.at + 10) as i32 }
+    } else if kind == 2 && size >= 9 {
+      let here = byte(5) == a.configuration || a.configuration == 0
+      __About { ...a, at: end, here, configuration: if here { byte(5) } else { a.configuration } }
+    } else if kind == 4 && size >= 9 && a.here {
+      let one = Interface { number: byte(2), alternate: byte(3), class: byte(5), subclass: byte(6), protocol: byte(7), endpoints: [] }
+      __About { ...a, at: end, interfaces: a.interfaces.push(one) }
+    } else if kind == 5 && size >= 7 && a.here && a.interfaces.length() > 0 {
+      let last = a.interfaces.length() - 1
+      let kinds = [EndpointKind::Control, EndpointKind::Isochronous, EndpointKind::Bulk, EndpointKind::Interrupt]
+      let one = Endpoint { address: byte(2), kind: kinds[byte(3) & 3], size: d.read_u16_le(a.at + 4) as i32 & 2047 }
+      let of = a.interfaces[last]
+      __About { ...a, at: end, interfaces: a.interfaces.set(last, Interface { ...of, endpoints: of.endpoints.push(one) }) }
+    } else { __About { ...a, at: end } }
+  }
+}

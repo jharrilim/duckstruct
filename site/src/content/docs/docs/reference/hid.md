@@ -313,5 +313,6 @@ A page can't use this module. Some browsers have the same for pages, which [`bro
 
 ## See also
 
+- [`usb`](../usb/): transfers of any kind, for a gadget that doesn't speak HID.
 - [`window`](../window/): keys, the mouse, touch and gamepads, for a program with a window.
 - [`bytes`](../bytes/): taking a report apart.

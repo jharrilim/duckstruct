@@ -550,6 +550,9 @@ pub(crate) enum NetOp {
   /// The `hid` module's (`hid.c`): what's done with a device, and what needn't be waited for.
   Hid,
   HidNow,
+  /// The `usb` module's (`usb.c`): the same two.
+  Usb,
+  UsbNow,
 }
 
 impl NetOp {
@@ -571,7 +574,7 @@ impl NetOp {
     }
   }
 
-  pub(crate) const ALL: [NetOp; 49] = [
+  pub(crate) const ALL: [NetOp; 51] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::ConnectUnix,
@@ -621,6 +624,8 @@ impl NetOp {
     NetOp::Kdf,
     NetOp::Hid,
     NetOp::HidNow,
+    NetOp::Usb,
+    NetOp::UsbNow,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`, and `__time_sleep` is `Sleep`).
@@ -648,6 +653,8 @@ impl NetOp {
       "__crypto_kdf" => return Some(NetOp::Kdf),
       "__hid" => return Some(NetOp::Hid),
       "__hid_now" => return Some(NetOp::HidNow),
+      "__usb" => return Some(NetOp::Usb),
+      "__usb_now" => return Some(NetOp::UsbNow),
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
@@ -706,6 +713,8 @@ impl NetOp {
       NetOp::Kdf => "kdf",
       NetOp::Hid => "hid",
       NetOp::HidNow => "hid_now",
+      NetOp::Usb => "usb",
+      NetOp::UsbNow => "usb_now",
     }
   }
 
@@ -750,6 +759,15 @@ impl NetOp {
       NetOp::Fs => &[Kind::Number, Kind::Str, Kind::Str, Kind::Bytes],
       NetOp::Hid => &[Kind::Number, Kind::Number, Kind::Str, Kind::Bytes],
       NetOp::HidNow => &[Kind::Number, Kind::Number, Kind::Bytes],
+      NetOp::Usb => &[
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Bytes,
+      ],
+      NetOp::UsbNow => &[Kind::Number, Kind::Number, Kind::Number, Kind::Bytes],
       NetOp::Fh => &[
         Kind::Number,
         Kind::Number,
@@ -799,6 +817,7 @@ impl NetOp {
       self,
       NetOp::Close
         | NetOp::HidNow
+        | NetOp::UsbNow
         | NetOp::Fd
         | NetOp::Log
         | NetOp::Limit

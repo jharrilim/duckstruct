@@ -57,7 +57,18 @@ pub const FILES_C: &str = include_str!("files.c");
 
 /// Input devices, for the `hid` module: linked too into a program that uses one, whose `net.c` is
 /// compiled with `DS_HID`.
-pub const HID_C: &str = include_str!("hid.c");
+pub const HID_C: &str = concat!(
+  "#define RUNTIME \"hid\"\n",
+  include_str!("devices.c"),
+  include_str!("hid.c")
+);
+
+/// USB devices, for the `usb` module: as `HID_C`, with `DS_USB`.
+pub const USB_C: &str = concat!(
+  "#define RUNTIME \"usb\"\n",
+  include_str!("devices.c"),
+  include_str!("usb.c")
+);
 
 /// WebSocket frames, for the `websocket` module: linked too into a program that can open one,
 /// whose `net.c` is compiled with `DS_WEBSOCKET`.

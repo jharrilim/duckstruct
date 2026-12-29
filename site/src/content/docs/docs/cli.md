@@ -344,7 +344,7 @@ The two backends are for two places a program runs:
 
 Modules that need the system a program runs on, or a C library it's built with,
 [`file`](../reference/file/), [`net`](../reference/net/), [`http`](../reference/http/),
-[`hid`](../reference/hid/), [`os`](../reference/os/) and [`sqlite`](../reference/sqlite/), need a native build. Compiling a program that uses one
+[`hid`](../reference/hid/), [`os`](../reference/os/), [`sqlite`](../reference/sqlite/) and [`usb`](../reference/usb/), need a native build. Compiling a program that uses one
 to JavaScript is an error:
 
 ```duckstruct fails
