@@ -1,0 +1,3 @@
+// `value`, with nothing known about it: the compiler can't work out ahead of time what's done
+// with it, leave out the work of making it, or do that work once for many rounds of a loop.
+pub f hidden(value) = __bench_hidden(value)

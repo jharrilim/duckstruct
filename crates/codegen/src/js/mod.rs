@@ -2504,6 +2504,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("Duckstruct.Lib.Time.sleep{}({})", sync, args_str)
         } else if callee == "__time_now" {
           "Date.now()".to_string()
+        } else if callee == tycheck::BENCH_HIDDEN {
+          // (Nothing is timed in JavaScript.)
+          format!("({})", args_str)
         } else if callee == "__time_monotonic" {
           "performance.now()".to_string()
         } else if callee == "__time_offset" {

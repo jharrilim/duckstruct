@@ -17,6 +17,9 @@ pub use inference::maps::IMPL_KEY as MAP_IMPL_KEY;
 pub use inference::{ComparedStructs, TyCheck};
 pub use primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};
 
+/// The `bench` module's leaf, which gives what it's given with nothing known about it.
+pub const BENCH_HIDDEN: &str = "__bench_hidden";
+
 #[cfg(test)]
 mod tests {
   use crate::typed_hir::{Num, NumTy, Ty};

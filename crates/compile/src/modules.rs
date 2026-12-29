@@ -2218,6 +2218,54 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
     assert!(out.contains("`DateTime::at`'s `offset` parameter"), "{out}");
   }
 
+  /// Nothing of a hidden value is known but its type, where the same value as it's written is.
+  #[test]
+  fn what_is_hidden_is_not_known() {
+    let known = |value: &str| {
+      let main =
+        format!("use bench::{{ hidden }}\nf double(n) = n * 2\nlet x = {value}\nprint(x)\n");
+      let (t, out) = check(&main, &[]);
+      assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+      let made = t.ty_db.definition_expr("x").expect("x is defined").ty();
+      made.has_value()
+    };
+    for value in [
+      "2",
+      "double(2)",
+      "\"a b\".split(\" \")",
+      "[3, 1, 2].sort()",
+      "(1, true)",
+    ] {
+      assert!(known(value), "{value}");
+      assert!(!known(&format!("hidden({value})")), "hidden({value})");
+    }
+    for value in [
+      "double(hidden(2))",
+      "hidden(\"a b\").split(\" \")",
+      "hidden([3, 1, 2]).sort()",
+      "hidden([3, 1, 2]).length()",
+      "hidden({ a: 1 }).a",
+    ] {
+      assert!(!known(value), "{value}");
+    }
+  }
+
+  /// Which variant a hidden enum is isn't known either: every case of a `match` may be the one.
+  #[test]
+  fn a_hidden_variant_may_be_any() {
+    let main = |value: &str| {
+      format!(
+        "use bench::{{ hidden }}\nprint(match {value} {{ Option::Some(n) => n, Option::None => 0 }})\n"
+      )
+    };
+    let (_, out) = check(&main("Option::Some(3)"), &[]);
+    assert!(out.contains("unreachable"), "{out}");
+    for value in ["hidden(Option::Some(3))", "hidden([Option::Some(3)])[0]"] {
+      let (_, out) = check(&main(value), &[]);
+      assert_eq!(out, "", "{value}");
+    }
+  }
+
   #[test]
   fn random_takes_what_it_says() {
     let (t, out) = check(

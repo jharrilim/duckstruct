@@ -1880,6 +1880,10 @@ pub(crate) enum Op {
   TopBit(Var),
   /// The same integer, as one that LLVM knows nothing about.
   Opaque(Var),
+  /// The same value, of any kind, with nothing known about it or what it points to (`bench`'s
+  /// `hidden`). Unlike `Opaque` it counts as doing something, so that it's done where it's
+  /// written, as many times as that is.
+  Hidden(Var),
   /// A calculation on numbers LLVM has an intrinsic for: `llvm.sqrt.f64` of one number,
   /// or `llvm.pow.f64` of two (the `math` module's leaves).
   NumberIntrinsic(&'static str, Vec<Var>),
@@ -2282,6 +2286,7 @@ macro_rules! operands_of {
       Op::Neg(v)
       | Op::TopBit(v)
       | Op::Opaque(v)
+      | Op::Hidden(v)
       | Op::Convert(v)
       | Op::BitCast(v)
       | Op::Not(v)

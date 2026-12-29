@@ -30,6 +30,7 @@ await_array_of_mixed_tasks: live=0 allocations=36 bytes=1533
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6591
 base64: live=0 allocations=136317 bytes=7574474
+bench_hidden: live=0 allocations=1341 bytes=50525
 big_integers: live=0 allocations=524 bytes=29162
 bigfloat_numbers: live=0 allocations=30848 bytes=3741366
 block_comments: live=0 allocations=0 bytes=0

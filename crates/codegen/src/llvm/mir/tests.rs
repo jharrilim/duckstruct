@@ -1681,6 +1681,8 @@ fn asking_the_system_is_not_a_strings_method() {
     assert!(of(method).reads && !of(method).acts, "{:?}", method);
   }
   assert!(of(StrMethod::Chdir).acts);
+  // Nor is hiding a value nothing, or it would be moved out of a loop.
+  assert!(effects.of_op(&Op::Hidden(super::Var(0))).acts);
 }
 
 /// How many of the `set`s in a function ask whether anything else holds the array, how many don't,

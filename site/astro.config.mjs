@@ -120,6 +120,7 @@ export default defineConfig({
 						'docs/reference/unicode',
 						'docs/reference/base32',
 						'docs/reference/base64',
+						'docs/reference/bench',
 						'docs/reference/big',
 						'docs/reference/bigfloat',
 						'docs/reference/brotli',

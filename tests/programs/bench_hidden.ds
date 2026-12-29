@@ -1,0 +1,73 @@
+// What `hidden` gives is what it's given, of every kind there is, and it's freed once.
+use bench::{ hidden }
+use time::{ sleep }
+struct Point { x: i32, y: f64 }
+struct Named { name: string, tags: [string] }
+enum Shape { Circle { r: f64 }, Square { side: f64 }, Nothing }
+enum List { Cons { head: i32, tail: List }, End }
+f area(s: Shape): f64 = match s {
+  Shape::Circle { r } => r * r,
+  Shape::Square { side } => side * side,
+  Shape::Nothing => 0.0,
+}
+f sum(l: List): i32 = match l { List::Cons { head, tail } => head + sum(tail), List::End => 0 }
+f apply(g: f(i32): i32): i32 = hidden(g)(4)
+print(hidden(25) + 1)
+print(hidden(3000000000))
+print(hidden(200u8))
+print(hidden(-7i16))
+print(hidden(1.5f32))
+print(hidden(2.25))
+print(hidden(true))
+print(hidden("dück") + "!")
+print(hidden(b"ab").length())
+print(hidden([5, 3, 1]).sort())
+print(hidden(["b", "a"]).push("c"))
+print(hidden(["a": 1, "b": 2]))
+print(hidden((1, "two")))
+print(hidden({ a: 1, b: "x" }).b)
+print(hidden(Point { x: 1, y: 2.5 }))
+print(hidden(Named { name: "n", tags: ["t"] }))
+print(area(hidden(Shape::Square { side: 3.0 })))
+print(sum(hidden(List::Cons { head: 1, tail: List::Cons { head: 2, tail: List::End } })))
+print(match hidden(Option::Some(3)) { Option::Some(n) => n, Option::None => 0 })
+let by = hidden(3)
+print(apply(f(n) = n * by))
+let kept = ["a", "b"]
+let more = hidden(kept).push("c")
+print(kept)
+print(more)
+f later(): Task<i32> { sleep(1).await; 7 }
+print(hidden(later()).await)
+for i in 0..3 { print(hidden("round ${i}")) }
+let empty: [i32] = []
+print(hidden(empty).length())
+print(hidden([]).length())
+f shown(o: Option<i32>): string = match o { Option::Some(n) => "some ${n}", Option::None => "none" }
+print(shown(hidden(Option::None)))
+print(shown(hidden(Option::Some(3))))
+let options = hidden([Option::Some(1), Option::Some(2)])
+for o in options { print(shown(o)) }
+print(shown(hidden((1, Option::Some(4))).1))
+print(shown(hidden({ o: Option::Some(5) }).o))
+print(hidden(["k": Option::Some(1)]))
+print(match hidden(Shape::Nothing) {
+  Shape::Nothing => "nothing",
+  Shape::Circle { r } => "circle",
+  _ => "other",
+})
+let r: Result<i32, string> = hidden(Result::Ok(1))
+print(r)
+f go(xs: [i32]) {
+  let r = for i in 0..1000 |0| |n| { let ys = hidden(xs).push(hidden(i)); n + hidden(ys)[3] % 7 }
+  print(r)
+  print(xs)
+}
+go([1, 2, 3])
+let unused = hidden(["x" + hidden("y")])
+hidden("dropped" + hidden("z"))
+let more_than = hidden(f(x: i32) = x > 1)
+print([1, 2, 3].count(more_than))
+// Not left out for not being used.
+let seen = [0].all(f(x) { print("done"); true })
+hidden(seen)

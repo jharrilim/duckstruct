@@ -1975,7 +1975,28 @@ impl TyCheck {
     }
     let call = self.infer_matched_call(scope, &callee_hir, &lhs, &args, ast, module_map);
     self.check_shared_waits(&args, &call, ast.span());
+    if source_name.as_deref() == Some(crate::BENCH_HIDDEN) {
+      self.hide(call, &args);
+    }
     call
+  }
+
+  /// Has `call`, of the `bench` module's leaf, give its argument's type without what's known of
+  /// the value.
+  fn hide(&mut self, call: TypedDatabaseIdx, args: &[TypedDatabaseIdx]) {
+    let Some(given) = args.first().map(|a| self.ty_db.expr(a).ty().deconst()) else {
+      return;
+    };
+    // (Which of an enum's variants it is is known of the value too.)
+    let given = self
+      .of_whole_enums(&given)
+      .unwrap_or_else(|| self.whole_enums(&given));
+    // (What stands for the result is a reference to the leaf, whose fields the result's aren't.)
+    let result = self.ty_db.alloc(TypedExpr::Unresolved);
+    if let TypedExpr::FunctionCall { ty, ret, .. } = self.ty_db.expr_mut(&call) {
+      *ty = given;
+      *ret = result;
+    }
   }
 
   /// The prelude's `__c_read(p)`, `__c_write(p, value)`, `__c_offset(p, n)` and

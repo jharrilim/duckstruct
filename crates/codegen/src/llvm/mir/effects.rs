@@ -270,7 +270,7 @@ impl Effects {
       | Op::CLoad(..)
       | Op::CArrayOut(..)
       | Op::ForeignText(_) => Facts::READS,
-      Op::Print(_) | Op::Write { .. } | Op::WriteFile(..) | Op::ReplaceGlobal(..) => Facts::ACTS,
+      Op::Print(_) | Op::Write { .. } | Op::WriteFile(..) | Op::ReplaceGlobal(..) | Op::Hidden(_) => Facts::ACTS,
       Op::Await(_)
       | Op::Suspend(_)
       | Op::Stopped(_)

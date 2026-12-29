@@ -1,6 +1,6 @@
 # Benchmarks: `ds bench`
 
-Status: designed, not built.
+Status: step 1 is built: the `bench` module, with `hidden`. The rest is designed.
 
 ## Goal
 
@@ -88,10 +88,13 @@ And the machine is noisy: one unchanged loop took 150 to 260 ns in three runs of
 ### `hidden`
 
 10. **The checker** gives the argument's type without its value, for every type that has one: `[5, 3, 1]` is an
-    array of three numbers, and then of `[i32]`. A call of it is never pure.
+    `[i32]`, and `Option::Some(3)` an `Option<i32>` that may be `None`. A call of it is never pure.
+    (`TyCheck::hide`.)
 11. **MIR** has `Op::Opaque`, an empty piece of assembly that gives the integer it's given. `hidden` needs more, so it's
-    an operation of its own:
-    - any kind of value, a string or an array by its pointer;
+    an operation of its own, `Op::Hidden`:
+    - any kind of value: a pointer or an integer of 32 or 64 bits through a register, and anything else through the stack;
+    - said to change any memory, so that what an array holds is hidden with it;
+    - it takes its value over and hands it on, so an array nothing else holds is still changed in place;
     - marked as having an effect, both for LLVM (`sideeffect`) and in `effects.rs` (`ACTS`), or it would itself be
       moved out of the loop. `Op::Opaque` isn't, and mustn't be, for what `in_place.rs` does with it.
 12. **In JavaScript** it gives its argument. Nothing times it there.
@@ -146,13 +149,35 @@ And the machine is noisy: one unchanged loop took 150 to 260 ns in three runs of
 
 ## Steps
 
-1. **`hidden`,** with the module. Programs in `tests/programs` for each kind of value, on both backends, and tests that read
+1. **`hidden`,** with the module. Built: see below. Programs in `tests/programs` for each kind of value, on both backends, and tests that read
    the LLVM IR: the work of each row in the table above is still there, inside the loop.
 2. **Syntax:** parser, AST, formatter, HIR, the editor's checking and highlighting.
 3. **Sharing `ds test`'s runner,** with no change to what it does.
 4. **`ds bench`,** the timing loop and `bench::known`. Tests check what's run and how it's reported, never a time.
 5. **Docs:** a page beside Testing, one for the module, the CLI page and `ds skill`'s cheatsheet.
 6. **Comparing,** below.
+
+## Step 1, as built
+
+With only `hidden(hidden(body)())` as the round, on the machine of the table above, in ns:
+
+| Body | |
+|---|--:|
+| Nothing (`0`) | 0.3 |
+| Sorting 5 hidden numbers | 15 to 16 |
+| Sorting 5 literals | 7 |
+| Splitting a hidden `"a b c d"` | 49 to 52 |
+| 50 multiplications and additions on a hidden number | 33 to 34 |
+| Three divisions of a captured number | 3.7 to 3.9 |
+
+- **What a function captured is hidden with it** (decision 15): the divisions are in the loop, which
+  `hidden_work_stays_in_its_loop` in `tests/programs.rs` reads the LLVM IR for.
+- **Sorting is a few ns more than the 12 before,** as the array is made in each round (decision 13).
+- **The 50 steps are a third of the 97 before.** There each round started from the last one's result. Here
+  none waits for another, so the processor starts on the next before it's done. That's how often it can be done, not how
+  long one takes, and it's what a loop of a program would mostly see. The docs should say so.
+- **For step 4:** a `for` that's the last thing in a function gives an array of what each round gives, even of
+  nothing. The timing loop has to be one that doesn't.
 
 ## Comparing (step 6)
 
