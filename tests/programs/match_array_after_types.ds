@@ -20,15 +20,11 @@ f after_literal(v: number | [number]) = match v {
 }
 
 f show(n: number) {
-  print(empty_first([n, 6]));
-  print(empty_first([]));
-  print(empty_first(n));
-  print(empty_last([n, 6]));
-  print(empty_last([]));
-  print(empty_last(n));
-  print(after_literal([n, 6]));
-  print(after_literal([]));
-  print(after_literal(n))
+  for v in [[n, 6], [], n] {
+    print(empty_first(v));
+    print(empty_last(v));
+    print(after_literal(v))
+  }
 }
 show(5)
 show(0)

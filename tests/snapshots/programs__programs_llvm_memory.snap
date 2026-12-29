@@ -231,7 +231,7 @@ map_versions: live=0 allocations=14304 bytes=1048545
 maps: live=0 allocations=173 bytes=14720
 maps_and_lets_keep_their_type: live=0 allocations=1745 bytes=61608
 match: live=0 allocations=3 bytes=126
-match_array_after_types: live=0 allocations=18 bytes=624
+match_array_after_types: live=0 allocations=16 bytes=656
 match_literals: live=0 allocations=6 bytes=190
 match_or: live=0 allocations=46 bytes=2240
 match_patterns: live=0 allocations=10 bytes=315
@@ -457,6 +457,7 @@ ui_text_area: live=0 allocations=765101 bytes=379498787
 ui_themes: live=0 allocations=904 bytes=34399
 unicode: live=0 allocations=1821 bytes=67799
 unicode_samples: live=0 allocations=336557 bytes=12163343
+union_holds_narrower: live=0 allocations=143 bytes=5372
 union_types: live=0 allocations=1 bytes=72
 unions_have_methods: live=0 allocations=34 bytes=1824
 url: live=0 allocations=970 bytes=37135

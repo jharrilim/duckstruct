@@ -408,6 +408,39 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
   }
 
+  /// Which of a union's `members` an array or map of kind `from` that isn't one of them goes
+  /// in as: the first that holds all it does. `[]` and `[:]`, of nothing, go in any.
+  pub(crate) fn holding_member(&self, from: Kind, members: &[Kind]) -> Option<usize> {
+    if members.contains(&from) {
+      return None;
+    }
+    members.iter().position(|to| self.holds_all_of(*to, from))
+  }
+
+  /// Whether `to` is an array or map that holds everything one of kind `from` does.
+  fn holds_all_of(&self, to: Kind, from: Kind) -> bool {
+    let holds = |to: Kind, from: Kind| {
+      let to = self.members(to);
+      self
+        .members(from)
+        .into_iter()
+        .all(|k| to.contains(&k) || to.iter().any(|t| self.holds_all_of(*t, k)))
+    };
+    match (from, to) {
+      (Kind::Array(from), Kind::Array(to)) => match (self.array_elem(from), self.array_elem(to)) {
+        (None, _) => true,
+        (Some(from), Some(to)) => holds(to, from),
+        (Some(_), None) => false,
+      },
+      (Kind::Map(_), Kind::Map(_)) => match (self.map_parts(from), self.map_parts(to)) {
+        (None, _) => true,
+        (Some((k, v)), Some((to_k, to_v))) => holds(to_k, k) && holds(to_v, v),
+        (Some(_), None) => false,
+      },
+      _ => false,
+    }
+  }
+
   /// The kind for a type the checker has pinned down, if the backend can represent it.
   pub(crate) fn kind_from_ty(&self, ty: &Ty) -> Option<Kind> {
     match ty {
