@@ -71,7 +71,7 @@ fn compile(compiler: &Compiler, path: &Path, target: Option<Backend>) -> Result<
 fn check(path: &Path, entry: &Path, root: &Path, target: Option<Backend>) -> Result<(), String> {
   let mut files = Vec::new();
   match entry.parent().filter(|_| path.is_dir()) {
-    Some(beside) => super::test::files_in(beside, &mut files)?,
+    Some(beside) => super::runner::files_in(beside, &mut files)?,
     None => files.push(entry.to_path_buf()),
   }
   let backends = match target {

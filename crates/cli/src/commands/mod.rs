@@ -8,6 +8,7 @@ pub mod fmt;
 pub mod ide;
 pub mod init;
 pub mod run;
+mod runner;
 pub mod skill;
 pub mod test;
 

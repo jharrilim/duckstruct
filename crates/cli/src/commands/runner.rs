@@ -1,0 +1,267 @@
+//! What `ds test` and `ds bench` share: finding the files to run, and following a program as it goes
+//! through what it runs.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use ast::stmt::Stmt;
+use compile::{manifest, workspace};
+
+use super::run::{not_started, project_around, shown};
+
+pub(super) const RED: &str = "31";
+pub(super) const GREEN: &str = "32";
+
+pub(super) fn paint(text: &str, color: &str) -> String {
+  use std::io::IsTerminal;
+  if std::env::var_os("NO_COLOR").is_some() || !std::io::stdout().is_terminal() {
+    return text.to_string();
+  }
+  format!("\x1b[{}m{}\x1b[0m", color, text)
+}
+
+/// The `.ds` files to look for tests in: one, or those in a directory but not in hidden
+/// ones, `node_modules`, or the project's output. Or those of every project of the workspace.
+pub(super) fn files(path: Option<&Path>, workspace: bool) -> Result<Vec<PathBuf>, String> {
+  let here = std::env::current_dir().map_err(|e| format!("No current directory: {}", e))?;
+  let root = match path {
+    None if workspace => {
+      let mut found = Vec::new();
+      for project in super::workspace_here()? {
+        files_in(&project, &mut found)?;
+      }
+      return Ok(found);
+    }
+    Some(path) if !path.exists() => return Err(format!("There's no {}", path.display())),
+    Some(path) if path.is_file() => return Ok(vec![path.to_path_buf()]),
+    Some(path) => path.to_path_buf(),
+    None => manifest::find_manifest_dir(&here).unwrap_or_else(|_| here.clone()),
+  };
+  let mut found = Vec::new();
+  match super::members_listed_in(&root)? {
+    Some(members) => {
+      for project in members {
+        files_in(&project, &mut found)?;
+      }
+    }
+    None => files_in(&root, &mut found)?,
+  }
+  Ok(found.iter().map(|f| shown(f, &here)).collect())
+}
+
+/// Adds the `.ds` files in the directory `root` to `all`, in order: not its project's output, nor,
+/// when it's a project's own folder, those of the other projects in its workspace.
+pub(super) fn files_in(root: &Path, all: &mut Vec<PathBuf>) -> Result<(), String> {
+  let full = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+  let project = project_around(root);
+  let mut others = Vec::new();
+  if project.as_ref() == Some(&full) {
+    if let Some(top) = workspace::root_of(&full)? {
+      others = workspace::projects(&top)?;
+      others.retain(|other| *other != full && other.starts_with(&full));
+    }
+  }
+  let output = project
+    .and_then(|project| {
+      let m = manifest::load_manifest(&project).ok()?;
+      Some(project.join(m.output.as_deref().unwrap_or(manifest::DEFAULT_OUTPUT_DIR)))
+    })
+    .and_then(|dir| dir.canonicalize().ok());
+  let mut found = Vec::new();
+  super::fmt::sources_in(root, &mut found)?;
+  others.extend(output);
+  found.retain(|file| {
+    let full = file.canonicalize().ok();
+    !full.is_some_and(|file| others.iter().any(|other| file.starts_with(other)))
+  });
+  found.sort();
+  all.extend(found);
+  Ok(())
+}
+
+/// Whether `source` has a statement at its top level that `is` one of those looked for, which start
+/// with `word`. One with mistakes that keep it from being parsed does if it looks like it: compiling it
+/// says what they are.
+pub(super) fn has(source: &str, word: &str, is: impl Fn(&Stmt) -> bool) -> bool {
+  source.contains(word)
+    && ast::Root::cast(parser::parse(source).syntax())
+      .is_some_and(|root| root.stmts().any(|s| is(&s)))
+}
+
+/// A word nothing a program prints starts a line with.
+pub(super) fn made_up_word() -> String {
+  let now = SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .unwrap_or_default();
+  format!("\u{1}ds-test-{:x}-{:x}", std::process::id(), now.as_nanos())
+}
+
+/// A test that failed, and everything it wrote.
+pub(super) struct Failure {
+  pub name: String,
+  pub output: String,
+}
+
+pub(super) struct Ran {
+  pub passed: Vec<String>,
+  pub failure: Option<Failure>,
+  /// After a test that failed, where to go on from.
+  pub next: Option<usize>,
+}
+
+/// What a program has written so far.
+#[derive(Default)]
+struct Written {
+  out: Vec<u8>,
+  err: Vec<u8>,
+  /// Where the line of `out` still being written starts.
+  line: usize,
+  /// How many of its lines say which test it's at.
+  events: usize,
+}
+
+impl Written {
+  fn add(&mut self, out: &[u8], word: &str) {
+    self.out.extend_from_slice(out);
+    while let Some(end) = self.out[self.line..].iter().position(|b| *b == b'\n') {
+      if self.out[self.line..].starts_with(word.as_bytes()) {
+        self.events += 1;
+      }
+      self.line += end + 1;
+    }
+  }
+}
+
+/// Runs `test`, following which test it's at, until it ends or a test takes longer than
+/// `limit`.
+pub(super) fn watch(mut test: Command, word: &str, limit: Duration) -> Result<Ran, String> {
+  let mut child = test.spawn().map_err(|e| not_started(&test, &e))?;
+  let written = Arc::new(Mutex::new(Written::default()));
+  let reader = |mut from: Box<dyn Read + Send>, to_err: bool| {
+    let written = Arc::clone(&written);
+    let word = word.to_string();
+    std::thread::spawn(move || {
+      let mut buffer = [0; 8192];
+      while let Ok(n @ 1..) = from.read(&mut buffer) {
+        let mut written = written.lock().expect("no reader panics");
+        match to_err {
+          true => written.err.extend_from_slice(&buffer[..n]),
+          false => written.add(&buffer[..n], &word),
+        }
+      }
+    })
+  };
+  let out = reader(Box::new(child.stdout.take().expect("piped")), false);
+  let err = reader(Box::new(child.stderr.take().expect("piped")), true);
+
+  // A test is timed from when its line comes, and so is what's between tests.
+  let mut events = 0;
+  let mut since = Instant::now();
+  let mut timed_out = false;
+  let status = loop {
+    if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+      break status;
+    }
+    let now = written.lock().expect("no reader panics").events;
+    if now != events {
+      events = now;
+      since = Instant::now();
+    }
+    if since.elapsed() > limit {
+      timed_out = true;
+      let _ = child.kill();
+      break child.wait().map_err(|e| e.to_string())?;
+    }
+    std::thread::sleep(Duration::from_millis(2));
+  };
+  let _ = (out.join(), err.join());
+  let written = written.lock().expect("no reader panics");
+  let why = if timed_out {
+    let seconds = limit.as_secs();
+    let unit = if seconds == 1 { "second" } else { "seconds" };
+    Some(format!("took longer than {} {}", seconds, unit))
+  } else if status.success() {
+    None
+  } else {
+    Some(match status.code() {
+      Some(1) => String::new(),
+      Some(code) => format!("ended with status {}", code),
+      None => "crashed".to_string(),
+    })
+  };
+  Ok(read(
+    &String::from_utf8_lossy(&written.out),
+    &String::from_utf8_lossy(&written.err),
+    word,
+    why,
+  ))
+}
+
+/// What happened, from what the program wrote. `why` is how it ended, if not well (empty when
+/// it will have said itself).
+fn read(out: &str, err: &str, word: &str, why: Option<String>) -> Ran {
+  let mut passed = Vec::new();
+  // The test or group it's in, and what it wrote since.
+  let mut at: Option<(Option<usize>, String)> = None;
+  let mut said = String::new();
+  let mut done = false;
+  for line in out.lines() {
+    let Some(event) = line.strip_prefix(word) else {
+      said.push_str(line);
+      said.push('\n');
+      continue;
+    };
+    let (what, rest) = event
+      .trim_start()
+      .split_once(' ')
+      .unwrap_or((event.trim(), ""));
+    match what {
+      "start" => {
+        let (number, name) = rest.split_once(' ').unwrap_or((rest, ""));
+        at = Some((number.parse().ok(), name.to_string()));
+        said.clear();
+      }
+      "end" => {
+        if let Some((_, name)) = at.take() {
+          passed.push(name);
+        }
+        said.clear();
+      }
+      "group" => {
+        at = Some((None, rest.to_string()));
+        said.clear();
+      }
+      "done" => done = true,
+      _ => {}
+    }
+  }
+  // It ended without its tests being done: a `process.exit`, say.
+  let why = why.or_else(|| (!done).then(|| "ended before the test did".to_string()));
+  let Some(why) = why else {
+    return Ran {
+      passed,
+      failure: None,
+      next: None,
+    };
+  };
+  // Each test starts with the word on stderr too.
+  let last = err.rsplit(&format!("{}\n", word)).next().unwrap_or(err);
+  let mut output = said + last;
+  if !output.is_empty() && !output.ends_with('\n') {
+    output.push('\n');
+  }
+  output.push_str(&why);
+  let (number, name) = match at {
+    Some((Some(number), name)) => (Some(number), name),
+    Some((None, group)) => (None, format!("{} (outside its tests)", group)),
+    None => (None, "outside a test".to_string()),
+  };
+  Ran {
+    passed,
+    failure: Some(Failure { name, output }),
+    next: number.map(|n| n + 1),
+  }
+}
