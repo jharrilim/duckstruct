@@ -8,6 +8,7 @@ pub mod fmt;
 pub mod ide;
 pub mod init;
 pub mod run;
+pub mod skill;
 pub mod test;
 
 use std::path::{Path, PathBuf};
