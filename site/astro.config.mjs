@@ -80,6 +80,7 @@ export default defineConfig({
 						'docs/async',
 						'docs/errors',
 						'docs/testing',
+						'docs/benchmarking',
 						'docs/calling-javascript',
 						'docs/calling-c',
 					],

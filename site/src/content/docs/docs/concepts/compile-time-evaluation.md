@@ -201,6 +201,7 @@ comparison is of the generated code alone.
   work when it runs.
 - **Tests and benchmarks with literal inputs.** Calling a function with literals checks
   what the compiler worked out, and times nothing. To exercise the code that runs, give
-  it values the compiler can't know.
+  it values the compiler can't know, with
+  [`hidden`](../../reference/bench/#hidden) for one written in the program.
 - **Struct values and maps aren't written out whole.** A known field read from a struct
   is replaced, but the struct itself is still built when the program runs.

@@ -161,7 +161,8 @@ the better choice.
 **Familiar.** Errors are values. A value can fit a parameter by having the right
 methods, without its type saying that it implements anything. Tasks talk over
 [channels](../../async/#sending-values-between-tasks).
-The tools come with the compiler: `ds fmt`, `ds test`, `ds run`. A dependency is a git
+The tools come with the compiler: `ds fmt`, `ds test`,
+`ds bench`, `ds run`. A dependency is a git
 repository and a version tag, with no registry to publish to. A native build is one
 executable.
 

@@ -26,6 +26,8 @@ src/math.ds
 Tests go beside the code they test, where they can use all of it, not only what's `pub`.
 They aren't part of the program: `ds compile` and `ds run` leave them out.
 
+To time code rather than check it, see [Benchmarking](../benchmarking/).
+
 ## `assert`
 
 `assert(condition)` does nothing when the condition is true. Otherwise the test fails, saying

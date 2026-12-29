@@ -1,6 +1,6 @@
 # Benchmarks: `ds bench`
 
-Status: steps 1 to 4 are built, so `ds bench` works. Its docs, and comparing, aren't.
+Status: steps 1 to 5 are built, so `ds bench` works and has its docs. Comparing (step 6) isn't built.
 
 ## Goal
 
@@ -159,7 +159,9 @@ And the machine is noisy: one unchanged loop took 150 to 260 ns in three runs of
 3. **Sharing `ds test`'s runner,** with no change to what it does. Built.
 4. **`ds bench`,** the timing loop and `bench::known`. Tests check what's run and how it's reported, never a time.
    Built: see below.
-5. **Docs:** a page beside Testing, one for the module, the CLI page and `ds skill`'s cheatsheet.
+5. **Docs:** a page beside Testing, one for the module, the CLI page and `ds skill`'s cheatsheet. Built:
+   [Benchmarking](../../site/src/content/docs/docs/benchmarking.md) and
+   [`bench`](../../site/src/content/docs/docs/reference/bench.md).
 6. **Comparing,** below.
 
 ## Step 1, as built
@@ -197,7 +199,7 @@ What `ds bench` says on the same machine:
 
 - **A bench's body is run once before it's timed,** to look at what it gives for a `?` that gave up. That's by what the
   value is, as for a test: a body that gives a `Result::Err` or `Option::None` on purpose has to give something else, such as
-  `.is_none()` of it.
+  `found is Option::None`.
 - **A line is written as each bench is done,** so names are padded to a set width rather than to the longest.
 - **`--timeout` is how long a round may take,** not a bench: each sample's line starts it again.
 - **A top-level `let` that a body reads** isn't captured by it, but its work stays in the loop too, as `hidden` is said to
