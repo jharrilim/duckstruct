@@ -165,6 +165,12 @@ enum Command {
     path: Option<PathBuf>,
   },
 
+  /// Teach a coding agent the language: a skill with a syntax cheatsheet and links to the docs
+  Skill {
+    #[command(subcommand)]
+    sub: SkillSub,
+  },
+
   /// Parse and report diagnostics as JSON (for LSP/editors). Reads file or stdin.
   Check {
     /// Path to a .ds file (omit to read from stdin)
@@ -194,6 +200,24 @@ enum Command {
     #[command(subcommand)]
     sub: IdeSub,
   },
+}
+
+#[derive(Subcommand, Debug)]
+enum SkillSub {
+  /// Write the skill to `duckstruct/SKILL.md` in a skills folder: `.claude/skills` here, unless said
+  Install {
+    /// The skills folder to write into, for an agent that reads another, such as `.agents/skills`
+    #[arg(long, value_name = "FOLDER", conflicts_with = "user")]
+    dir: Option<PathBuf>,
+    /// Into `~/.claude/skills`, for every project of yours
+    #[arg(long)]
+    user: bool,
+    /// Replace a skill that's there and differs
+    #[arg(long)]
+    force: bool,
+  },
+  /// Print the skill, to read or to put where you like
+  Show,
 }
 
 #[derive(Subcommand, Debug)]
@@ -249,6 +273,16 @@ pub fn run() -> Result<()> {
         project,
       } => commands::ide::run_query(file, line, character, project),
       IdeSub::Symbols { project } => commands::ide::run_symbols(project),
+    }
+    return Ok(());
+  }
+
+  if let Some(Command::Skill { sub }) = args.command {
+    match sub {
+      SkillSub::Install { dir, user, force } => {
+        std::process::exit(commands::skill::install(dir, user, force))
+      }
+      SkillSub::Show => commands::skill::show(),
     }
     return Ok(());
   }

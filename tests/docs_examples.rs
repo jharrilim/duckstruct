@@ -1,4 +1,4 @@
-//! Every ```duckstruct example in the docs site compiles (to JavaScript) and, when
+//! Every ```duckstruct example in the docs site, and in the agent skill, compiles (to JavaScript) and, when
 //! `node` is installed, runs without throwing. Keeps the docs honest as the language
 //! changes.
 //!
@@ -39,13 +39,16 @@ fn examples() -> Vec<Example> {
   let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("site/src/content/docs");
   let mut pages = Vec::new();
   pages_in(&dir, &mut pages);
+  // The skill `ds skill install` writes for coding agents.
+  let skill = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/cli/src/commands/skill/SKILL.md");
+  pages.push(skill);
   pages.sort();
   let mut examples = Vec::new();
   for page in pages {
     let text = fs::read_to_string(&page).expect("read page");
     let name = page
       .strip_prefix(&dir)
-      .unwrap()
+      .unwrap_or(&page)
       .to_string_lossy()
       .into_owned();
     let mut lines = text.lines().enumerate();
