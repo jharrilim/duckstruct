@@ -576,7 +576,7 @@ impl NetOp {
     }
   }
 
-  pub(crate) const ALL: [NetOp; 52] = [
+  pub(crate) const ALL: &'static [NetOp] = &[
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::StartTls,
@@ -663,7 +663,7 @@ impl NetOp {
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
-    NetOp::ALL.into_iter().find(|op| op.name() == name)
+    NetOp::ALL.iter().copied().find(|op| op.name() == name)
   }
 
   /// Its name: the leaf's without `__net_`, and the C function's without `ds_net_`.
