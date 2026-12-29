@@ -457,6 +457,7 @@ unicode_samples: live=0 allocations=336557 bytes=12163343
 union_types: live=0 allocations=1 bytes=72
 unions_have_methods: live=0 allocations=34 bytes=1824
 url: live=0 allocations=970 bytes=37153
+usb_hidden: live=0 allocations=1036 bytes=1378356
 web_fonts: live=0 allocations=420045 bytes=97500575
 while_loops: live=0 allocations=11 bytes=340
 while_true_breaks: live=0 allocations=13 bytes=907

@@ -2799,15 +2799,86 @@ print(win.preferences())
   }
 }
 
+/// Runs `source` with a stand-in for the system's devices, `stand_in`, loaded before its own libraries. `class` is the folder that
+/// `folder` names, for what the system says of them. It's the snapshot `name`, and with none it starts with `none`.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+fn uses_devices(name: &str, source: &str, stand_in: &str, folder: &str, class: &Path, none: &str) {
+  let program = Program {
+    name: name.to_string(),
+    modules: Vec::new(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let library = dir.path().join("stand_in.so");
+  let built = Command::new("cc")
+    .args(["-shared", "-fPIC", "-pthread", "-o"])
+    .arg(&library)
+    .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(stand_in))
+    .arg("-ldl")
+    .status()
+    .expect("run cc");
+  assert!(built.success(), "{} doesn't compile", stand_in);
+  let run = |exe: &Path, class: &Path| {
+    let out = Command::new(exe)
+      .env("LD_PRELOAD", &library)
+      .env(folder, class)
+      // (It takes an empty array that a global has for a leak. The first build counts what's left.)
+      .env("ASAN_OPTIONS", "detect_leaks=0")
+      .output()
+      .expect("run the program");
+    (String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr)).into_owned()
+  };
+  let build = |compiler| build_llvm(compiler, &program, dir.path()).expect("builds");
+  let counted = run(&build(Compiler::new().with_memory_report(true)), &class);
+  let (expected, counts) = counted.split_once("ds-memory: ").expect("a memory report");
+  assert!(counts.starts_with("live=0 "), "{}", counts);
+  let exe = build(Compiler::new());
+  insta::assert_snapshot!(name, expected);
+  // With no devices, nor a folder for them.
+  let without = run(&exe, &dir.path().join("nowhere"));
+  assert!(without.starts_with(none), "{}", without);
+  // A device has a thread of its own: it and the program's share nothing that's not theirs to, and use nothing freed.
+  let clang = Command::new("clang-22").arg("--version").output();
+  if !clang.is_ok_and(|o| o.status.success()) {
+    eprintln!("no clang-22, which has the sanitizers for our LLVM: not run with them");
+    return;
+  }
+  for compiler in [
+    Compiler::new().with_thread_sanitizer(true),
+    Compiler::new().with_address_sanitizer(true),
+  ] {
+    assert_eq!(run(&build(compiler), &class), expected);
+  }
+}
+
 /// `hid` with a stand-in for the system's devices (`tests/hid/hidraw.c`): listing them, reports and features to and from one,
 /// giving up on a read, one that's taken out or closed while it's read, and why others can't be opened.
 #[cfg(all(feature = "llvm", target_os = "linux"))]
 #[test]
 fn hid_uses_devices() {
-  let program = Program {
-    name: "hid_uses_devices".to_string(),
-    modules: Vec::new(),
-    source: r#"use hid::{ devices, open, Device, DeviceInfo, Report, HidError }
+  let dir = tempfile::tempdir().expect("temp dir");
+  let class = dir.path().join("class");
+  let mouse: &[u8] = b"\x05\x01\x09\x02\xa1\x01\xc0";
+  for (n, says, about) in [
+    (0, "HID_ID=0003:00001209:000005DC\nHID_NAME=Echo \u{1f}gadget 🦆\nHID_PHYS=usb-1/input0\nHID_UNIQ=A1\n", mouse),
+    (1, "DRIVER=hid-generic\nHID_ID=0005:0000046D:0000C077\nHID_NAME=\n", mouse),
+    (10, "HID_ID=0003:0000046D:00000001\nHID_NAME=The last", b""),
+    (2, "HID_ID=0003:0000046D:00000002\nHID_NAME=In use\n", b""),
+    (3, "HID_ID=0003:0000046D:00000003\nHID_NAME=Not one\n", b""),
+    (4, "HID_NAME=It doesn't say\n", b""),
+  ] {
+    let at = class.join(format!("hidraw{n}")).join("device");
+    fs::create_dir_all(&at).expect("a folder");
+    fs::write(at.join("uevent"), says).expect("write");
+    fs::write(at.join("report_descriptor"), about).expect("write");
+  }
+  fs::create_dir_all(class.join("hidraw")).expect("a folder");
+  uses_devices(
+    "hid_uses_devices",
+    r#"use hid::{ devices, open, Device, DeviceInfo, Report, HidError }
 use time::{ within, sleep }
 
 f show(r: Result<Report, HidError>): string = match r { Result::Ok { value } => "${value.id} ${value.data.to_text_lossy()}", Result::Err { error } => error.message() }
@@ -2855,73 +2926,138 @@ let read = again.read()
 again.close()
 print((show(read.await), again.write(b"x").await))
 open(0x1209, 0x5dc).await?
-"#
-    .to_string(),
-    expected: String::new(),
-    failure: None,
-    backtrace: None,
-  };
-  let dir = tempfile::tempdir().expect("temp dir");
-  let stand_in = dir.path().join("hidraw.so");
-  let built = Command::new("cc")
-    .args(["-shared", "-fPIC", "-pthread", "-o"])
-    .arg(&stand_in)
-    .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/hid/hidraw.c"))
-    .arg("-ldl")
-    .status()
-    .expect("run cc");
-  assert!(built.success(), "hidraw.c doesn't compile");
-  let class = dir.path().join("class");
-  let mouse: &[u8] = b"\x05\x01\x09\x02\xa1\x01\xc0";
-  for (n, says, about) in [
-    (0, "HID_ID=0003:00001209:000005DC\nHID_NAME=Echo \u{1f}gadget 🦆\nHID_PHYS=usb-1/input0\nHID_UNIQ=A1\n", mouse),
-    (1, "DRIVER=hid-generic\nHID_ID=0005:0000046D:0000C077\nHID_NAME=\n", mouse),
-    (10, "HID_ID=0003:0000046D:00000001\nHID_NAME=The last", b""),
-    (2, "HID_ID=0003:0000046D:00000002\nHID_NAME=In use\n", b""),
-    (3, "HID_ID=0003:0000046D:00000003\nHID_NAME=Not one\n", b""),
-    (4, "HID_NAME=It doesn't say\n", b""),
-  ] {
-    let at = class.join(format!("hidraw{n}")).join("device");
-    fs::create_dir_all(&at).expect("a folder");
-    fs::write(at.join("uevent"), says).expect("write");
-    fs::write(at.join("report_descriptor"), about).expect("write");
-  }
-  fs::create_dir_all(class.join("hidraw")).expect("a folder");
-  let run = |exe: &Path, class: &Path| {
-    let out = Command::new(exe)
-      .env("LD_PRELOAD", &stand_in)
-      .env("HID_DIR", class)
-      // (It takes an empty array that a global has for a leak. The first build counts what's left.)
-      .env("ASAN_OPTIONS", "detect_leaks=0")
-      .output()
-      .expect("run the program");
-    (String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr)).into_owned()
-  };
-  let build = |compiler| build_llvm(compiler, &program, dir.path()).expect("builds");
-  let counted = run(&build(Compiler::new().with_memory_report(true)), &class);
-  let (expected, counts) = counted.split_once("ds-memory: ").expect("a memory report");
-  assert!(counts.starts_with("live=0 "), "{}", counts);
-  let exe = build(Compiler::new());
-  insta::assert_snapshot!("hid_uses_devices", expected);
-  // With none, nor a folder for them.
-  let none = run(&exe, &dir.path().join("nowhere"));
-  assert!(
-    none.starts_with("device 046d:ffff isn't connected\n"),
-    "{}",
-    none
+"#,
+    "tests/hid/hidraw.c",
+    "HID_DIR",
+    &class,
+    "device 046d:ffff isn't connected\n",
   );
-  // A device has a thread of its own: it and the program's share nothing that's not theirs to, and use nothing freed.
-  let clang = Command::new("clang-22").arg("--version").output();
-  if !clang.is_ok_and(|o| o.status.success()) {
-    eprintln!("no clang-22, which has the sanitizers for our LLVM: not run with them");
-    return;
-  }
-  for compiler in [
-    Compiler::new().with_thread_sanitizer(true),
-    Compiler::new().with_address_sanitizer(true),
+}
+
+/// `usb` with a stand-in for the system's devices (`tests/usb/usbfs.c`): listing them, claiming, transfers, giving up on some, one
+/// that stalls, one that's taken out or closed while it's read, and why others can't be opened.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn usb_uses_devices() {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let class = dir.path().join("class");
+  // Of its two configurations it's in the second, which has an interface with two forms and a hidden one after something unknown.
+  let gadget: &[u8] = &[
+    18, 1, 0, 2, 0, 0, 0, 64, 0x09, 0x12, 0xdc, 0x05, 0, 1, 1, 2, 3, 2, //
+    9, 2, 25, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 1, 3, 1, 1, 0, 7, 5, 0x85, 3, 8, 0, 10, //
+    9, 2, 71, 0, 2, 2, 0, 0x80, 50, 9, 4, 0, 0, 0, 255, 0, 0, 0, 9, 4, 0, 1, 2, 255, 0, 0,
+    0, //
+    7, 5, 0x81, 2, 0, 2, 0, 7, 5, 0x02, 2, 0, 2, 0, 5, 36, 1, 2, 3, //
+    9, 4, 1, 0, 1, 3, 1, 1, 0, 7, 5, 0x83, 3, 64, 0, 1,
+  ];
+  let same_place: &[u8] = &[
+    18, 1, 0, 2, 9, 0, 0, 64, 0x01, 0, 0x02, 0, 0, 1, 1, 2, 3, 1, 9, 2, 255,
+  ];
+  for (folder, says, about) in [
+    ("1-1", "001/2 1209 05dc 2 Echo\u{1f}gadget Ducks A1", gadget),
+    // The same place as the first, by the time it's opened.
+    ("1-1.4", "001/2 0001 0002 1 Gone", same_place),
+    ("1-2", "001/3 046d c077 1", b""),
+    ("usb1", "001/1 1d6b 0002 1 A_hub Linux", same_place),
+    ("2-1", "002/10 046d c078  ", b""),
+    ("1-1:1.0", "001/9 1209 05dc 1", b""),
   ] {
-    assert_eq!(run(&build(compiler), &class), expected);
+    let at = class.join(folder);
+    fs::create_dir_all(&at).expect("a folder");
+    let mut says = says.split(' ');
+    let (bus, number) = says.next().expect("a place").split_once('/').expect("two");
+    fs::write(at.join("busnum"), format!("{bus}\n")).expect("write");
+    fs::write(at.join("devnum"), format!("{number}\n")).expect("write");
+    for file in [
+      "idVendor",
+      "idProduct",
+      "bConfigurationValue",
+      "product",
+      "manufacturer",
+      "serial",
+    ] {
+      if let Some(is) = says.next() {
+        fs::write(at.join(file), format!("{is}\n")).expect("write");
+      }
+    }
+    fs::write(at.join("descriptors"), about).expect("write");
   }
+  fs::create_dir_all(class.join("not one")).expect("a folder");
+  uses_devices(
+    "usb_uses_devices",
+    r#"use usb::{ devices, open, UsbError }
+use time::{ within, sleep }
+
+f show(r: Result<bytes, UsbError>): string = match r { Result::Ok { value } => value.to_text_lossy(), Result::Err { error } => error.message() }
+match open(0x46d, 0xffff).await { Result::Ok => print("opened"), Result::Err { error } => print(error.message()) }
+let every = devices().await
+for d in every { print(d) }
+for d in every { match d.open().await { Result::Ok { value } => print(("opened", value.close())), Result::Err { error } => print((error, error.message())) } }
+
+let gadget = open(0x1209, 0x5dc).await?
+print(show(gadget.read(0x81).await))
+print((gadget.claim(2).await, gadget.claim(1).await, gadget.claim(1, force=true).await, gadget.claim().await, gadget.claim().await))
+print((gadget.set_alternate(0, 1).await, gadget.set_alternate(0, 2).await))
+print((gadget.control_in(1, 100, value=0x1234, index=0xfedc).await, gadget.control_in(1, 5).await, gadget.control_in(9, 5).await))
+
+// A read that waits, and as many as there are.
+let read = gadget.read(0x81)
+print(gadget.write(0x02, b"hello").await)
+print(show(read.await))
+let reads = for i in 0..20 { gadget.read(0x81) }
+for i in 0..20 { gadget.write(0x02, "${i}".to_bytes()).await? }
+print(for r in reads { show(r.await) })
+let large = (for i in 0..100000 { (i % 251) as u8 }).to_bytes()
+print(gadget.write(0x02, large).await)
+let none = b""
+let got = for i in 0..2 |none| |got| { got + gadget.read(0x81, 100000).await? }
+print(got == large)
+gadget.write(0x02, b"too long").await?
+print((gadget.read(0x81, 3).await, gadget.read(0x81, 3).await))
+
+// Giving up on the first of two: what it had is the other's, and what comes then the next one's.
+gadget.control_out(2).await?
+let short = within(20, gadget.read(0x81, 100))
+let long = gadget.read(0x81, 200)
+print(short.await)
+print(show(long.await))
+gadget.write(0x02, b"after").await?
+print(show(gadget.read(0x81).await))
+print((within(5, gadget.read(0x81)).await, within(5, gadget.read(0x83)).await))
+
+// An endpoint that stalls.
+print((gadget.write(0x02, b"stall").await, gadget.write(0x02, b"x").await))
+print((gadget.clear_halt(0x02).await, gadget.write(0x02, b"x").await, show(gadget.read(0x81).await)))
+
+// Released while one waits, with what had come for it.
+gadget.control_out(2).await?
+let left = gadget.read(0x81)
+sleep(5).await
+print(gadget.release().await)
+print(show(left.await))
+gadget.claim().await?
+print(within(20, gadget.read(0x81)).await)
+
+// Closed while some wait. One that's opened again waits until it's done.
+let waits = [gadget.read(0x81), gadget.read(0x81), gadget.read(0x81, 3)]
+sleep(5).await
+print([gadget.close(), gadget.close()])
+print((for w in waits { show(w.await) }, gadget.write(0x02, b"").await))
+let again = open(0x1209, 0x5dc).await?
+again.claim().await?
+
+// Taken out, while two wait.
+let last = [again.read(0x81), again.read(0x81)]
+again.control_out(3).await?
+print((show(last[0].await), show(last[1].await), show(again.read(0x81).await), again.control_out(3).await))
+print(again.close())
+sleep(20).await
+"#,
+    "tests/usb/usbfs.c",
+    "USB_DIR",
+    &class,
+    "device 046d:ffff isn't connected\n",
+  );
 }
 
 /// What `window` makes of SDL's gamepads, by the same stand-in as `window_calls_sdl`: one that's used, in a window with the

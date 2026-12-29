@@ -1,0 +1,86 @@
+// skip-js: `usb` needs a native build
+// `usb` (docs/design/usb.md) with no device: what a hidden one is said to have sent is read, and what it was sent is kept.
+// (`usb_uses_devices`, in `tests/programs.rs`, has a stand-in for the system's.)
+use usb::{ Device, Endpoint, EndpointKind, Interface, Recipient, RequestKind, UsbError }
+use task::{ race }
+use time::{ sleep, within }
+
+let ends = [
+  Endpoint { address: 0x81, kind: EndpointKind::Bulk, size: 64 },
+  Endpoint { address: 0x02, kind: EndpointKind::Bulk, size: 64 },
+  Endpoint { address: 0x83, kind: EndpointKind::Isochronous, size: 192 },
+]
+let gadget = Device::hidden("A gadget", vendor=0x1209, product=1, interfaces=[
+  Interface { number: 0, endpoints: ends },
+])
+print(gadget.info())
+print(for e in ends { e.is_in() })
+
+f show(r: Result<bytes, UsbError>): string = match r {
+  Result::Ok { value } => value.to_hex(),
+  Result::Err { error } => error.message(),
+}
+
+// Its interface is claimed first.
+print(show(gadget.read(0x81).await))
+print((gadget.write(0x02, b"x").await, gadget.release().await, gadget.set_alternate(0, 1).await))
+print((gadget.claim().await, gadget.set_alternate(0, 1).await, gadget.clear_halt(0x81).await))
+
+// Reads take what has come in turn, and no more than they ask for.
+let first = gadget.read(0x81)
+let second = gadget.read(0x81, 2)
+gadget.arrive(0x81, b"\x01")
+gadget.arrive(0x81, b"\x02\x03\x04\x05\x06")
+print((
+  show(second.await),
+  show(first.await),
+  show(gadget.read(0x81, 2).await),
+  show(gadget.read(0x81).await),
+))
+gadget.arrive(0x81, b"")
+print(gadget.read(0x81).await)
+
+// Giving up on a read loses nothing.
+print(within(1, gadget.read(0x81)).await)
+gadget.arrive(0x81, b"\x07")
+print(show(gadget.read(0x81).await))
+
+// What it's sent, and asked.
+print(gadget.write(0x02, b"hello").await)
+print(gadget.write(0x02, b"").await)
+print(gadget.control_out(9, b"abc", value=0x102, index=0x304).await)
+print(gadget.sent().await)
+print(gadget.sent().await)
+print(gadget.write(0x02, (for i in 0..70000 { (i % 251) as u8 }).to_bytes()).await)
+print(for s in gadget.sent().await { s.data.length() })
+print(gadget.control_in(5, 10).await)
+gadget.answer(5, b"version 1.0")
+print(gadget.control_in(5, 7, kind=RequestKind::Class, to=Recipient::Interface).await)
+print(gadget.control_in(5, 100).await)
+
+// Endpoints that can't be used so.
+for e in [0x02, 0x83, 0x84] { print(show(gadget.read(e).await)) }
+print(gadget.write(0x81, b"").await)
+
+// Released and taken out, while something waits.
+let waits = gadget.read(0x81)
+print(gadget.release().await)
+print(show(waits.await))
+gadget.claim().await?
+let again = [gadget.read(0x81), gadget.read(0x81)]
+gadget.arrive(0x81, b"\x09")
+print([gadget.unplug(), gadget.unplug(), gadget.arrive(0x81, b"")])
+print((show(again[0].await), show(again[1].await), show(gadget.read(0x81).await)))
+print((gadget.write(0x02, b"").await, gadget.control_in(5, 1).await, gadget.claim().await))
+
+// Closed.
+let short = Device::hidden(interfaces=[Interface { number: 3, endpoints: ends }])
+short.claim(3).await?
+let left = short.read(0x81)
+print([short.close(), short.close(), short.arrive(0x81, b"")])
+print((
+  show(left.await),
+  show(short.read(0x81).await),
+  short.control_out(1).await,
+  short.sent().await,
+))

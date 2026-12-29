@@ -1,0 +1,46 @@
+---
+source: tests/programs.rs
+expression: expected
+---
+device 046d:ffff isn't connected
+DeviceInfo { path: "/dev/bus/usb/001/001", vendor: 7531, product: 2, name: "A_hub", maker: "Linux", serial: "", class: 9, configuration: 1, interfaces: [] }
+DeviceInfo { path: "/dev/bus/usb/001/002", vendor: 4617, product: 1500, name: "Echo gadget", maker: "Ducks", serial: "A1", class: 0, configuration: 2, interfaces: [Interface { number: 0, alternate: 0, class: 255, subclass: 0, protocol: 0, endpoints: [] }, Interface { number: 0, alternate: 1, class: 255, subclass: 0, protocol: 0, endpoints: [Endpoint { address: 129, kind: EndpointKind::Bulk, size: 512 }, Endpoint { address: 2, kind: EndpointKind::Bulk, size: 512 }] }, Interface { number: 1, alternate: 0, class: 3, subclass: 1, protocol: 1, endpoints: [Endpoint { address: 131, kind: EndpointKind::Interrupt, size: 64 }] }] }
+DeviceInfo { path: "/dev/bus/usb/001/002", vendor: 1, product: 2, name: "Gone", maker: "", serial: "", class: 9, configuration: 1, interfaces: [] }
+DeviceInfo { path: "/dev/bus/usb/001/003", vendor: 1133, product: 49271, name: "", maker: "", serial: "", class: 0, configuration: 1, interfaces: [] }
+DeviceInfo { path: "/dev/bus/usb/002/010", vendor: 1133, product: 49272, name: "", maker: "", serial: "", class: 0, configuration: 0, interfaces: [] }
+(UsbError::Gone { device: "A_hub" }, "A_hub isn't connected")
+("opened", true)
+(UsbError::Gone { device: "Gone" }, "Gone isn't connected")
+(UsbError::Denied { device: "device 046d:c077" }, "not allowed to use device 046d:c077")
+(UsbError::Gone { device: "device 046d:c078" }, "device 046d:c078 isn't connected")
+couldn't use Echo gadget: its interface isn't claimed
+(Result::Err { error: UsbError::Failed { device: "Echo gadget", reason: "it has no such interface" } }, Result::Err { error: UsbError::Busy { device: "Echo gadget" } }, Result::Ok { value: true }, Result::Ok { value: true }, Result::Ok { value: true })
+(Result::Ok { value: true }, Result::Err { error: UsbError::Failed { device: "Echo gadget", reason: "it has no such alternate" } })
+(Result::Ok { value: b"value 4660 index 65244" }, Result::Ok { value: b"valu" }, Result::Err { error: UsbError::Stalled { device: "Echo gadget" } })
+Result::Ok { value: true }
+hello
+["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"]
+Result::Ok { value: true }
+true
+(Result::Ok { value: b"too" }, Result::Err { error: UsbError::Failed { device: "Echo gadget", reason: "it sent more than was asked for" } })
+Result::Err { error: TookTooLong { ms: 20 } }
+part
+after
+(Result::Err { error: TookTooLong { ms: 5 } }, Result::Ok { value: Result::Err { error: UsbError::Failed { device: "Echo gadget", reason: "it has no such endpoint" } } })
+(Result::Err { error: UsbError::Stalled { device: "Echo gadget" } }, Result::Err { error: UsbError::Stalled { device: "Echo gadget" } })
+(Result::Ok { value: true }, Result::Ok { value: true }, "x")
+Result::Ok { value: true }
+couldn't use Echo gadget: its interface isn't claimed
+Result::Err { error: TookTooLong { ms: 20 } }
+[true, false]
+(["Echo gadget was closed", "Echo gadget was closed", "Echo gadget was closed"], Result::Err { error: UsbError::Closed { device: "Echo gadget" } })
+("Echo gadget isn't connected", "Echo gadget isn't connected", "Echo gadget isn't connected", Result::Err { error: UsbError::Gone { device: "Echo gadget" } })
+true
+closed, with 0 going on
+closed, with 0 going on
+released 0
+released 0
+released 1
+1 is its driver's again
+closed, with 0 going on
+closed, with 0 going on

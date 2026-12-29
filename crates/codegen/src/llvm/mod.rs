@@ -127,6 +127,8 @@ pub struct Needs {
   pub files: bool,
   /// Whether it calls `hid.c`'s functions, for the `hid` module.
   pub hid: bool,
+  /// And `usb.c`'s, for the `usb` module.
+  pub usb: bool,
   /// It asks about the system or the user (`system.c`).
   pub system: bool,
   /// It asks the terminal for raw mode or its size (`term.c`).
@@ -731,6 +733,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       websocket: module::uses(module, &format!("ds_net_{}", mir::NetOp::WsOpen.name())),
       files: module::uses(module, &format!("ds_net_{}", mir::NetOp::Fs.name())),
       hid: [mir::NetOp::Hid, mir::NetOp::HidNow]
+        .iter()
+        .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
+      usb: [mir::NetOp::Usb, mir::NetOp::UsbNow]
         .iter()
         .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
       system: string_methods::SYSTEM_FUNCTIONS
