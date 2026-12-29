@@ -1,0 +1,34 @@
+// A case that matches no array (`number`, a literal) doesn't count towards `[]` and
+// `[first, ...]` covering every one, whichever of the two comes first.
+f empty_first(v: number | [number]) = match v {
+  number => "number",
+  [] => "empty",
+  [first, ...] => "starts with ${first}",
+}
+
+f empty_last(v: number | [number]) = match v {
+  number => "number",
+  [first, ...] => "starts with ${first}",
+  [] => "empty",
+}
+
+f after_literal(v: number | [number]) = match v {
+  0 => "zero",
+  [] => "empty",
+  [first, ...] => "starts with ${first}",
+  number => "number",
+}
+
+f show(n: number) {
+  print(empty_first([n, 6]));
+  print(empty_first([]));
+  print(empty_first(n));
+  print(empty_last([n, 6]));
+  print(empty_last([]));
+  print(empty_last(n));
+  print(after_literal([n, 6]));
+  print(after_literal([]));
+  print(after_literal(n))
+}
+show(5)
+show(0)
