@@ -50,6 +50,24 @@ web = { path = "web", artifact = "js" }
 - **`[fmt]` and `[profile]` at the top are the members' too.** A member can change any key of them in its
   own `duckstruct.toml`.
 
+## A workspace without a project
+
+A repository of packages may have no main one. Its top `duckstruct.toml` then only lists them,
+with no `entrypoint`:
+
+```toml
+[workspace]
+members = ["core", "text", "http"]
+```
+
+`ds test` and `ds compile` there are about every member, as with `--workspace`. `ds run` needs to
+be told which, such as `ds run http`. There's still one `duckstruct.lock`, at the top, and
+`[fmt]` and `[profile]` there are the members' too. Anything else is a project's, so it goes in a
+member's `duckstruct.toml`.
+
+Others depend on a member, not on the list: see
+[several packages in one repository](../modules-and-imports/#several-packages-in-one-repository).
+
 ## Commands
 
 A command is about the project you're in, or the one you name by its folder:

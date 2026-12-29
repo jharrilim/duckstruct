@@ -424,3 +424,82 @@ fn a_member_is_built_again_when_the_top_changes() {
   write(&app, &[("duckstruct.toml", &without)]);
   assert!(!again());
 }
+
+#[test]
+fn a_top_that_only_lists_its_members() {
+  if !has_node() {
+    return;
+  }
+  let top = "[workspace]\nmembers = [\"core\", \"text\"]\n";
+  let (_dir, app) = app(&[
+    ("duckstruct.toml", top),
+    ("core/duckstruct.toml", MEMBER),
+    (
+      "core/main.ds",
+      "pub f one() = 1\ntest \"in core\" { assert(one() == 1) }\n",
+    ),
+    (
+      "text/duckstruct.toml",
+      "entrypoint = \"main.ds\"\n[dependencies]\nacme.core = { path = \"../core\" }\n",
+    ),
+    (
+      "text/main.ds",
+      "use acme::core::{ one }\nprint(one())\ntest \"in text\" { assert(one() == 1) }\n",
+    ),
+  ]);
+  // From the top, or a folder that isn't a member's, both are about all of them.
+  std::fs::create_dir(app.join("notes")).unwrap();
+  for (dir, args) in [
+    (app.clone(), &["test"][..]),
+    (app.join("notes"), &["test"]),
+    (app.clone(), &["test", "--workspace"]),
+    (app.join("text"), &["test", "--workspace"]),
+  ] {
+    let said = works(&dir, args);
+    assert!(
+      said.contains("in core") && said.contains("in text"),
+      "{}",
+      said
+    );
+  }
+  works(&app, &["compile"]);
+  assert!(app.join("core/output/js/index.js").is_file());
+  assert!(app.join("text/output/js/index.js").is_file());
+  works(&app, &["fetch"]);
+  works(&app, &["fmt"]);
+  assert_eq!(works(&app, &["run", "text"]), "1\n");
+
+  let said = fails(&app, &["run"]);
+  assert!(
+    said.contains("only lists projects: name one of them (core, text)"),
+    "{}",
+    said
+  );
+  let said = fails(&app, &["add", "x", "--path", "core"]);
+  assert!(said.contains("[dependencies] is for a project"), "{}", said);
+  assert_eq!(
+    std::fs::read_to_string(app.join("duckstruct.toml")).unwrap(),
+    top
+  );
+
+  // A new project in the folder joins the list.
+  works(&app, &["init", "http"]);
+  let listed = std::fs::read_to_string(app.join("duckstruct.toml")).unwrap();
+  assert!(listed.contains("\"http\""), "{}", listed);
+
+  // It's not a package for others to use.
+  write(
+    &app,
+    &[(
+      "core/duckstruct.toml",
+      "entrypoint = \"main.ds\"\n[dependencies]\nall = { path = \"..\" }\n",
+    )],
+  );
+  let said = fails(&app.join("core"), &["fetch"]);
+  assert!(said.contains("depend on one of them"), "{}", said);
+
+  // Without a `[workspace]` there's no doing without an `entrypoint`.
+  write(&app, &[("duckstruct.toml", "name = \"x\"\n")]);
+  let said = fails(&app, &["compile"]);
+  assert!(said.contains("missing field `entrypoint`"), "{}", said);
+}

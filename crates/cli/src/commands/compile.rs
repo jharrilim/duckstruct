@@ -20,8 +20,11 @@ pub fn run(
   debug: bool,
 ) -> bool {
   let paths = match (path, workspace) {
-    (Some(path), _) => Ok(vec![path]),
-    (None, false) => super::project_here().map(|root| vec![root]),
+    (Some(path), _) => super::members_listed_in(&path).map(|all| all.unwrap_or(vec![path])),
+    (None, false) => super::project_here().and_then(|root| {
+      let all = super::members_listed_in(&root)?;
+      Ok(all.unwrap_or(vec![root]))
+    }),
     (None, true) => super::workspace_here(),
   };
   let paths = match paths {

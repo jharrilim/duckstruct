@@ -656,6 +656,12 @@ fn walk(
       continue;
     }
     let manifest = manifest::load_manifest(&package_root).map_err(|e| format!("{label}: {e}"))?;
+    if manifest.lists_only() && !projects.contains(&package_root) {
+      return Err(format!(
+        "{label}: {} only lists projects: depend on one of them, with `dir` for a `git` dependency, or its folder in `path`",
+        package_root.join(manifest::MANIFEST_FILENAME).display()
+      ));
+    }
     let deps = dependencies(&manifest).map_err(|e| format!("{label}: {e}"))?;
     let mut named = HashMap::new();
     let mut artifacts = HashSet::new();
@@ -811,7 +817,8 @@ fn walk(
       if dep.artifact {
         let built = manifest::load_manifest(&dep_root)
           .map_err(|e| format!("dependency `{}`: {e}", dep.name))?;
-        let is_page = built.backend() == manifest::Backend::Js
+        let is_page = !built.lists_only()
+          && built.backend() == manifest::Backend::Js
           && built.kind().is_ok_and(|k| k == manifest::Kind::Program);
         if !is_page {
           return Err(format!(

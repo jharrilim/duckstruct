@@ -77,7 +77,7 @@ pub(super) fn find(path: Option<&Path>) -> Result<Program, String> {
           e
         )
       })?;
-      let entry = root.join(manifest::load_manifest(&root)?.entrypoint);
+      let entry = manifest::entry_path(&root)?;
       (shown(&entry, &here), Some(root))
     }
   };
