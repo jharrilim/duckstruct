@@ -1,0 +1,35 @@
+color auto, sign '', verbose 0, format short, rest [], after none
+color always, sign 'me', verbose 0, format short, rest [], after none
+color never, sign 'you', verbose 0, format short, rest [], after none
+color , sign '', verbose 0, format short, rest [], after none
+color always, sign '', verbose 0, format short, rest [never], after none
+color always, sign '', verbose 1, format short, rest [never], after none
+color never, sign '', verbose 0, format short, rest [], after none
+color always, sign '', verbose 1, format short, rest [], after none
+color v, sign '', verbose 0, format short, rest [], after none
+color auto, sign 'them', verbose 1, format short, rest [], after none
+color always, sign '', verbose 0, format short, rest [], after none
+color never, sign '', verbose 0, format short, rest [], after none
+color auto, sign '', verbose 0, format short, rest [main], after []
+color auto, sign '', verbose 0, format short, rest [main,file], after [file]
+color auto, sign '', verbose 0, format short, rest [main,file], after [main,file]
+color auto, sign '', verbose 0, format short, rest [main,file], after none
+color auto, sign '', verbose 0, format short, rest [a,b,--,--color,-v], after [b,--,--color,-v]
+color auto, sign '', verbose 0, format --, rest [x], after none
+log - Shows what happened.
+
+Usage: log [flags] [paths...]
+
+Arguments:
+  paths  What to show
+
+Flags:
+  -c, --color[=<text>]  When to use colors (default: auto)
+  -S, --sign[=<text>]   Who signs it
+  -v, --verbose         Say more
+  -f, --format <text>   How to write each (default: short)
+  -h, --help            Show this help
+Options { color: "always", sign: "", verbose: false, paths: ["x", "y"] }
+[Option::None, Option::Some(["file"])]
+[Option::None, Option::None]
+[Option::Some([]), Option::None]

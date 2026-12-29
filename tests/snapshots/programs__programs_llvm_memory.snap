@@ -114,7 +114,8 @@ file_links: live=0 allocations=24411 bytes=2702711
 file_open: live=0 allocations=548 bytes=22577
 file_system: live=0 allocations=1293 bytes=54645
 filled_inner_array: live=0 allocations=31 bytes=1352
-flags_parse: live=0 allocations=1366 bytes=73309
+flags_optional: live=0 allocations=494 bytes=32872
+flags_parse: live=0 allocations=1366 bytes=73661
 float_bits: live=0 allocations=196 bytes=6024
 fold_from_empty_array: live=0 allocations=23 bytes=1238
 fold_from_empty_array_indexed: live=0 allocations=48 bytes=1999
