@@ -198,6 +198,8 @@ pub enum SyntaxKind {
   GuardStatement,
   /// `test "name" { <block> }`, the block an `AnonymousFunction`; or `test <call>`.
   TestStatement,
+  /// `bench "name" { <block> }`, or `bench <call>`: as a test is.
+  BenchStatement,
   LiteralPattern,
   /// A type, then a name or a pattern, as a part of a pattern
   /// (`error: FileError::NotFound { path }`): the part must have that type.

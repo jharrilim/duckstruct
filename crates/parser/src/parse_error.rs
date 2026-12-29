@@ -33,6 +33,8 @@ pub enum Expectations {
   WithBlock,
   /// A `test` that isn't at the file's top level.
   TestInBlock,
+  /// A `bench` that isn't.
+  BenchInBlock,
   /// Nothing after the `=` of a parameter's default or a named argument.
   ValueAfterEquals,
   /// A key in a map, `[key: value, ...]`, with no value.
@@ -73,6 +75,7 @@ impl ParseError {
       Expectations::WhileState => return "parse::while_state",
       Expectations::WithBlock => return "parse::with_block",
       Expectations::TestInBlock => return "parse::test_in_block",
+      Expectations::BenchInBlock => return "parse::bench_in_block",
       Expectations::ValueAfterEquals | Expectations::MapValue => return "parse::expected",
       Expectations::StructBaseFirst | Expectations::StructBaseValue => return "parse::struct_base",
       _ => {}
@@ -121,6 +124,9 @@ impl ParseError {
         return "a `with let` needs a block, to say how long it lasts".to_string()
       }
       Expectations::TestInBlock => return "a test goes at the top level of a file".to_string(),
+      Expectations::BenchInBlock => {
+        return "a benchmark goes at the top level of a file".to_string()
+      }
       Expectations::ValueAfterEquals => return "expected a value after `=`".to_string(),
       Expectations::MapValue => return "this map's entry has no value".to_string(),
       Expectations::StructBaseFirst => {
@@ -154,6 +160,7 @@ impl ParseError {
       | Expectations::WhileState
       | Expectations::WithBlock
       | Expectations::TestInBlock
+      | Expectations::BenchInBlock
       | Expectations::ValueAfterEquals
       | Expectations::MapValue
       | Expectations::StructBaseFirst
@@ -191,7 +198,9 @@ impl ParseError {
       Expectations::OrPattern => return "not between these patterns".to_string(),
       Expectations::WhileState => return "expected `|state|` before this".to_string(),
       Expectations::WithBlock => return "expected `{` here".to_string(),
-      Expectations::TestInBlock => return "this is inside a block".to_string(),
+      Expectations::TestInBlock | Expectations::BenchInBlock => {
+        return "this is inside a block".to_string()
+      }
       Expectations::ValueAfterEquals => return "expected a value before this".to_string(),
       Expectations::MapValue => return "expected `: value` before this".to_string(),
       Expectations::StructBaseFirst => return "not after another field".to_string(),
@@ -385,6 +394,7 @@ impl ParseError {
       | Expectations::WhileState
       | Expectations::WithBlock
       | Expectations::TestInBlock
+      | Expectations::BenchInBlock
       | Expectations::ValueAfterEquals
       | Expectations::MapValue
       | Expectations::StructBaseFirst

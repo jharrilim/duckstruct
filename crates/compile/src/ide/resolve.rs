@@ -158,6 +158,7 @@ fn declared_by(stmt: &Stmt) -> Vec<(String, TextRange)> {
     | Stmt::Use(_)
     | Stmt::Guard(_)
     | Stmt::Test(_)
+    | Stmt::Bench(_)
     | Stmt::ExportType(_)
     | Stmt::Set(_)
     | Stmt::Expr(_) => Vec::new(),

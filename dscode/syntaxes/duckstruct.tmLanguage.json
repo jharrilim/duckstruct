@@ -138,7 +138,7 @@
         { "name": "storage.modifier.duckstruct", "match": "\\bunsafe(?= *\\{)" },
         { "name": "storage.type.duckstruct", "match": "^ *type(?= +[A-Za-z_])" },
         { "name": "storage.modifier.duckstruct", "match": "(?<=: )(out|take|keep)(?= +[A-Za-z_])" },
-        { "name": "keyword.control.duckstruct", "match": "^test(?= +(\"|[A-Za-z_][A-Za-z0-9_:]*\\())" },
+        { "name": "keyword.control.duckstruct", "match": "^(?:test|bench)(?= +(\"|[A-Za-z_][A-Za-z0-9_:]*\\())" },
         { "name": "keyword.control.duckstruct", "match": "\\bawait\\b|(?<![^.]\\.)\\b(if|else|for|in|while|where|break|match|guard|sync)\\b" },
         { "name": "keyword.control.import.duckstruct", "match": "(?<![^.]\\.)\\b(use|as|mod|root)\\b" },
         { "name": "keyword.operator.word.duckstruct", "match": "\\bis\\b" },

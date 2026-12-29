@@ -450,6 +450,26 @@ error[parse::expected]: expected `{`, found `print`
 error: could not compile `main.ds` due to 1 error
 
 
+==== bench without a block
+error[parse::expected]: expected `{`, found `print`
+ --> main.ds:2:1
+  |
+2 | print(1)
+  | ^^^^^ unexpected `print`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== bench inside a function
+error[parse::bench_in_block]: a benchmark goes at the top level of a file
+ --> main.ds:2:3
+  |
+2 |   bench "adds" { 1 }
+  |   ^^^^^ this is inside a block
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== test inside a function
 error[parse::test_in_block]: a test goes at the top level of a file
  --> main.ds:2:3

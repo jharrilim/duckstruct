@@ -234,6 +234,50 @@ a.ds
   );
 }
 
+/// Benchmarks are part of neither a program nor its tests, and the editor checks them.
+#[test]
+fn benchmarks_are_left_out() {
+  let dir = dir(&[
+    (
+      "a.ds",
+      "use bench::{ hidden }
+f half(n: i32) = hidden(n) / 2
+print(\"ran\")
+bench \"with a mistake\" { half(nope) }
+bench half(\"four\")
+test \"halves\" { assert(half(4) == 2) }
+",
+    ),
+    ("b.ds", "bench \"alone\" { 1 + 1 }\n"),
+  ]);
+  for target in targets() {
+    let (text, code) = ds_test(dir.path(), target, &[]);
+    assert!(text.contains("a.ds\n  ok  halves\n"), "{}", text);
+    assert!(
+      text.contains("1 passed") && !text.contains("b.ds"),
+      "{}",
+      text
+    );
+    assert_eq!(code, 0, "{}", text);
+  }
+  let run = |args: &[&str]| {
+    let out = Command::new(env!("CARGO_BIN_EXE_ds"))
+      .args(args)
+      .current_dir(dir.path())
+      .env("NO_COLOR", "1")
+      .env("DUCKSTRUCT_CACHE", dir.path().join("cache"))
+      .output()
+      .unwrap();
+    String::from_utf8(out.stdout).unwrap()
+  };
+  for target in targets() {
+    assert_eq!(run(&["run", "a.ds", "--target", target]), "ran\n");
+  }
+  let said = run(&["check", "--json", "a.ds"]);
+  assert!(said.contains("`nope`"), "{}", said);
+  assert!(said.contains("type::argument"), "{}", said);
+}
+
 #[test]
 fn a_project_has_its_tests_found() {
   let project = "entrypoint = \"src/main.ds\"\n";

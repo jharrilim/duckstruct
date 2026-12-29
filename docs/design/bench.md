@@ -1,6 +1,7 @@
 # Benchmarks: `ds bench`
 
-Status: step 1 is built: the `bench` module, with `hidden`. The rest is designed.
+Status: steps 1 and 2 are built: the `bench` module, with `hidden`, and the syntax. There's no `ds bench` yet, so a
+benchmark is only checked, in an editor. The rest is designed.
 
 ## Goal
 
@@ -137,8 +138,9 @@ And the machine is noisy: one unchanged loop took 150 to 260 ns in three runs of
 
 ## How it's built
 
-- **Parser to HIR.** A `BenchStatement` beside `TestStatement`, sharing its parsing. `Tests` in
-  `crates/hir/src/db.rs` says which of the two is run, and `RUN_TESTS` gets a counterpart. The build's fingerprint has
+- **Parser to HIR.** A `BenchStatement` beside `TestStatement`, sharing its parsing and its type in the AST
+  (`Stmt::Bench`). HIR leaves it out but where it's checked (`lower_bench`). For `ds bench`, `Tests` in
+  `crates/hir/src/db.rs` is to say which of the two is run, and `RUN_TESTS` gets a counterpart. The build's fingerprint has
   `output.tests` in its key, which has to tell all three apart too.
 - **The runner** is `testing`'s: turns, groups, and starting again after a failure. A bench is a case whose
   body is the timing loop, and which prints a line more, with its samples. A test added in a run of benches is an error that
@@ -151,7 +153,8 @@ And the machine is noisy: one unchanged loop took 150 to 260 ns in three runs of
 
 1. **`hidden`,** with the module. Built: see below. Programs in `tests/programs` for each kind of value, on both backends, and tests that read
    the LLVM IR: the work of each row in the table above is still there, inside the loop.
-2. **Syntax:** parser, AST, formatter, HIR, the editor's checking and highlighting.
+2. **Syntax:** parser, AST, formatter, HIR, the editor's checking and highlighting. Built. The grammar in
+   [tree-sitter-duckstruct](https://github.com/jharrilim/tree-sitter-duckstruct), a repository of its own, needs it too.
 3. **Sharing `ds test`'s runner,** with no change to what it does.
 4. **`ds bench`,** the timing loop and `bench::known`. Tests check what's run and how it's reported, never a time.
 5. **Docs:** a page beside Testing, one for the module, the CLI page and `ds skill`'s cheatsheet.

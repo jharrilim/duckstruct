@@ -40,6 +40,15 @@ fn tests() {
 }
 
 #[test]
+fn benchmarks() {
+  check(
+    "bench   \"a\"   {half( 4 )\nb}\nbench \"b\" { }\nbench group( \"x\" ,f(){ case(\"a\",f()=c) })",
+    "bench \"a\" {\n  half(4)\n  b\n}\nbench \"b\" {}\nbench group(\"x\", f() { case(\"a\", f() = c) })\n",
+  );
+  unchanged("// Before\nbench \"a\" {\n  // In it\n  b\n}\n");
+}
+
+#[test]
 fn spaces() {
   check(
     "let  a=1+2*-b\nlet c :number= ! d&&e[ 0 ]. g( 1,2 )?\nlet r = 1 .. n\nlet t=x  is  number",

@@ -152,7 +152,7 @@ impl<'l, 'input> Parser<'l, 'input> {
   pub(crate) fn parse(mut self) -> Vec<Event> {
     let root_marker = self.start();
     while self.source.peek_kind().is_some() {
-      if self.source.at_test() {
+      if self.source.at_test() || self.source.at_bench() {
         test_stmt(&mut self);
       } else {
         stmt(&mut self);

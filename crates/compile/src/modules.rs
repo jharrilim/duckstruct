@@ -193,12 +193,13 @@ pub fn check_linked(
   let in_tests: Vec<_> = program
     .stmts()
     .filter_map(|stmt| match stmt {
-      ast::Stmt::Test(test) => Some(test.span()),
+      ast::Stmt::Test(test) | ast::Stmt::Bench(test) => Some(test.span()),
       _ => None,
     })
     .collect();
   let mut tycheck = check_linked_module(program, label, imports, modules, backend, for_js, tests);
-  // What's known of a test's values is the point of it, rather than a mistake.
+  // What's known of a test's values is the point of it, rather than a mistake. (Of a benchmark's
+  // it's for `ds bench` to say.)
   tycheck.diagnostics.bundle.items.retain(|d| {
     d.code != "type::unreachable_case" || !in_tests.iter().any(|t| t.contains_range(d.span))
   });

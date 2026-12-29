@@ -166,7 +166,8 @@ pub struct Database {
   pub(crate) asserted: data_structures::FxHashSet<DatabaseIdx>,
 }
 
-/// What becomes of a file's tests, `test "name" { ... }`, when it's lowered.
+/// What becomes of a file's tests, `test "name" { ... }`, when it's lowered. Its benchmarks are
+/// left out but where they're checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tests {
   /// They're left out: it's a program to run, or a module.
@@ -917,6 +918,9 @@ impl Database {
     if let ast::Stmt::Test(test) = ast {
       return self.lower_test(test);
     }
+    if let ast::Stmt::Bench(bench) = ast {
+      return self.lower_bench(bench);
+    }
     if let ast::Stmt::Extern(block) = ast {
       if block.is_js() {
         self.has_extern_js = true;
@@ -1527,10 +1531,11 @@ impl Database {
         }))
       }
       // Only at the top level (`lower_stmts`).
-      // (Tests are lowered before this, as several.)
+      // (Tests and benchmarks are lowered before this, as several.)
       // An `export type` is read before (`check_foreign_names`): it defines nothing.
       ast::Stmt::EnumDef(_)
       | ast::Stmt::Test(_)
+      | ast::Stmt::Bench(_)
       | ast::Stmt::Extern(_)
       | ast::Stmt::ExportType(_) => return None,
       ast::Stmt::StructDef(ast) => {
@@ -2247,6 +2252,14 @@ impl Database {
       *args = vec![name, body];
     }
     vec![Stmt::Expr(call)]
+  }
+
+  /// A benchmark, for an editor to check: it's part of neither the program nor its tests.
+  fn lower_bench(&mut self, bench: ast::stmt::TestStatement) -> Vec<Stmt> {
+    match self.tests {
+      Tests::Checked => self.lower_test(bench),
+      Tests::LeftOut | Tests::Run => Vec::new(),
+    }
   }
 
   /// The call `name.close()`, as if written where `name` is.

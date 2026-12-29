@@ -47,6 +47,11 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
     test_stmt(p);
     return None;
   }
+  if p.source.at_bench() {
+    p.report(crate::parse_error::Expectations::BenchInBlock);
+    test_stmt(p);
+    return None;
+  }
   let r = match p.peek() {
     Some(TokenKind::Use) => Some(parsers::use_stmt(p)),
     Some(TokenKind::Pub) if p.source.opaque_struct_at(1) => Some(parsers::struct_definition(p)),
@@ -97,7 +102,7 @@ fn set_stmt(p: &mut Parser, target: CompletedMarker) -> CompletedMarker {
   m.complete(p, SyntaxKind::SetStatement)
 }
 
-/// `test "name" { ... }`, or `test describe(...)`, at a file's top level.
+/// `test "name" { ... }`, or `test describe(...)`, at a file's top level; or either of `bench`.
 pub(super) fn test_stmt(p: &mut Parser) {
   parsers::test_stmt(p);
   end_stmt(p);
