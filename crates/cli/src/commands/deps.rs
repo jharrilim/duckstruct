@@ -22,7 +22,7 @@ fn fetch(root: &Path, unlock: &Unlock) -> Result<(), String> {
     n => println!("{n} dependencies ready"),
   }
   if let Some(top) = workspace::root_of(root)? {
-    for member in workspace::projects(&top)?.iter().skip(1) {
+    for member in workspace::projects(&top)?.iter().filter(|p| **p != top) {
       let own = member.join(deps::LOCK_FILENAME);
       if own.exists() {
         eprintln!(

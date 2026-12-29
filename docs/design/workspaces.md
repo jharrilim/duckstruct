@@ -87,7 +87,7 @@ What didn't:
 
 | | Chosen | Instead of |
 |---|---|---|
-| **The top** | a project, with `[workspace]` in its manifest | a manifest of another kind, only for a workspace |
+| **The top** | a manifest with `[workspace]`: a project, or with no `entrypoint` only the list | a manifest of another kind, only for a workspace |
 | **Members** | a list of folders | globs; finding every `duckstruct.toml` |
 | **Using a member** | `[dependencies]`, as now | members seeing each other without saying so |
 | **Using what a member builds** | a dependency with `artifact = "js"`, then `use web` | a step before the build, and reading files when the server runs |
@@ -97,9 +97,12 @@ What didn't:
 | **Settings** | `[fmt]` and `[profile]` at the top, which a member can change key by key | only in one place |
 | **Code for both backends** | `kind = "modules"` | working it out from what uses it |
 
-- **The top is a project.** There's one kind of `duckstruct.toml`, and `entrypoint` stays required.
-  `[workspace]` is one more optional section, so nothing that reads a manifest has to ask which kind
-  it has. Commands mean what they do in Cargo when there's a package at the top.
+- **The top needn't be a project.** There's still one kind of `duckstruct.toml`: `entrypoint` can
+  be left out where there's a `[workspace]`, for a repository with no main project (Cargo's virtual
+  workspace). Then it may only have `[workspace]`, `[fmt]` and `[profile]`, `ds test` and
+  `ds compile` there are about every member, and `projects` leaves the top out. What builds one
+  project asks `manifest::entry_path`, which says to name a member. Commands mean what they do in
+  Cargo.
 - **Members are listed.** The error for a folder that's gone, or has no `duckstruct.toml`, can name
   the line to change. A project inside the folder that isn't listed isn't a member, and works as it
   does now: a repository's `examples/` needn't join. A member is inside the top's folder, as the
@@ -321,9 +324,5 @@ for any project inside another.
 - **`[workspace.dependencies]`**, so a git dependency's version is written once:
   `text = { workspace = true }`. The lockfile already keeps members on one commit, so this only
   saves typing.
-- **A folder of a git repository** as a dependency (`dir = "shared"`), already in
-  [dependencies.md](dependencies.md)'s "Later". Until then others can depend only on the project at
-  the top.
-- **A top that isn't a project**, as Cargo's virtual workspaces, for a repository with no main one.
 - **Globs** in `members`, and building members at the same time.
 - **Smaller JavaScript**, and compressed copies for a server to send.
