@@ -21,8 +21,8 @@ f visit(name: string, json: string) = {
 
 for v in [["a", "{\"text\": \"one\"}"], ["b", "nope"]] |0| |n| {
   match visit(v[0], v[1]).await {
-    Result::Ok { value } => print(value),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value),
+    Result::Err(error) => print(error.message()),
   }
   n + 1
 }

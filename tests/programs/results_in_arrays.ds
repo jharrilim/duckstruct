@@ -15,13 +15,13 @@ impl Error for Why {
 struct Out { text: string, n: number }
 
 f told(r: Result<Out, Why>): string = match r {
-  Result::Ok { value } => value.text + value.n,
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value.text + value.n,
+  Result::Err(error) => error.message(),
 }
 
 f plain(n: number): Result<Out, Why> =
-  if n > 1 { Result::Err { error: Why::Missing { name: "m${n}" } } }
-  else { Result::Ok { value: Out { text: "fine", n } } }
+  if n > 1 { Result::Err(Why::Missing { name: "m${n}" }) }
+  else { Result::Ok(Out { text: "fine", n }) }
 
 print("a loop's array")
 let a = for i in 0..4 { plain(i) }
@@ -47,8 +47,8 @@ print(told(o.left) + " " + told(o.right))
 
 print("first called with a known number")
 f open(n): Result<Out, Why> =
-  if n > 1 { Result::Err { error: Why::Missing { name: "open" } } }
-  else { Result::Ok { value: Out { text: "opened", n } } }
+  if n > 1 { Result::Err(Why::Missing { name: "open" }) }
+  else { Result::Ok(Out { text: "opened", n }) }
 print(told(open(0)))
 let c = for i in 0..3 { open(i) }
 for r in c { print(told(r)) }
@@ -64,8 +64,8 @@ for r in d { print(told(r)) }
 print("a function in a block")
 f local(k: number, name: string) {
   let inner = f(n: number): Result<Out, Why> =
-    if n > 0 { Result::Err { error: Why::Failed { name, code: "!" } } }
-    else { Result::Ok { value: Out { text: name, n } } }
+    if n > 0 { Result::Err(Why::Failed { name, code: "!" }) }
+    else { Result::Ok(Out { text: name, n }) }
   let all = for i in 0..k { inner(i) }
   for r in all { print(told(r)) }
 }
@@ -73,8 +73,8 @@ local(2, "inner")
 
 print("functions that fail in their own ways")
 f worse(n: number): Result<Out, Why> =
-  if n > 1 { Result::Err { error: Why::Failed { name: "w", code: "${n}" } } }
-  else { Result::Ok { value: Out { text: "good", n } } }
+  if n > 1 { Result::Err(Why::Failed { name: "w", code: "${n}" }) }
+  else { Result::Ok(Out { text: "good", n }) }
 let g = for i in 0..4 { if i % 2 == 0 { plain(i) } else { worse(i) } }
 for r in g { print(told(r)) }
 
@@ -87,8 +87,8 @@ rows(4)
 
 print("options")
 f some(n: number): Option<Why> =
-  if n > 1 { Option::Some { value: Why::Missing { name: "s${n}" } } } else { Option::None }
+  if n > 1 { Option::Some(Why::Missing { name: "s${n}" }) } else { Option::None }
 let k = for i in 0..4 { some(i) }
 for s in k {
-  print(match s { Option::Some { value } => value.message(), Option::None => "none" })
+  print(match s { Option::Some(value) => value.message(), Option::None => "none" })
 }

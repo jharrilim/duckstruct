@@ -17,8 +17,8 @@ print(gadget.info())
 print(for e in ends { e.is_in() })
 
 f show(r: Result<bytes, UsbError>): string = match r {
-  Result::Ok { value } => value.to_hex(),
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value.to_hex(),
+  Result::Err(error) => error.message(),
 }
 
 // Its interface is claimed first.

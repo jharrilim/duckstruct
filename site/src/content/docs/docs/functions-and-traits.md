@@ -409,7 +409,7 @@ print(show(3))                                      // the number 3
 
 Each type parameter stands for one type at a call: `same(1, "x")` is an error, since
 `T` can't be both `number` and `string`. Two variants of one enum are one type, the enum:
-`same(Option::None, Option::Some { value: 1 })` is fine. A declared result like `Pair<B, A>` is checked
+`same(Option::None, Option::Some(1))` is fine. A declared result like `Pair<B, A>` is checked
 at each call, with the parameters' types in place.
 
 In the function's body, a type parameter is the type the call gives it, so what's made there
@@ -423,7 +423,7 @@ f passed_on<T>(x: T): Task<Option<T>> = {
   line.send(x)
   line.recv().await
 }
-print(passed_on("quack").await)   // Option::Some { value: "quack" }
+print(passed_on("quack").await)   // Option::Some("quack")
 ```
 
 A function that calls itself has to end up at types it has been called with before.

@@ -1,5 +1,5 @@
 (100, 50, Option::None)
-(true, Option::Some { value: true }, false)
+(true, Option::Some(true), false)
 ("#ff0000", [255, 0, 0, 255], [0, 0, 0, 0])
 ([0, 0, 0, 0], [255, 0, 0, 255])
 (2, 2, 20, false)

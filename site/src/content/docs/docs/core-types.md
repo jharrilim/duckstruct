@@ -306,13 +306,13 @@ combination has to be covered:
 
 ```duckstruct
 f both(a: Option<i32>, b: Option<i32>): string = match (a, b) {
-  (Option::Some { value: x }, Option::Some { value: y }) => "both: ${x + y}",
-  (Option::Some { value }, Option::None) => "first: ${value}",
-  (Option::None, Option::Some { value }) => "second: ${value}",
+  (Option::Some(x), Option::Some(y)) => "both: ${x + y}",
+  (Option::Some(value), Option::None) => "first: ${value}",
+  (Option::None, Option::Some(value)) => "second: ${value}",
   (Option::None, Option::None) => "neither",
 }
 
-print(both(Option::Some { value: 1 }, Option::None))   // first: 1
+print(both(Option::Some(1), Option::None))   // first: 1
 ```
 
 Reach for a [struct](#structs) when the parts deserve names, and a tuple for a pair that's
@@ -384,6 +384,35 @@ print(average([1.0, 2.0, 6.0]))   // 3
 ```
 
 Only a type of the top level can be [read from JSON](../reference/json/) or a database's rows.
+
+### Fields without names
+
+A struct can have its fields' types alone, in brackets: a tuple struct. It's built by its name, like a call, and its
+fields are read by position, as a [tuple](#tuples)'s are:
+
+```duckstruct
+struct Meters(f64)
+struct Pair<A, B>(A, B)
+
+let height = Meters(2.5)
+print(height)       // Meters(2.5)
+print(height.0)     // 2.5
+
+let Meters(m) = height
+let Pair(name, count) = Pair("ducks", 3)
+print("${m} ${name} ${count}")   // 2.5 ducks 3
+
+f total(Meters(a), Meters(b)) = Meters(a + b)
+print(total(height, Meters(1)))   // Meters(3.5)
+```
+
+It suits one value that shouldn't be mixed up with others of its type: a `Meters` isn't a number, nor a struct of
+another name. When the parts deserve names, give them some. A pattern gives each field a name, or `_`, so it has as many
+parts as the struct has fields. It can be in a `let`, a `for`, a parameter or a `match`.
+
+- It has at least one field, and none can have a [default](#default-values).
+- `Meters` alone isn't a function: to give one, write `f(x) = Meters(x)`.
+- As [JSON](../reference/json/#reading-into-your-own-types), one with a single field is that value, and others are an array.
 
 ### Changing some fields
 
@@ -467,6 +496,24 @@ covers all of its variants. Error messages write a value that can be any of an e
 variants by the enum's name (`Shape`, `Result<number, string>`), and one that can only be
 some of them by those variants.
 
+A variant's fields can go [without names](#fields-without-names) too, so that each `match` picks its own:
+
+```duckstruct
+enum Reading {
+  Celsius(number),
+  Range(number, number),
+  Broken,
+}
+
+f show(r: Reading): string = match r {
+  Reading::Celsius(degrees) => "${degrees} degrees",
+  Reading::Range(low, high) => "${low} to ${high}",
+  Reading::Broken => "no reading",
+}
+
+print(show(Reading::Range(3, 9)))   // 3 to 9
+```
+
 `Result` and `Option` are enums every program has; see [Errors](../errors/).
 
 ## Generic types
@@ -476,19 +523,19 @@ use them as field types:
 
 ```duckstruct
 struct Pair<A, B> { first: A, second: B }
-enum Option<T> { Some { value: T }, None }
+enum Option<T> { Some(T), None }
 
 f swap(p) = Pair { first: p.second, second: p.first }
 f describe(o: Option<number>) {
   match o {
-    Option::Some { value } => "got " + value,
+    Option::Some(value) => "got " + value,
     Option::None => "nothing",
   }
 }
 
 let p = Pair { first: 1, second: "a" }   // a Pair<i32, string>
 print(swap(p).first)                     // a
-print(describe(Option::Some { value: 3 }))
+print(describe(Option::Some(3)))
 print(describe(Option::None))
 ```
 

@@ -41,9 +41,9 @@ file, which `load` treats as nothing saved; any other error goes on out with `?`
 let store = "notes.json"
 
 f load() = match read(store).await {
-  Result::Ok { value } => Saved::decode(value)?,
-  Result::Err { error: FileError::NotFound { path } } => Saved { next: 1, notes: [] },
-  Result::Err { error } => Result::Err { error }?,
+  Result::Ok(value) => Saved::decode(value)?,
+  Result::Err(FileError::NotFound { path }) => Saved { next: 1, notes: [] },
+  Result::Err(error) => Result::Err(error)?,
 }
 
 f save(saved: Saved) = write(store, Saved::encode(saved)).await?
@@ -71,7 +71,7 @@ f one(req: Request) {
   let id = req.param("id")
   let saved = load().await?
   match saved.notes.find(f(n: Note) = n.id == id) {
-    Option::Some { value } => json(200, value),
+    Option::Some(value) => json(200, value),
     Option::None => text(404, "no note " + id),
   }
 }
@@ -84,8 +84,8 @@ mistake, so it gets a 400 saying what's wrong, rather than going out with `?` as
 struct NewNote { title: string }
 
 f create(req: Request) = match NewNote::decode(req.text()?) {
-  Result::Err { error } => text(400, error.message()),
-  Result::Ok { value } => {
+  Result::Err(error) => text(400, error.message()),
+  Result::Ok(value) => {
     let saved = load().await?
     let note = Note { id: "${saved.next}", title: value.title, done: false }
     save(Saved { next: saved.next + 1, notes: saved.notes.push(note) }).await?
@@ -120,7 +120,7 @@ f logged(req: Request) {
 f json_bodies(req: Request) =
   if req.method != "POST" { req }
   else match req.header("content-type") {
-    Option::Some { value } => if value.starts_with("application/json") { req } else { text(415, "send JSON") },
+    Option::Some(value) => if value.starts_with("application/json") { req } else { text(415, "send JSON") },
     Option::None => text(415, "send JSON"),
   }
 ```
@@ -161,9 +161,9 @@ let store = "notes.json"
 
 // What's saved so far; nothing, before the first note.
 f load() = match read(store).await {
-  Result::Ok { value } => Saved::decode(value)?,
-  Result::Err { error: FileError::NotFound { path } } => Saved { next: 1, notes: [] },
-  Result::Err { error } => Result::Err { error }?,
+  Result::Ok(value) => Saved::decode(value)?,
+  Result::Err(FileError::NotFound { path }) => Saved { next: 1, notes: [] },
+  Result::Err(error) => Result::Err(error)?,
 }
 
 f save(saved: Saved) = write(store, Saved::encode(saved)).await?
@@ -177,14 +177,14 @@ f one(req: Request) {
   let id = req.param("id")
   let saved = load().await?
   match saved.notes.find(f(n: Note) = n.id == id) {
-    Option::Some { value } => json(200, value),
+    Option::Some(value) => json(200, value),
     Option::None => text(404, "no note " + id),
   }
 }
 
 f create(req: Request) = match NewNote::decode(req.text()?) {
-  Result::Err { error } => text(400, error.message()),
-  Result::Ok { value } => {
+  Result::Err(error) => text(400, error.message()),
+  Result::Ok(value) => {
     let saved = load().await?
     let note = Note { id: "${saved.next}", title: value.title, done: false }
     save(Saved { next: saved.next + 1, notes: saved.notes.push(note) }).await?
@@ -211,7 +211,7 @@ f logged(req: Request) {
 f json_bodies(req: Request) =
   if req.method != "POST" { req }
   else match req.header("content-type") {
-    Option::Some { value } => if value.starts_with("application/json") { req } else { text(415, "send JSON") },
+    Option::Some(value) => if value.starts_with("application/json") { req } else { text(415, "send JSON") },
     Option::None => text(415, "send JSON"),
   }
 
@@ -227,8 +227,8 @@ f call(method: string, path: string, body: string) {
   let headers = [Pair { name: "Content-Type", value: "application/json" }]
   let req = Request { method, target: path, path, query: [], headers, body: body.to_bytes(), params: [], remote: "test" }
   match notes.handler()(req).await {
-    Result::Ok { value } => print("  " + value.status + " " + value.body.to_text_lossy()),
-    Result::Err { error } => print("  error: " + error.message()),
+    Result::Ok(value) => print("  " + value.status + " " + value.body.to_text_lossy()),
+    Result::Err(error) => print("  error: " + error.message()),
   }
 }
 

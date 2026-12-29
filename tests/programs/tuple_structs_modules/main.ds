@@ -1,0 +1,15 @@
+// A module's tuple structs, built and taken apart by path and by name.
+use units
+use units::{ Meters, Reading }
+let a = units::Meters(2.5)
+let Meters(x) = a
+let units::Meters(y) = Meters(1)
+print(x + y)
+f show(r: Reading<f64>): string = match r {
+  Reading::Good(value) => "good ${value}",
+  units::Reading::Bad(why) => why,
+}
+print(show(units::Reading::Good(3)))
+print(show(Reading::Bad("broken")))
+print(units::next(units::id(4)))
+for units::Meters(m) in [a, Meters(0.5)] { print(m) }

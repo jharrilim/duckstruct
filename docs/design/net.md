@@ -31,7 +31,7 @@ f fetch(host: string): Task<Result<string, NetError>> {
 f serve(conn: Connection) {
   let line = await conn.read_line()?
   match line {
-    Option::Some { value } => await conn.write_text("you said: ${value}\n")?,
+    Option::Some(value) => await conn.write_text("you said: ${value}\n")?,
     Option::None => 0,
   }
   conn.close()

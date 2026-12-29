@@ -9,17 +9,17 @@ use url
 struct Duck { name: string, quacks: number }
 
 f shown(r: Result<Response, HttpError>): string = match r {
-  Result::Ok { value } => "${value.status} ${value.body.to_text_lossy()}",
-  Result::Err { error } => "error: ${error.message()}",
+  Result::Ok(value) => "${value.status} ${value.body.to_text_lossy()}",
+  Result::Err(error) => "error: ${error.message()}",
 }
 
 f echoed(req: Request): Response {
   let kind = match req.header("content-type") {
-    Option::Some { value } => value,
+    Option::Some(value) => value,
     Option::None => "no type",
   }
   let extra = match req.header("x-duck") {
-    Option::Some { value } => value,
+    Option::Some(value) => value,
     Option::None => "no duck",
   }
   text(
@@ -33,7 +33,7 @@ let address = listener.address()
 let serving = Server {}
   .get("/hello/:name", f(req: Request) = text(200, "hello, " + req.param("name")))
   .get("/host", f(req: Request) = text(200, match req.header("host") {
-    Option::Some { value } => if value == address { "the host" } else { "another host" },
+    Option::Some(value) => if value == address { "the host" } else { "another host" },
     Option::None => "no host",
   }))
   .get("/*", echoed)
@@ -73,7 +73,7 @@ let marked = client
 print(shown(marked.get("/marked").await))
 print(shown(marked.post("/marked", duck).await))
 let res = client.get("/seen").await?
-print(match res.header("x-seen") { Option::Some { value } => value, Option::None => "no" })
+print(match res.header("x-seen") { Option::Some(value) => value, Option::None => "no" })
 print(res.text()?)
 
 // An answer is an answer, whatever its status, and `HEAD`'s has no body.
@@ -91,7 +91,7 @@ f reply_once(listener: Listener, reply: string, ends: boolean) {
   let conn = listener.accept().await?
   let asked = while true |""| |line| {
     match conn.read_line().await? {
-      Option::Some { value } => if value == "" { break line } else { value },
+      Option::Some(value) => if value == "" { break line } else { value },
       Option::None => break line,
     }
   }
@@ -155,7 +155,7 @@ f timed(reply: string): Task<Result<boolean, NetError>> {
   let got = Client { timeout: 200 }.get("http://" + raw.address()).await
   raw.close()
   match got {
-    Result::Err { error: HttpError::Network { error: NetError::TimedOut { address } } } => true,
+    Result::Err(HttpError::Network { error: NetError::TimedOut { address } }) => true,
     _ => false,
   }
 }

@@ -1,4 +1,4 @@
 Preferences { dark: false, high_contrast: false, text_scale: 1 }
 (turn dark, with more contrast)
-Option::Some { value: Event::PreferencesChanged { preferences: Preferences { dark: true, high_contrast: true, text_scale: 1 } } }
+Option::Some(Event::PreferencesChanged { preferences: Preferences { dark: true, high_contrast: true, text_scale: 1 } })
 Preferences { dark: false, high_contrast: false, text_scale: 1 }

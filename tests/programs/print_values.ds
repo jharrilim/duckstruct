@@ -9,8 +9,8 @@ struct Node { value: string, next: Option<Node> }
 struct Held<T> { value: T }
 struct Input { n: number, s: string, on: boolean, words: [string], colors: [Color], list: Node, m: Map<string, [number]> }
 let input = match Input::decode("{\"n\": 3, \"s\": \"a\\\"b\\\\c\\nd\\te\\r\${x} \$ é\", \"on\": true, \"words\": [\"x\", \"\"], \"colors\": [\"Red\", {\"type\": \"Rgb\", \"r\": 1, \"g\": 2}], \"list\": {\"value\": \"a\", \"next\": {\"value\": \"b\"}}, \"m\": {\"k\": [1], \"\": []}}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, s: error.message(), on: false, words: [], colors: [], list: Node { value: "", next: Option::None }, m: [:] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, s: error.message(), on: false, words: [], colors: [], list: Node { value: "", next: Option::None }, m: [:] },
 }
 let { n, s, on, words, colors, list, m } = input
 

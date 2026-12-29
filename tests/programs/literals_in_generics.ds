@@ -2,22 +2,22 @@
 struct Pair<T> { x: T, y: [T] }
 struct Holder { size: Option<u32>, at: Result<u8, string> }
 
-let a: Option<u32> = Option::Some { value: 4000000000 }
+let a: Option<u32> = Option::Some(4000000000)
 print(a)
-let h = Holder { size: Option::Some { value: 1 }, at: Result::Ok { value: 200 } }
+let h = Holder { size: Option::Some(1), at: Result::Ok(200) }
 print(h)
 
 f half(of: Option<f64>): f64 = match of {
-  Option::Some { value } => value / 2,
+  Option::Some(value) => value / 2,
   Option::None => 0.0,
 }
-print(half(Option::Some { value: 5 }))
+print(half(Option::Some(5)))
 
 let p: Pair<f32> = Pair { x: 1, y: [2, 3] }
 print(p.x / 2f32)
 f within(x: Option<Option<u8>>) = x
-print(within(Option::Some { value: Option::Some { value: 3 } }))
+print(within(Option::Some(Option::Some(3))))
 
 // With nothing asked for, it's an `i32`, as it is by itself.
-let b = Option::Some { value: 7 }
+let b = Option::Some(7)
 print(b.expect("a number") / 2)

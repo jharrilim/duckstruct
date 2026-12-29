@@ -32,18 +32,18 @@ let path = env("DATA")
 
 // What was saved, if anything was.
 let saved = match path {
-  Option::Some { value } => match disk::load(value).await {
-    Result::Ok { value: index } => index,
-    Result::Err { error } => stop(error),
+  Option::Some(value) => match disk::load(value).await {
+    Result::Ok(index) => index,
+    Result::Err(error) => stop(error),
   },
   Option::None => Option::None,
 }
 
 // What the setting `name` is, if it's set: a whole number from 1 to `most`.
 f number(name: string, most: number): Option<i32> = match env(name) {
-  Option::Some { value } => match value.to_number() {
-    Option::Some { value: n } where n >= 1 && n <= most && n % 1 == 0 => {
-      Option::Some { value: n as i32 }
+  Option::Some(value) => match value.to_number() {
+    Option::Some(n) where n >= 1 && n <= most && n % 1 == 0 => {
+      Option::Some(n as i32)
     },
     _ => stop("${name} must be a whole number from 1 to ${most}"),
   },
@@ -55,29 +55,29 @@ let wanted = number("DIMENSIONS", 65536)
 
 // How many threads answer requests.
 let count = match number("THREADS", 256) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => processors(),
 }
 
 let index = match (saved, wanted) {
-  (Option::Some { value: index }, Option::Some { value: n }) where index.dimensions != n => {
+  (Option::Some(index), Option::Some(n)) where index.dimensions != n => {
     stop("DIMENSIONS is ${n}, but the vectors saved have ${index.dimensions} numbers")
   },
-  (Option::Some { value: index }, _) => index,
-  (_, Option::Some { value: n }) => index::empty(n),
+  (Option::Some(index), _) => index,
+  (_, Option::Some(n)) => index::empty(n),
   _ => index::empty(384),
 }
 
 // A host that runs the server says which port to use in `PORT`, and connects from outside,
 // so it listens on every address. Otherwise only this machine can connect.
 let address = match env("PORT") {
-  Option::Some { value } => "0.0.0.0:" + value,
+  Option::Some(value) => "0.0.0.0:" + value,
   Option::None => "127.0.0.1:8080",
 }
 
 let db = store(index)
 let to = match path {
-  Option::Some { value } => Option::Some { value: saver(db, value) },
+  Option::Some(value) => Option::Some(saver(db, value)),
   Option::None => Option::None,
 }
 print("listening on http://${address}, with ${index::count(index)} vectors of ${index.dimensions} numbers")

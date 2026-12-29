@@ -47,7 +47,7 @@ print((
   sheet.disabled,
   sheet.media.length,
 ))
-print(match sheet.owner_node { Option::Some { value } => value == style, _ => false })
+print(match sheet.owner_node { Option::Some(value) => value == style, _ => false })
 
 for rule in sheet.css_rules {
   match rule {
@@ -84,7 +84,7 @@ p.text_content = "text"
 body.append(p)
 print(window.get_computed_style(p).color)
 match sheet.css_rules.item(0) {
-  Option::Some { value: CSSStyleRule first } => {
+  Option::Some(CSSStyleRule first) => {
     first.style.color = "blue"
     first.selector_text = "p, q"
     print(first.css_text)
@@ -99,7 +99,7 @@ sheet.disabled = true
 print(window.get_computed_style(p).color)
 sheet.disabled = false
 print(match attempt(f() = sheet.insert_rule("not a rule")) {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   Result::Ok => "a rule",
 })
 
@@ -147,12 +147,11 @@ map.set("width", CSSUnitValue::new(20, "px"))
 map.set("display", CSSKeywordValue::new("inline-block"))
 print((map.size, map.has("width"), p.style.width))
 match map.get("width") {
-  Option::Some { value: CSSUnitValue width } =>
-    print((width.value, width.unit, width.to("in").value > 0.2)),
+  Option::Some(CSSUnitValue width) => print((width.value, width.unit, width.to("in").value > 0.2)),
   _ => print("none"),
 }
 match p.computed_style_map().get("display") {
-  Option::Some { value } => print(value.to_string()),
+  Option::Some(value) => print(value.to_string()),
   _ => print("none"),
 }
 map.append("background-image", "none")
@@ -192,5 +191,5 @@ let face = FontFace::new("Pond", "url(none.woff)", { weight: "700", display: "sw
 print((face.family, face.weight, face.style, face.status, face.display))
 document.fonts.add(face)
 print((document.fonts.has(face), document.fonts.size > 0, document.fonts.check("12px serif")))
-print(match await face.load() { Result::Err { error } => error.name, Result::Ok => "loaded" })
+print(match await face.load() { Result::Err(error) => error.name, Result::Ok => "loaded" })
 print((face.status, document.fonts.delete(face), document.fonts.has(face)))

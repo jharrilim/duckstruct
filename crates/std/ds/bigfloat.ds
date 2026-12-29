@@ -179,8 +179,8 @@ impl BigFloat {
   f parse(text: string, precision: i32 = 256): Result<BigFloat, BigFloatError> = {
     let bits = __checked(precision)
     match __scanned(text, 300000000) {
-      Result::Ok { value: (units, places) } => Result::Ok { value: __times_ten_to(units, 0, -places, bits) },
-      Result::Err { error } => Result::Err { error: BigFloatError { reason: error.reason, at: error.at } },
+      Result::Ok((units, places)) => Result::Ok(__times_ten_to(units, 0, -places, bits)),
+      Result::Err(error) => Result::Err(BigFloatError { reason: error.reason, at: error.at }),
     }
   }
 
@@ -189,7 +189,7 @@ impl BigFloat {
     let bits = __checked(precision)
     if x.is_finite() {
       let (part, exponent) = x.frexp()
-      Option::Some { value: __fitted(BigInt::of(part.ldexp(53) as i64), exponent - 53, bits) }
+      Option::Some(__fitted(BigInt::of(part.ldexp(53) as i64), exponent - 53, bits))
     }
     else { Option::None }
   }
@@ -302,7 +302,7 @@ impl BigFloat {
     }
     else {
       match whole {
-        Option::Some { value } => __power(self.with_precision(precision + __guard + 64), value).with_precision(precision),
+        Option::Some(value) => __power(self.with_precision(precision + __guard + 64), value).with_precision(precision),
         Option::None => {
           if self.units.sign() < 0 { __stop("BigFloat.pow needs a whole exponent for a number below 0, not ${by}") }
           (self.with_precision(precision + __guard + 32).ln() * by).exp().with_precision(precision)
@@ -478,7 +478,7 @@ f __series_of(n: i32, w: i32, sign: i32): BigInt = {
 let __pi_bits = "3243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89452821e638d01377be5466cf34e90c6cc0ac29b7c97c50dd3f84d5b5b54709179216d5d98979fb1bd1310ba698dfb5ac2ffd72dbd01adfb7b8e1afed6a267e96ba7c9045f12c7f9924a19947b3916cf70801f2e2858efc16636920d871574e69a458fea3f4933d7e0d95748f728eb658718bcd588215"
 let __ln2_bits = "b17217f7d1cf79abc9e3b39803f2f6af40f343267298b62d8a0d175b8baafa2be7b876206debac98559552fb4afa1b10ed2eae35c138214427573b291169b8253e96ca16224ae8c51acbda11317c387eb9ea9bc3b136603b256fa0ec7657f74b72ce87b19d6548caf5dfa6bd38303248655fa1872f20e3a2da2d97c50f3fd5c607f4ca11fb5bfb90610d30f88fe551a2ee569d6dfc1e"
 f __constant(bits: string, w: i32): BigInt = match BigInt::parse(bits, 16) {
-  Result::Ok { value } => value.shift_right(1200 - w),
+  Result::Ok(value) => value.shift_right(1200 - w),
   Result::Err => BigInt::of(0),
 }
 // (By Machin's formula, and one like it.)

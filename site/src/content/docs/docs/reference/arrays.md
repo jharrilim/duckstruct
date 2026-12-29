@@ -219,7 +219,7 @@ f find(self, keep: f(T): boolean): Option<T>
 
 Returns the first element `keep` accepts, if there's one.
 
-That's `Option::Some { value }` with it, or `Option::None`.
+That's `Option::Some(value)` with it, or `Option::None`.
 
 It stops at the first element `keep` accepts. [`position`](#position) returns its index
 instead.
@@ -227,7 +227,7 @@ instead.
 ```duckstruct
 f big(x) = x > 10
 f first_big(xs) = match xs.find(big) {
-  Option::Some { value } => "first big: " + value,
+  Option::Some(value) => "first big: " + value,
   Option::None => "none",
 }
 
@@ -243,11 +243,11 @@ f first(self): Option<T>
 
 Returns the first element, if there's one.
 
-That's `Option::Some { value }` with it, or `Option::None` for `[]`.
+That's `Option::Some(value)` with it, or `Option::None` for `[]`.
 
 ```duckstruct
 f show(o: Option<number>) = match o {
-  Option::Some { value } => "" + value,
+  Option::Some(value) => "" + value,
   Option::None => "none",
 }
 
@@ -291,7 +291,7 @@ f get(self, i: number): Option<T>
 
 Returns the element at index `i`, if there's one.
 
-That's `Option::Some { value }` with it, or `Option::None` when `i` isn't a whole number
+That's `Option::Some(value)` with it, or `Option::None` when `i` isn't a whole number
 from 0 up to the length.
 
 `xs[i]` (see [Arrays](../../core-types/#arrays)) is for an index that should be there, where
@@ -300,7 +300,7 @@ element's.
 
 ```duckstruct
 f describe(o: Option<number>) = match o {
-  Option::Some { value } => "got " + value,
+  Option::Some(value) => "got " + value,
   Option::None => "nothing",
 }
 let xs = [10, 20, 30]
@@ -381,11 +381,11 @@ f last(self): Option<T>
 
 Returns the last element, if there's one.
 
-That's `Option::Some { value }` with it, or `Option::None` for `[]`.
+That's `Option::Some(value)` with it, or `Option::None` for `[]`.
 
 ```duckstruct
 f show(o: Option<number>) = match o {
-  Option::Some { value } => "" + value,
+  Option::Some(value) => "" + value,
   Option::None => "none",
 }
 
@@ -412,7 +412,7 @@ f max_by<K>(self, key: f(T): K): Option<T>
 
 Returns the element whose key is largest, if there's one.
 
-That's `Option::Some { value }` with it, or `Option::None` for `[]`.
+That's `Option::Some(value)` with it, or `Option::None` for `[]`.
 
 Keys are compared as [`sort_by`](#sort_by) compares them, by the rules in
 [Ordering](#ordering). Of elements with equal keys, it returns the first, and `nan` is never
@@ -422,7 +422,7 @@ the largest unless every key is `nan`.
 struct Duck { name: string, quacks: number }
 
 f name_of(o: Option<Duck>) = match o {
-  Option::Some { value } => value.name,
+  Option::Some(value) => value.name,
   Option::None => "no ducks",
 }
 let ducks = [Duck { name: "Dot", quacks: 3 }, Duck { name: "Bo", quacks: 9 }, Duck { name: "Al", quacks: 3 }]
@@ -438,7 +438,7 @@ f min_by<K>(self, key: f(T): K): Option<T>
 
 Returns the element whose key is smallest, if there's one.
 
-That's `Option::Some { value }` with it, or `Option::None` for `[]`.
+That's `Option::Some(value)` with it, or `Option::None` for `[]`.
 
 Keys are compared as [`sort_by`](#sort_by) compares them, by the rules in
 [Ordering](#ordering). Of elements with equal keys, it returns the first, so Dot rather than
@@ -448,7 +448,7 @@ Al below, and `nan` is never the smallest unless every key is `nan`.
 struct Duck { name: string, quacks: number }
 
 f name_of(o: Option<Duck>) = match o {
-  Option::Some { value } => value.name,
+  Option::Some(value) => value.name,
   Option::None => "no ducks",
 }
 let ducks = [Duck { name: "Dot", quacks: 3 }, Duck { name: "Bo", quacks: 9 }, Duck { name: "Al", quacks: 3 }]
@@ -465,13 +465,13 @@ f position(self, keep: f(T): boolean): Option<i32>
 
 Returns the index of the first element `keep` accepts, if there's one.
 
-That's `Option::Some { value }` with it, or `Option::None`.
+That's `Option::Some(value)` with it, or `Option::None`.
 
 It stops at the first element `keep` accepts. [`find`](#find) returns the element instead.
 
 ```duckstruct
 f where_big(xs) = match xs.position(f(x) = x > 10) {
-  Option::Some { value } => "at " + value,
+  Option::Some(value) => "at " + value,
   Option::None => "none",
 }
 

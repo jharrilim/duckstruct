@@ -363,7 +363,7 @@ f __get(j: Json, key: string): Option<Json> = match j {
   Json::Object { fields } => {
     let last = for p in fields |-1| |found, i| if p.key == key { i } else { found }
     match fields.get(last) {
-      Option::Some { value } => Option::Some { value: value.value },
+      Option::Some(value) => Option::Some(value.value),
       Option::None => Option::None,
     }
   },
@@ -390,11 +390,11 @@ pub trait Access {
 impl Access for Json {
   f get(self, key: string) = __get(self, key)
   f at(self, index: number) = __at(self, index)
-  f as_number(self) = match self { Json::Number { value } => Option::Some { value }, _ => Option::None }
-  f as_string(self) = match self { Json::String { value } => Option::Some { value }, _ => Option::None }
-  f as_bool(self) = match self { Json::Bool { value } => Option::Some { value }, _ => Option::None }
-  f as_array(self) = match self { Json::Array { items } => Option::Some { value: items }, _ => Option::None }
-  f as_object(self) = match self { Json::Object { fields } => Option::Some { value: fields }, _ => Option::None }
+  f as_number(self) = match self { Json::Number { value } => Option::Some(value), _ => Option::None }
+  f as_string(self) = match self { Json::String { value } => Option::Some(value), _ => Option::None }
+  f as_bool(self) = match self { Json::Bool { value } => Option::Some(value), _ => Option::None }
+  f as_array(self) = match self { Json::Array { items } => Option::Some(items), _ => Option::None }
+  f as_object(self) = match self { Json::Object { fields } => Option::Some(fields), _ => Option::None }
   f is_null(self) = match self { Json::Null => true, _ => false }
 }
 
@@ -404,10 +404,10 @@ f __parse_text(text: string): Result<Json, JsonError> = {
   let d = text.to_bytes() + b"\x00"
   let start = __Reading { at: 0, want: __VALUE, object: false, items: [], fields: [], key: "", stack: [], error: "" }
   let read = while p.want != __NOTHING |start| |p| __step(d, p)
-  if read.error == "" { Result::Ok { value: read.items[0] } }
+  if read.error == "" { Result::Ok(read.items[0]) }
   else {
     let at = __text_of(d, 0, read.at).length()
-    Result::Err { error: JsonError { reason: read.error, at, path: "" } }
+    Result::Err(JsonError { reason: read.error, at, path: "" })
   }
 }
 
@@ -426,6 +426,6 @@ pub f encode(value): string = __json_text(value)
 
 // Any value as a `Json`, as `encode` writes it.
 pub f to_json(value): Json = match parse(__json_text(value)) {
-  Result::Ok { value } => value,
-  Result::Err { error } => Json::Null,
+  Result::Ok(value) => value,
+  Result::Err(error) => Json::Null,
 }

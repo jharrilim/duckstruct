@@ -2,8 +2,8 @@
 // value whose type isn't known until the program runs.
 struct Input { n: i32 }
 let input = match Input::decode("{\"n\": 7}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 // It may be given a function too, of which nothing's known where its body is for any call.
 trait Counts { f counts(self, work); }

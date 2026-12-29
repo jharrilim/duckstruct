@@ -25,12 +25,12 @@ impl Closes for Scratch {
 
 struct Input { words: [string], number: string, x: f64 }
 let input = match Input::decode("{\"words\": [\"duck\", \"struct\"], \"number\": \"42abc\", \"x\": 8.0}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { words: [], number: "", x: 0.0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { words: [], number: "", x: 0.0 },
 }
 
 let written = match tmpfile() {
-  Option::Some { value } => with let s = (Scratch { file: value }) {
+  Option::Some(value) => with let s = (Scratch { file: value }) {
     for word in input.words {
       fputs(word, s.file)
     }
@@ -49,7 +49,7 @@ print(modf(input.x + 0.75))
 let (n, rest) = strtol(input.number, 10)
 print(n)
 match rest {
-  Option::Some { value } => print(unsafe { value.text() }),
+  Option::Some(value) => print(unsafe { value.text() }),
   Option::None => print("no end"),
 }
 

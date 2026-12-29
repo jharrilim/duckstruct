@@ -3,11 +3,11 @@
 // separators of several characters, and each edge case the design defines.
 struct Input { csv: string, empty: string, duck: string, spaced: string, crlf: string, sep: string, seven: string, mixed: string }
 let i = match Input::decode("{\"csv\": \"a,b,,c\", \"empty\": \"\", \"duck\": \"héllo🦆wörld🦆!\", \"spaced\": \"  one\\ttwo \\n\\n three\\r\\n\", \"crlf\": \"a\\r\\nb\\n\\nc\\n\", \"sep\": \"::\", \"seven\": \"7\", \"mixed\": \"HéLLo\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { csv: "", empty: "", duck: "", spaced: "", crlf: "", sep: "", seven: "", mixed: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { csv: "", empty: "", duck: "", spaced: "", crlf: "", sep: "", seven: "", mixed: "" },
 }
 
-f text(o: Option<string>): string = match o { Option::Some { value } => "\"" + value + "\"", Option::None => "none" }
+f text(o: Option<string>): string = match o { Option::Some(value) => "\"" + value + "\"", Option::None => "none" }
 f list(xs: [string]): string = "[" + (for x in xs "\"" + x + "\"").join(", ") + "]"
 
 print("-- words and lines")

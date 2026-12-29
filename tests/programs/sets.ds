@@ -7,8 +7,8 @@ struct Input { a: [i32], b: [i32], none: [i32], words: [string], points: [Point]
 struct Tagged { name: string, tags: Set<string> }
 
 let input = match Input::decode("{\"a\": [3, 1, 2, 1, 3], \"b\": [2, 4, 3], \"none\": [], \"words\": [\"fig\", \"Fig\", \"fig\", \"é\"], \"points\": [{\"x\": 1, \"y\": 2}, {\"x\": 1, \"y\": 2}, {\"x\": 2, \"y\": 1}]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { a: [], b: [], none: [], words: [], points: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { a: [], b: [], none: [], words: [], points: [] },
 }
 let s = input.a.to_set()
 let t = input.b.to_set()
@@ -74,8 +74,8 @@ print(json::encode(s))
 print(json::encode(empty))
 print(json::encode([s, t]))
 let tagged = match Tagged::decode("{\"name\": \"duck\", \"tags\": [\"b\", \"a\", \"b\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Tagged { name: error.message(), tags: input.words.to_set() },
+  Result::Ok(value) => value,
+  Result::Err(error) => Tagged { name: error.message(), tags: input.words.to_set() },
 }
 print(tagged)
 print(Tagged::encode(tagged))

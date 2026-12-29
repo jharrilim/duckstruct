@@ -1,6 +1,6 @@
 
-enum Result<T, E> { Ok { value: T }, Err { error: E } }
-enum Option<T> { Some { value: T }, None }
+enum Result<T, E> { Ok(T), Err(E) }
+enum Option<T> { Some(T), None }
 trait Error { f message(self): string; }
 // The operators, for types of a program's own: `a + b` is `a.add(b)` where `a`'s type implements
 // `Add` (docs/design/operators.md). Built-in types have their own, which these don't change.
@@ -28,11 +28,11 @@ trait Search {
 }
 impl Search for array {
   f find(self, keep: f(_): boolean) =
-    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: x } } else { acc }
+    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some(x) } else { acc }
   f any(self, test: f(_): boolean) = for x in self |false| |acc, i| if test(x) { break true } else { acc }
   f all(self, test: f(_): boolean) = for x in self |true| |acc, i| if test(x) { acc } else { break false }
   f position(self, keep: f(_): boolean) =
-    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: i } } else { acc }
+    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some(i) } else { acc }
 }
 
 struct TextError { at: number, byte: number }
@@ -43,7 +43,7 @@ trait ToText { f to_text(self); }
 impl ToText for bytes {
   f to_text(self) = {
     let at = self.__text_error_at()
-    if at < 0 { Result::Ok { value: self.to_text_lossy() } } else { Result::Err { error: TextError { at, byte: self[at] } } }
+    if at < 0 { Result::Ok(self.to_text_lossy()) } else { Result::Err(TextError { at, byte: self[at] }) }
   }
 }
 
@@ -57,7 +57,7 @@ impl Replace for string {
 trait ToNumber { f to_number(self); }
 impl ToNumber for string {
   f to_number(self) =
-    if self.__is_decimal() { Option::Some { value: self.__to_number() } } else { Option::None }
+    if self.__is_decimal() { Option::Some(self.__to_number()) } else { Option::None }
 }
 
 // The rest of the string toolkit (docs/design/string-toolkit.md), over the built-in methods.
@@ -91,10 +91,10 @@ trait Strip {
 impl Strip for string {
   // Without `t` at the start, or `None` when it doesn't start with it.
   f strip_prefix(self, t: string) =
-    if self.starts_with(t) { Option::Some { value: self.slice(t.length()) } } else { Option::None }
+    if self.starts_with(t) { Option::Some(self.slice(t.length())) } else { Option::None }
   // Without `t` at the end, or `None` when it doesn't end with it.
   f strip_suffix(self, t: string) =
-    if self.ends_with(t) { Option::Some { value: self.slice(0, self.length() - t.length()) } } else { Option::None }
+    if self.ends_with(t) { Option::Some(self.slice(0, self.length() - t.length())) } else { Option::None }
 }
 
 trait Find {
@@ -389,7 +389,7 @@ impl Get for array {
   f get(self, i: number) = {
     // Any number: one that isn't a whole position in the array has no element.
     let at = i as i32
-    if at as f64 == i as f64 && at >= 0 && at < self.length() { Option::Some { value: self[at] } } else { Option::None }
+    if at as f64 == i as f64 && at >= 0 && at < self.length() { Option::Some(self[at]) } else { Option::None }
   }
 }
 
@@ -429,7 +429,7 @@ trait Lookup {
   f get(self, key);
 }
 impl Lookup for __ds_map {
-  f get(self, key) = if self.has(key) { Option::Some { value: self[key] } } else { Option::None }
+  f get(self, key) = if self.has(key) { Option::Some(self[key]) } else { Option::None }
 }
 trait Update {
   f update(self, key, start, change);
@@ -526,10 +526,10 @@ trait Extremes {
 impl Extremes for array {
   f min_by(self, key: f(_)) =
     if self.length() == 0 { Option::None }
-    else { Option::Some { value: self[(for x in self { key(x) }).__order(false)[0]] } }
+    else { Option::Some(self[(for x in self { key(x) }).__order(false)[0]]) }
   f max_by(self, key: f(_)) =
     if self.length() == 0 { Option::None }
-    else { Option::Some { value: self[(for x in self { key(x) }).__order(true)[0]] } }
+    else { Option::Some(self[(for x in self { key(x) }).__order(true)[0]]) }
 }
 
 trait Edges {
@@ -537,14 +537,14 @@ trait Edges {
   f last(self);
 }
 impl Edges for array {
-  f first(self) = if self.length() == 0 { Option::None } else { Option::Some { value: self[0] } }
-  f last(self) = if self.length() == 0 { Option::None } else { Option::Some { value: self[self.length() - 1] } }
+  f first(self) = if self.length() == 0 { Option::None } else { Option::Some(self[0]) }
+  f last(self) = if self.length() == 0 { Option::None } else { Option::Some(self[self.length() - 1]) }
 }
 
 // The value of an `Option` that has one, or the program stops, saying `why`.
 trait Expect { f expect(self, why: string); }
 impl Expect for Option {
-  f expect(self, why: string) = match self { Option::Some { value } => value, Option::None => __stop(why) }
+  f expect(self, why: string) = match self { Option::Some(value) => value, Option::None => __stop(why) }
 }
 
 // How many elements pass a test, and the run of them at the start, or what's after it.
@@ -631,7 +631,7 @@ trait ChannelMethods {
 impl ChannelMethods for __ds_channel {
   f send(self, value) = self.__send(value)
   f recv(self) =
-    if self.__claim() { Option::Some { value: self.__take() } }
+    if self.__claim() { Option::Some(self.__take()) }
     else if self.__closed() { Option::None }
     else if self.__wait().await.ok { self.recv().await }
     else { Option::None }

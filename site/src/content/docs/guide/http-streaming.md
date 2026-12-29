@@ -97,7 +97,7 @@ let client = Client { base: "http://" + listener.address() }
 let lines = with let res = (client.open("GET", "/progress").await?) {
   while true |0| |n| {
     match res.read_line().await? {
-      Option::Some { value } => {
+      Option::Some(value) => {
         print(value)
         n + 1
       },
@@ -132,7 +132,7 @@ let said = with let res = (client.open("GET", "/words").await?) {
   print(res.status)   // 200
   while true |""| |text| {
     match res.next_event().await? {
-      Option::Some { value } => if text == "" { value.data } else { text + " " + value.data },
+      Option::Some(value) => if text == "" { value.data } else { text + " " + value.data },
       Option::None => break text,
     }
   }

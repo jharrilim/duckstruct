@@ -261,11 +261,11 @@ use json
 struct Post { title: string, tags: Set<string> }
 
 match Post::decode("{\"title\": \"Ducks\", \"tags\": [\"duck\", \"pond\", \"duck\"]}") {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value.tags)               // Set {"duck", "pond"}
     print(Post::encode(value))      // {"title":"Ducks","tags":["duck","pond"]}
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 

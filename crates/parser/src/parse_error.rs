@@ -23,6 +23,8 @@ pub enum Expectations {
   Unclosed(TokenKind),
   /// A type before an array pattern (`array [a, b]`), which is written alone.
   TypedArrayPattern,
+  /// `struct Name()`: brackets after a struct's or a variant's name, with no types in them.
+  NoPositionalFields,
   /// A `|` between two patterns that aren't both types or both values.
   OrPattern,
   /// A `while` with a starting value, `|init|`, but no `|state|` naming it.
@@ -66,6 +68,7 @@ impl ParseError {
       Expectations::BlockBeforeGuardElse => return "parse::block_before_else",
       Expectations::Unclosed(_) => return "parse::unclosed_delimiter",
       Expectations::TypedArrayPattern => return "parse::typed_array_pattern",
+      Expectations::NoPositionalFields => return "parse::no_fields",
       Expectations::OrPattern => return "parse::or_pattern",
       Expectations::WhileState => return "parse::while_state",
       Expectations::WithBlock => return "parse::with_block",
@@ -105,6 +108,9 @@ impl ParseError {
       }
       Expectations::Unclosed(opener) => return format!("unclosed {}", opener),
       Expectations::TypedArrayPattern => return "an array pattern doesn't take a type".to_string(),
+      Expectations::NoPositionalFields => {
+        return "brackets after this name need a type in them".to_string()
+      }
       Expectations::OrPattern => {
         return "`|` in a pattern goes between two types or two values".to_string()
       }
@@ -143,6 +149,7 @@ impl ParseError {
       | Expectations::BlockBeforeGuardElse
       | Expectations::Unclosed(_)
       | Expectations::TypedArrayPattern
+      | Expectations::NoPositionalFields
       | Expectations::OrPattern
       | Expectations::WhileState
       | Expectations::WithBlock
@@ -180,6 +187,7 @@ impl ParseError {
         return "this `else` comes right after the value's block".to_string()
       }
       Expectations::TypedArrayPattern => return "remove this".to_string(),
+      Expectations::NoPositionalFields => return "expected a type before this".to_string(),
       Expectations::OrPattern => return "not between these patterns".to_string(),
       Expectations::WhileState => return "expected `|state|` before this".to_string(),
       Expectations::WithBlock => return "expected `{` here".to_string(),
@@ -244,6 +252,11 @@ impl ParseError {
           _ => TokenKind::RightBrace,
         };
         return Some(format!("close it with {} where it ends", closer));
+      }
+      Expectations::NoPositionalFields => {
+        return Some(
+          "a struct without fields is `struct Name {}`, and a variant is only its name".to_string(),
+        )
       }
       Expectations::TypedArrayPattern => {
         return Some("only an array matches an array pattern: write `[first, ...rest]`".to_string())
@@ -367,6 +380,7 @@ impl ParseError {
       | Expectations::BlockBeforeGuardElse
       | Expectations::Unclosed(_)
       | Expectations::TypedArrayPattern
+      | Expectations::NoPositionalFields
       | Expectations::OrPattern
       | Expectations::WhileState
       | Expectations::WithBlock

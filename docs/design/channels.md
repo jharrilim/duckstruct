@@ -15,8 +15,8 @@ use task::{ cancel, channel }
 
 let events: Channel<Event> = channel()
 let turn = run_turn(events)        // sends events, then closes the channel
-match events.recv().await {        // Option::Some { value }, or Option::None once closed
-  Option::Some { value } => stream(value),
+match events.recv().await {        // Option::Some(value), or Option::None once closed
+  Option::Some(value) => stream(value),
   Option::None => done(),
 }
 cancel(turn).await                 // the Stop button
@@ -114,7 +114,7 @@ changes. It's decided when the program runs. `print` writes `Channel`, and JSON 
   are the prelude's trait `ChannelMethods`, written with them. `recv` is:
   ```duckstruct nocheck
   f recv(self) =
-    if self.__claim() { Option::Some { value: self.__take() } }
+    if self.__claim() { Option::Some(self.__take()) }
     else if self.__closed() { Option::None }
     else if self.__wait().await.ok { self.recv().await }
     else { Option::None }

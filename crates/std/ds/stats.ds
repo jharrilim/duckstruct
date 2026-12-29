@@ -326,8 +326,8 @@ f __parts(ms: f64, utc: boolean): DateTime = if utc { DateTime::utc(ms) } else {
 
 // Days since 1970-01-01 of a calendar date.
 f __day_number(y: i32, m: i32, d: i32): i64 = match DateTime::of_utc(y, m, d) {
-  Result::Ok { value } => (value.ms / 86400000.0) as i64,
-  Result::Err { error } => { __stop("stats: " + error.reason); 0 },
+  Result::Ok(value) => (value.ms / 86400000.0) as i64,
+  Result::Err(error) => { __stop("stats: " + error.reason); 0 },
 }
 
 f __civil(day: i64): DateTime = DateTime::utc((day as f64) * 86400000.0)
@@ -336,8 +336,8 @@ f __civil(day: i64): DateTime = DateTime::utc((day as f64) * 86400000.0)
 f __wall_ms(y: i32, m: i32, d: i32, h: i32, mi: i32, s: i32, utc: boolean): f64 = {
   let made = if utc { DateTime::of_utc(y, m, d, h, mi, s) } else { DateTime::of(y, m, d, h, mi, s) }
   match made {
-    Result::Ok { value } => value.ms,
-    Result::Err { error } => { __stop("stats: " + error.reason); 0.0 },
+    Result::Ok(value) => value.ms,
+    Result::Err(error) => { __stop("stats: " + error.reason); 0.0 },
   }
 }
 

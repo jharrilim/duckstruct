@@ -2,6 +2,28 @@
 source: tests/error_messages.rs
 expression: out
 ---
+==== tuple struct without a type
+error[parse::no_fields]: brackets after this name need a type in them
+ --> main.ds:1:13
+  |
+1 | struct Unit()
+  |             ^ expected a type before this
+  |
+  = help: a struct without fields is `struct Name {}`, and a variant is only its name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== tuple struct with a named field
+error[parse::expected]: expected one of `,` or `)`, found `:`
+ --> main.ds:1:16
+  |
+1 | struct Meters(x: number)
+  |                ^ unexpected `:`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== `|` between two patterns
 error[parse::or_pattern]: `|` in a pattern goes between two types or two values
  --> main.ds:1:22

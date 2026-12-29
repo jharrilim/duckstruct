@@ -20,8 +20,8 @@ struct Page { text: string }
 f fetch(json: string | Task<string>) = Page::decode(json.await)
 
 let found = match fetch("missing").await {
-  Result::Ok { value } => "found",
-  Result::Err { error } => "missing",
+  Result::Ok(value) => "found",
+  Result::Err(error) => "missing",
 }
 print(found)
 print(area_of(Shape::Square { side: 5 }))

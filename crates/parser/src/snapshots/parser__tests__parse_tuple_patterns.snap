@@ -2,9 +2,9 @@
 source: crates/parser/src/lib.rs
 expression: "& parse.debug_tree()"
 info:
-  code: "let (a, [b, (c, _)]) = x\nfor (i, { key }) in ys { i }\nmatch t { (q, 0) => q, (_, Option::Some { value }) => value }"
+  code: "let (a, [b, (c, _)]) = x\nfor (i, { key }) in ys { i }\nmatch t { (q, 0) => q, (_, Option::Some(value)) => value }"
 ---
-Root@0..115
+Root@0..112
   LetStatement@0..25
     Let@0..3 "let"
     Whitespace@3..4 " "
@@ -65,7 +65,7 @@ Root@0..115
           Whitespace@51..52 " "
         RightBrace@52..53 "}"
         Whitespace@53..54 "\n"
-  MatchExpression@54..115
+  MatchExpression@54..112
     Match@54..59 "match"
     Whitespace@59..60 " "
     MatchSubject@60..62
@@ -92,30 +92,27 @@ Root@0..115
         Identifier@74..75 "q"
     Comma@75..76 ","
     Whitespace@76..77 " "
-    MatchCase@77..114
-      MatchPattern@77..105
-        TuplePattern@77..105
+    MatchCase@77..111
+      MatchPattern@77..102
+        TuplePattern@77..102
           LeftParenthesis@77..78 "("
           Identifier@78..79 "_"
           Comma@79..80 ","
           Whitespace@80..81 " "
-          TypedPattern@81..103
-            NamedType@81..94
+          TypedPattern@81..100
+            NamedType@81..93
               Identifier@81..87 "Option"
               DoubleColon@87..89 "::"
               Identifier@89..93 "Some"
-              Whitespace@93..94 " "
-            StructPattern@94..103
-              LeftBrace@94..95 "{"
-              Whitespace@95..96 " "
-              Identifier@96..101 "value"
-              Whitespace@101..102 " "
-              RightBrace@102..103 "}"
-          RightParenthesis@103..104 ")"
-          Whitespace@104..105 " "
-      FatArrow@105..107 "=>"
-      Whitespace@107..108 " "
-      VariableReference@108..114
-        Identifier@108..113 "value"
-        Whitespace@113..114 " "
-    RightBrace@114..115 "}"
+            TuplePattern@93..100
+              LeftParenthesis@93..94 "("
+              Identifier@94..99 "value"
+              RightParenthesis@99..100 ")"
+          RightParenthesis@100..101 ")"
+          Whitespace@101..102 " "
+      FatArrow@102..104 "=>"
+      Whitespace@104..105 " "
+      VariableReference@105..111
+        Identifier@105..110 "value"
+        Whitespace@110..111 " "
+    RightBrace@111..112 "}"

@@ -4,7 +4,7 @@ use browser::{ document, Element }
 
 // Whether the attribute is `want`, and so is the property.
 f check(name: string, attribute: Option<string>, want: string, right: boolean) {
-  if attribute != (Option::Some { value: want }) || !right { print((name, attribute)) }
+  if attribute != (Option::Some(want)) || !right { print((name, attribute)) }
 }
 let here = document.location.expect("it's a page").origin
 
@@ -151,93 +151,93 @@ let here = document.location.expect("it's a page").origin
   it.align = "a"
   check("HTMLParagraphElement.align", it.get_attribute("align"), "a", it.align == "a")
   it.aria_atomic = "a"
-  check("Element.aria_atomic", it.get_attribute("aria-atomic"), "a", it.aria_atomic == Option::Some { value: "a" })
+  check("Element.aria_atomic", it.get_attribute("aria-atomic"), "a", it.aria_atomic == Option::Some("a"))
   it.aria_auto_complete = "a"
-  check("Element.aria_auto_complete", it.get_attribute("aria-autocomplete"), "a", it.aria_auto_complete == Option::Some { value: "a" })
+  check("Element.aria_auto_complete", it.get_attribute("aria-autocomplete"), "a", it.aria_auto_complete == Option::Some("a"))
   it.aria_braille_label = "a"
-  check("Element.aria_braille_label", it.get_attribute("aria-braillelabel"), "a", it.aria_braille_label == Option::Some { value: "a" })
+  check("Element.aria_braille_label", it.get_attribute("aria-braillelabel"), "a", it.aria_braille_label == Option::Some("a"))
   it.aria_braille_role_description = "a"
-  check("Element.aria_braille_role_description", it.get_attribute("aria-brailleroledescription"), "a", it.aria_braille_role_description == Option::Some { value: "a" })
+  check("Element.aria_braille_role_description", it.get_attribute("aria-brailleroledescription"), "a", it.aria_braille_role_description == Option::Some("a"))
   it.aria_busy = "a"
-  check("Element.aria_busy", it.get_attribute("aria-busy"), "a", it.aria_busy == Option::Some { value: "a" })
+  check("Element.aria_busy", it.get_attribute("aria-busy"), "a", it.aria_busy == Option::Some("a"))
   it.aria_checked = "a"
-  check("Element.aria_checked", it.get_attribute("aria-checked"), "a", it.aria_checked == Option::Some { value: "a" })
+  check("Element.aria_checked", it.get_attribute("aria-checked"), "a", it.aria_checked == Option::Some("a"))
   it.aria_col_count = "a"
-  check("Element.aria_col_count", it.get_attribute("aria-colcount"), "a", it.aria_col_count == Option::Some { value: "a" })
+  check("Element.aria_col_count", it.get_attribute("aria-colcount"), "a", it.aria_col_count == Option::Some("a"))
   it.aria_col_index = "a"
-  check("Element.aria_col_index", it.get_attribute("aria-colindex"), "a", it.aria_col_index == Option::Some { value: "a" })
+  check("Element.aria_col_index", it.get_attribute("aria-colindex"), "a", it.aria_col_index == Option::Some("a"))
   it.aria_col_index_text = "a"
-  check("Element.aria_col_index_text", it.get_attribute("aria-colindextext"), "a", it.aria_col_index_text == Option::Some { value: "a" })
+  check("Element.aria_col_index_text", it.get_attribute("aria-colindextext"), "a", it.aria_col_index_text == Option::Some("a"))
   it.aria_col_span = "a"
-  check("Element.aria_col_span", it.get_attribute("aria-colspan"), "a", it.aria_col_span == Option::Some { value: "a" })
+  check("Element.aria_col_span", it.get_attribute("aria-colspan"), "a", it.aria_col_span == Option::Some("a"))
   it.aria_current = "a"
-  check("Element.aria_current", it.get_attribute("aria-current"), "a", it.aria_current == Option::Some { value: "a" })
+  check("Element.aria_current", it.get_attribute("aria-current"), "a", it.aria_current == Option::Some("a"))
   it.aria_description = "a"
-  check("Element.aria_description", it.get_attribute("aria-description"), "a", it.aria_description == Option::Some { value: "a" })
+  check("Element.aria_description", it.get_attribute("aria-description"), "a", it.aria_description == Option::Some("a"))
   it.aria_disabled = "a"
-  check("Element.aria_disabled", it.get_attribute("aria-disabled"), "a", it.aria_disabled == Option::Some { value: "a" })
+  check("Element.aria_disabled", it.get_attribute("aria-disabled"), "a", it.aria_disabled == Option::Some("a"))
   it.aria_expanded = "a"
-  check("Element.aria_expanded", it.get_attribute("aria-expanded"), "a", it.aria_expanded == Option::Some { value: "a" })
+  check("Element.aria_expanded", it.get_attribute("aria-expanded"), "a", it.aria_expanded == Option::Some("a"))
   it.aria_has_popup = "a"
-  check("Element.aria_has_popup", it.get_attribute("aria-haspopup"), "a", it.aria_has_popup == Option::Some { value: "a" })
+  check("Element.aria_has_popup", it.get_attribute("aria-haspopup"), "a", it.aria_has_popup == Option::Some("a"))
   it.aria_hidden = "a"
-  check("Element.aria_hidden", it.get_attribute("aria-hidden"), "a", it.aria_hidden == Option::Some { value: "a" })
+  check("Element.aria_hidden", it.get_attribute("aria-hidden"), "a", it.aria_hidden == Option::Some("a"))
   it.aria_invalid = "a"
-  check("Element.aria_invalid", it.get_attribute("aria-invalid"), "a", it.aria_invalid == Option::Some { value: "a" })
+  check("Element.aria_invalid", it.get_attribute("aria-invalid"), "a", it.aria_invalid == Option::Some("a"))
   it.aria_key_shortcuts = "a"
-  check("Element.aria_key_shortcuts", it.get_attribute("aria-keyshortcuts"), "a", it.aria_key_shortcuts == Option::Some { value: "a" })
+  check("Element.aria_key_shortcuts", it.get_attribute("aria-keyshortcuts"), "a", it.aria_key_shortcuts == Option::Some("a"))
   it.aria_label = "a"
-  check("Element.aria_label", it.get_attribute("aria-label"), "a", it.aria_label == Option::Some { value: "a" })
+  check("Element.aria_label", it.get_attribute("aria-label"), "a", it.aria_label == Option::Some("a"))
   it.aria_level = "a"
-  check("Element.aria_level", it.get_attribute("aria-level"), "a", it.aria_level == Option::Some { value: "a" })
+  check("Element.aria_level", it.get_attribute("aria-level"), "a", it.aria_level == Option::Some("a"))
   it.aria_live = "a"
-  check("Element.aria_live", it.get_attribute("aria-live"), "a", it.aria_live == Option::Some { value: "a" })
+  check("Element.aria_live", it.get_attribute("aria-live"), "a", it.aria_live == Option::Some("a"))
   it.aria_modal = "a"
-  check("Element.aria_modal", it.get_attribute("aria-modal"), "a", it.aria_modal == Option::Some { value: "a" })
+  check("Element.aria_modal", it.get_attribute("aria-modal"), "a", it.aria_modal == Option::Some("a"))
   it.aria_multi_line = "a"
-  check("Element.aria_multi_line", it.get_attribute("aria-multiline"), "a", it.aria_multi_line == Option::Some { value: "a" })
+  check("Element.aria_multi_line", it.get_attribute("aria-multiline"), "a", it.aria_multi_line == Option::Some("a"))
   it.aria_multi_selectable = "a"
-  check("Element.aria_multi_selectable", it.get_attribute("aria-multiselectable"), "a", it.aria_multi_selectable == Option::Some { value: "a" })
+  check("Element.aria_multi_selectable", it.get_attribute("aria-multiselectable"), "a", it.aria_multi_selectable == Option::Some("a"))
   it.aria_orientation = "a"
-  check("Element.aria_orientation", it.get_attribute("aria-orientation"), "a", it.aria_orientation == Option::Some { value: "a" })
+  check("Element.aria_orientation", it.get_attribute("aria-orientation"), "a", it.aria_orientation == Option::Some("a"))
   it.aria_placeholder = "a"
-  check("Element.aria_placeholder", it.get_attribute("aria-placeholder"), "a", it.aria_placeholder == Option::Some { value: "a" })
+  check("Element.aria_placeholder", it.get_attribute("aria-placeholder"), "a", it.aria_placeholder == Option::Some("a"))
   it.aria_pos_in_set = "a"
-  check("Element.aria_pos_in_set", it.get_attribute("aria-posinset"), "a", it.aria_pos_in_set == Option::Some { value: "a" })
+  check("Element.aria_pos_in_set", it.get_attribute("aria-posinset"), "a", it.aria_pos_in_set == Option::Some("a"))
   it.aria_pressed = "a"
-  check("Element.aria_pressed", it.get_attribute("aria-pressed"), "a", it.aria_pressed == Option::Some { value: "a" })
+  check("Element.aria_pressed", it.get_attribute("aria-pressed"), "a", it.aria_pressed == Option::Some("a"))
   it.aria_read_only = "a"
-  check("Element.aria_read_only", it.get_attribute("aria-readonly"), "a", it.aria_read_only == Option::Some { value: "a" })
+  check("Element.aria_read_only", it.get_attribute("aria-readonly"), "a", it.aria_read_only == Option::Some("a"))
   it.aria_relevant = "a"
-  check("Element.aria_relevant", it.get_attribute("aria-relevant"), "a", it.aria_relevant == Option::Some { value: "a" })
+  check("Element.aria_relevant", it.get_attribute("aria-relevant"), "a", it.aria_relevant == Option::Some("a"))
   it.aria_required = "a"
-  check("Element.aria_required", it.get_attribute("aria-required"), "a", it.aria_required == Option::Some { value: "a" })
+  check("Element.aria_required", it.get_attribute("aria-required"), "a", it.aria_required == Option::Some("a"))
   it.aria_role_description = "a"
-  check("Element.aria_role_description", it.get_attribute("aria-roledescription"), "a", it.aria_role_description == Option::Some { value: "a" })
+  check("Element.aria_role_description", it.get_attribute("aria-roledescription"), "a", it.aria_role_description == Option::Some("a"))
   it.aria_row_count = "a"
-  check("Element.aria_row_count", it.get_attribute("aria-rowcount"), "a", it.aria_row_count == Option::Some { value: "a" })
+  check("Element.aria_row_count", it.get_attribute("aria-rowcount"), "a", it.aria_row_count == Option::Some("a"))
   it.aria_row_index = "a"
-  check("Element.aria_row_index", it.get_attribute("aria-rowindex"), "a", it.aria_row_index == Option::Some { value: "a" })
+  check("Element.aria_row_index", it.get_attribute("aria-rowindex"), "a", it.aria_row_index == Option::Some("a"))
   it.aria_row_index_text = "a"
-  check("Element.aria_row_index_text", it.get_attribute("aria-rowindextext"), "a", it.aria_row_index_text == Option::Some { value: "a" })
+  check("Element.aria_row_index_text", it.get_attribute("aria-rowindextext"), "a", it.aria_row_index_text == Option::Some("a"))
   it.aria_row_span = "a"
-  check("Element.aria_row_span", it.get_attribute("aria-rowspan"), "a", it.aria_row_span == Option::Some { value: "a" })
+  check("Element.aria_row_span", it.get_attribute("aria-rowspan"), "a", it.aria_row_span == Option::Some("a"))
   it.aria_selected = "a"
-  check("Element.aria_selected", it.get_attribute("aria-selected"), "a", it.aria_selected == Option::Some { value: "a" })
+  check("Element.aria_selected", it.get_attribute("aria-selected"), "a", it.aria_selected == Option::Some("a"))
   it.aria_set_size = "a"
-  check("Element.aria_set_size", it.get_attribute("aria-setsize"), "a", it.aria_set_size == Option::Some { value: "a" })
+  check("Element.aria_set_size", it.get_attribute("aria-setsize"), "a", it.aria_set_size == Option::Some("a"))
   it.aria_sort = "a"
-  check("Element.aria_sort", it.get_attribute("aria-sort"), "a", it.aria_sort == Option::Some { value: "a" })
+  check("Element.aria_sort", it.get_attribute("aria-sort"), "a", it.aria_sort == Option::Some("a"))
   it.aria_value_max = "a"
-  check("Element.aria_value_max", it.get_attribute("aria-valuemax"), "a", it.aria_value_max == Option::Some { value: "a" })
+  check("Element.aria_value_max", it.get_attribute("aria-valuemax"), "a", it.aria_value_max == Option::Some("a"))
   it.aria_value_min = "a"
-  check("Element.aria_value_min", it.get_attribute("aria-valuemin"), "a", it.aria_value_min == Option::Some { value: "a" })
+  check("Element.aria_value_min", it.get_attribute("aria-valuemin"), "a", it.aria_value_min == Option::Some("a"))
   it.aria_value_now = "a"
-  check("Element.aria_value_now", it.get_attribute("aria-valuenow"), "a", it.aria_value_now == Option::Some { value: "a" })
+  check("Element.aria_value_now", it.get_attribute("aria-valuenow"), "a", it.aria_value_now == Option::Some("a"))
   it.aria_value_text = "a"
-  check("Element.aria_value_text", it.get_attribute("aria-valuetext"), "a", it.aria_value_text == Option::Some { value: "a" })
+  check("Element.aria_value_text", it.get_attribute("aria-valuetext"), "a", it.aria_value_text == Option::Some("a"))
   it.role = "a"
-  check("Element.role", it.get_attribute("role"), "a", it.role == Option::Some { value: "a" })
+  check("Element.role", it.get_attribute("role"), "a", it.role == Option::Some("a"))
 }
 
 {

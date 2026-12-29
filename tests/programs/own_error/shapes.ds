@@ -3,4 +3,4 @@ impl Error for ShapeError {
   f message(self) = "no shape has a side of " + self.side
 }
 pub f area(side: number) =
-  if side < 0 { Result::Err { error: ShapeError { side } } } else { Result::Ok { value: side * side } }
+  if side < 0 { Result::Err(ShapeError { side }) } else { Result::Ok(side * side) }

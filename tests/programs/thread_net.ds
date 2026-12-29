@@ -10,26 +10,26 @@ use file::{ read, write }
 
 // Answers each line with its length.
 f answer(conn: Connection, n: number): Task<Result<number, Error>> = match conn.read_line().await? {
-  Option::Some { value } => {
+  Option::Some(value) => {
     conn.write_text("${value.length()}\n").await?
     answer(conn, n + 1).await?
   },
   Option::None => { conn.close(); n },
 }
 f value(ready: Channel<string>): Task<string> = match ready.recv().await {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "closed",
 }
 f shown(r: Result<number, Error>): string = match r {
-  Result::Ok { value } => "ok ${value}",
-  Result::Err { error } => "error " + error.message(),
+  Result::Ok(value) => "ok ${value}",
+  Result::Err(error) => "error " + error.message(),
 }
 f lines(address: string, times: number): Task<Result<number, Error>> = {
   let conn = connect(address).await?
   let total = for i in 0..times |0| |sum| {
     conn.write_text("a".repeat(i) + "\n").await?
     match conn.read_line().await? {
-      Option::Some { value } => sum + value.length(),
+      Option::Some(value) => sum + value.length(),
       Option::None => sum,
     }
   }
@@ -38,8 +38,8 @@ f lines(address: string, times: number): Task<Result<number, Error>> = {
 }
 
 f get(address: string, path: string): Task<string> = match (Client {}).get("http://" + address + path).await {
-  Result::Ok { value } => "${value.status} " + value.body.to_text_lossy(),
-  Result::Err { error } => "error " + error.message(),
+  Result::Ok(value) => "${value.status} " + value.body.to_text_lossy(),
+  Result::Err(error) => "error " + error.message(),
 }
 
 f main() = {
@@ -83,11 +83,11 @@ f main() = {
   }))
   for t in from { print(t.await) }
   print(cancel(web).await)
-  print(match connect(at).await { Result::Ok { value } => "still there", Result::Err { error } => "gone" })
+  print(match connect(at).await { Result::Ok(value) => "still there", Result::Err(error) => "gone" })
   0
 }
 
 match main().await {
-  Result::Ok { value } => print("end"),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print("end"),
+  Result::Err(error) => print(error.message()),
 }

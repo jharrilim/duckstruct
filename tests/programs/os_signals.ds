@@ -9,12 +9,12 @@ f send(name: string) = { let _ = await run("sh", ["-c", "kill -" + name + " $PPI
 f send_later(name: string) = { let _ = await run("sh", ["-c", "sleep 0.05; kill -" + name + " $PPID"]) }
 f nap(ms: number): Task<string> = { await sleep(ms); "slept" }
 f how(e: Result<Exit, ProcessError>): string = match e {
-  Result::Ok { value } => match value { Exit::Success => "success", Exit::Code { code } => "code ${code}", Exit::Signal { name } => name },
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => match value { Exit::Success => "success", Exit::Code { code } => "code ${code}", Exit::Signal { name } => name },
+  Result::Err(error) => error.message(),
 }
 f said(r: Result<string, Signal>): string = match r {
-  Result::Ok { value } => value,
-  Result::Err { error } => if error == Signal::Term { "Term" } else if error == Signal::Usr1 { "Usr1" } else { "another" },
+  Result::Ok(value) => value,
+  Result::Err(error) => if error == Signal::Term { "Term" } else if error == Signal::Usr1 { "Usr1" } else { "another" },
 }
 
 // A handler runs between awaits, and the program carries on.
@@ -53,8 +53,8 @@ await send("USR1")
 print("usr1 ignored")
 // A child doesn't inherit that: it gets its own default.
 print(match await run("sh", ["-c", "kill -USR1 $$; echo alive"]) {
-  Result::Ok { value } => how(Result::Ok { value: value.exit }),
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => how(Result::Ok(value.exit)),
+  Result::Err(error) => error.message(),
 })
 // Back to what it was started with: a handler again would run.
 reset_signal(Signal::Usr1)
@@ -65,13 +65,13 @@ await send("USR1")
 // ignoring `Int` and `Quit`, and a child keeps ignoring what its program was started ignoring,
 // as `nohup` needs, so a child sent `Int` would run to its end there.
 match spawn("sleep", ["5"]) {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value.signal(Signal::Term))
     print(how(await value.wait()))
     print(value.signal(Signal::Term))
     value.close()
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 
 // Handlers waiting don't keep the program running.

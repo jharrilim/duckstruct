@@ -7,8 +7,8 @@ trait Closes { f close(self); }
 impl Closes for Door { f close(self) = print("  closed " + self.name) }
 
 f shown<T>(r: Result<T, TookTooLong>): string = match r {
-  Result::Ok { value } => "ok ${value}",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok ${value}",
+  Result::Err(error) => error.message(),
 }
 f say(text: string) = print("  " + text)
 
@@ -69,8 +69,8 @@ print(shared.await)
 print("one within another")
 // (The first `within` is cancelled, but the program started the task it was given.)
 match within(30, within(500, once("e", 100))).await {
-  Result::Ok { value } => print(shown(value)),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(shown(value)),
+  Result::Err(error) => print(error.message()),
 }
 sleep(150).await
 f inner() = shown(within(30, steps("f", 200)).await)
@@ -87,27 +87,27 @@ let done = steps("g", 1)
 done.await
 print(shown(within(0, done).await))
 print(shown(within(0, steps("h", 5)).await))
-match within(20, sleep(1)).await { Result::Ok { value } => print("slept"), Result::Err { error } => print(error.message()) }
+match within(20, sleep(1)).await { Result::Ok(value) => print("slept"), Result::Err(error) => print(error.message()) }
 
 print("a failure of its own is a value like any other")
-f fails(ms: number): Task<Result<number, TextError>> = { sleep(ms).await; Result::Err { error: TextError { at: 1, byte: 255 } }? }
+f fails(ms: number): Task<Result<number, TextError>> = { sleep(ms).await; Result::Err(TextError { at: 1, byte: 255 })? }
 f twice(limit: number) = within(limit, fails(20)).await??
 for limit in [300, 5] {
   match twice(limit).await {
-    Result::Ok { value } => print(value),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value),
+    Result::Err(error) => print(error.message()),
   }
 }
 print("as a value itself, and on lambdas and methods")
 let w = within
 let r = w(10, sleep(500)).await
-print(match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() })
+print(match r { Result::Ok(value) => "ok", Result::Err(error) => error.message() })
 let fs = [f(k: number) = { sleep(k).await; k }]
-for g in fs { print(match within(30, g(500)).await { Result::Ok { value } => "${value}", Result::Err { error } => error.message() }) }
+for g in fs { print(match within(30, g(500)).await { Result::Ok(value) => "${value}", Result::Err(error) => error.message() }) }
 struct Job { ms: number }
 trait Works { f work(self); }
 impl Works for Job { f work(self) = { sleep(self.ms).await; print("not reached"); 1 } }
-print(match within(30, (Job { ms: 100 }).work()).await { Result::Ok { value } => "ok", Result::Err { error } => error.message() })
+print(match within(30, (Job { ms: 100 }).work()).await { Result::Ok(value) => "ok", Result::Err(error) => error.message() })
 // With `sync` there are no tasks, so there's nothing to give up on.
 f blocking() = shown(within(5, steps("sync", 5)).await)
 print(sync blocking())

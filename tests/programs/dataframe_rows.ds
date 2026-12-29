@@ -2,7 +2,7 @@
 use dataframe::{ DataFrame, DataFrameError, Column, Kind }
 struct Input { names: [Option<string>], ages: [Option<i64>], scores: [Option<f64>] }
 let input = Input::decode("{\"names\": [\"Daisy\", \"Donald\", null, \"Scrooge\"], \"ages\": [3, null, 7, 41], \"scores\": [1.5, null, 0, -22.25]}")?
-f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+f why(r) = match r { Result::Ok(value) => "ok", Result::Err(error) => error.message() }
 let t = DataFrame::new([
   ("name", Column::optional_strings(input.names)),
   ("age", Column::optional_i64s(input.ages)),
@@ -37,8 +37,8 @@ print(t.fill_missing("score", 0.0 / 0.0)?.f64s("score")?)
 print(t.drop_missing(["name", "score"])?.i64s("n")?)
 print(t.filter(f(i) = n[i] == 1i64).column("age")? == Column::i64s([3]))
 let flags = DataFrame::new([
-  ("on", Column::optional_booleans([Option::Some { value: true }, Option::None])),
-  ("at", Column::optional_times([Option::None, Option::Some { value: 1000.0 }])),
+  ("on", Column::optional_booleans([Option::Some(true), Option::None])),
+  ("at", Column::optional_times([Option::None, Option::Some(1000.0)])),
 ])?
 print(flags.fill_missing("on", false)?.fill_missing("at", 0)?)
 print(why(flags.fill_missing("at", "now")))

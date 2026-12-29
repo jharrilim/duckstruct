@@ -19,8 +19,8 @@ extern "c" {
 
 struct Input { word: string, n: i32, big: i64, xs: [i32], ys: [i32], name: string }
 let input = match Input::decode("{\"word\": \"héllo 🦆\", \"n\": -42, \"big\": -9000000000, \"xs\": [1, 2, 3], \"ys\": [1, 2, 4], \"name\": \"DUCKSTRUCT_FFI_TEST\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { word: "", n: 0, big: 0, xs: [], ys: [], name: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { word: "", n: 0, big: 0, xs: [], ys: [], name: "" },
 }
 
 // Bytes, not characters.
@@ -49,11 +49,11 @@ print(strdup([104, 195, 169, 0].to_bytes()))
 // `None` given as NULL: `dlopen(NULL)` opens the program itself. A path that isn't there
 // gives NULL back.
 f opens(path: Option<string>): boolean = match dlopen(path, 1) {
-  Option::Some { value } => true,
+  Option::Some(value) => true,
   Option::None => false,
 }
 print(opens(Option::None))
-print(opens(Option::Some { value: input.name }))
+print(opens(Option::Some(input.name)))
 // Not known until it runs.
-let either = if input.n < 0 { Option::None } else { Option::Some { value: input.word } }
+let either = if input.n < 0 { Option::None } else { Option::Some(input.word) }
 print(opens(either))

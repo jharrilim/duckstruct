@@ -59,8 +59,8 @@ pub f devices(): Task<[DeviceInfo]> = {
   let r = await __hid(0, 0, "", b"")
   for line in r.data.to_text_lossy().split("\u{1e}") where line != "" {
     let parts = line.split("\u{1f}")
-    let number = f(i: i32): i32 = match parts[i].to_number() { Option::Some { value } => value as i32, Option::None => 0 }
-    let descriptor = match decode(parts[5]) { Result::Ok { value } => value, Result::Err => b"" }
+    let number = f(i: i32): i32 = match parts[i].to_number() { Option::Some(value) => value as i32, Option::None => 0 }
+    let descriptor = match decode(parts[5]) { Result::Ok(value) => value, Result::Err => b"" }
     DeviceInfo {
       path: parts[0], vendor: number(1), product: number(2), name: parts[3], serial: parts[4],
       usages: __read(descriptor).usages, descriptor,
@@ -71,8 +71,8 @@ pub f devices(): Task<[DeviceInfo]> = {
 // Opens the first device that's connected with these numbers.
 pub f open(vendor: i32, product: i32): Task<Result<Device, HidError>> =
   match devices().await.find(f(d) = d.vendor == vendor && d.product == product) {
-    Option::Some { value } => __open(value).await,
-    Option::None => Result::Err { error: HidError::Gone { device: "device ${__four(vendor)}:${__four(product)}" } },
+    Option::Some(value) => __open(value).await,
+    Option::None => Result::Err(HidError::Gone { device: "device ${__four(vendor)}:${__four(product)}" }),
   }
 
 f __open(info: DeviceInfo): Task<Result<Device, HidError>> = {
@@ -80,8 +80,8 @@ f __open(info: DeviceInfo): Task<Result<Device, HidError>> = {
   if r.ok {
     // (Which it had when it was listed, too, but for one made up from a path.)
     let { usages, numbered, features } = __read(r.data)
-    Result::Ok { value: Device { handle: r.n, info: DeviceInfo { ...info, usages, descriptor: r.data }, numbered, features } }
-  } else { Result::Err { error: __hid_error(r.text, __called(info)) } }
+    Result::Ok(Device { handle: r.n, info: DeviceInfo { ...info, usages, descriptor: r.data }, numbered, features })
+  } else { Result::Err(__hid_error(r.text, __called(info))) }
 }
 
 impl DeviceInfo {
@@ -106,7 +106,7 @@ impl Device {
   // Waits for the device's next report.
   f read(self): Task<Result<Report, HidError>> = {
     let r = await __hid(2, self.handle, "", b"")
-    if r.ok { Result::Ok { value: __report(self, r.data) } } else { Result::Err { error: __hid_error(r.text, __called(self.info)) } }
+    if r.ok { Result::Ok(__report(self, r.data)) } else { Result::Err(__hid_error(r.text, __called(self.info))) }
   }
 
   // The reports that have come and no `read` has taken, without waiting for more: for a program that goes round a loop
@@ -120,7 +120,7 @@ impl Device {
       all.push(__report(self, r.data))
     }
     // (With some to give, why there are no more is for the next time.)
-    if code == "" || all.length() > 0 { Result::Ok { value: all } } else { Result::Err { error: __hid_error(code, __called(self.info)) } }
+    if code == "" || all.length() > 0 { Result::Ok(all) } else { Result::Err(__hid_error(code, __called(self.info))) }
   }
 
   // Sends the device a report. `id` is its number, for a device that numbers them.
@@ -132,10 +132,10 @@ impl Device {
   // Asks the device for one of its features.
   f feature(self, id: i32 = 0): Task<Result<Report, HidError>> = {
     __check_id(id)
-    let size = match self.features.find(f(x) = x.0 == id) { Option::Some { value } => value.1, Option::None => 4096 }
+    let size = match self.features.find(f(x) = x.0 == id) { Option::Some(value) => value.1, Option::None => 4096 }
     let r = await __hid(6, self.handle, "", (for i in 0..size + 1 { (if i == 0 { id } else { 0 }) as u8 }).to_bytes())
-    if r.ok { Result::Ok { value: Report { id, data: r.data.slice(1, r.data.length()) } } }
-    else { Result::Err { error: __hid_error(r.text, __called(self.info)) } }
+    if r.ok { Result::Ok(Report { id, data: r.data.slice(1, r.data.length()) }) }
+    else { Result::Err(__hid_error(r.text, __called(self.info))) }
   }
 
   // Closes it: whether it was open. What waits to read from it ends with an error.
@@ -175,7 +175,7 @@ f __report(device: Device, data: bytes): Report =
 f __write(device: Device, what: number, data: bytes, id: i32): Task<Result<boolean, HidError>> = {
   __check_id(id)
   let r = await __hid(what, device.handle, "", [id as u8].to_bytes() + data)
-  if r.ok { Result::Ok { value: true } } else { Result::Err { error: __hid_error(r.text, __called(device.info)) } }
+  if r.ok { Result::Ok(true) } else { Result::Err(__hid_error(r.text, __called(device.info))) }
 }
 
 // ---- What a descriptor says: items of a byte, which is the item's kind and how many bytes its number has, and that number ----
@@ -233,23 +233,23 @@ f __item(s: __Reading, kind: i32, n: f64, size: i32): __Reading = {
   else if kind == 132 { __Reading { ...s, held: __Held { ...held, id: small }, numbered: true } }
   else if kind == 164 { __Reading { ...s, kept: s.kept.push(held) } }
   else if kind == 180 {
-    match s.kept.last() { Option::Some { value } => __Reading { ...s, held: value, kept: s.kept.slice(0, s.kept.length() - 1) }, Option::None => s }
+    match s.kept.last() { Option::Some(value) => __Reading { ...s, held: value, kept: s.kept.slice(0, s.kept.length() - 1) }, Option::None => s }
   }
   // A usage: one of 4 bytes has its page too.
   else if kind == 8 {
     let usage = if size == 4 { Usage { page: (n / 65536.0) as i32, id: (n % 65536.0) as i32 } } else { Usage { page: held.page, id: small } }
-    __Reading { ...s, usage: match s.usage { Option::Some => s.usage, Option::None => Option::Some { value: usage } } }
+    __Reading { ...s, usage: match s.usage { Option::Some => s.usage, Option::None => Option::Some(usage) } }
   }
   // A collection, which is of the last usage before it. The outermost are what the device is.
   else if kind == 160 {
-    let usages = match s.usage { Option::Some { value } => if s.depth == 0 { s.usages.push(value) } else { s.usages }, Option::None => s.usages }
+    let usages = match s.usage { Option::Some(value) => if s.depth == 0 { s.usages.push(value) } else { s.usages }, Option::None => s.usages }
     __Reading { ...s, usages, depth: s.depth + 1, usage: Option::None }
   }
   else if kind == 192 { __Reading { ...s, depth: s.depth - 1, usage: Option::None } }
   else if kind == 176 {
     let more = held.size as f64 * held.count as f64
     let features = match s.features.position(f(x) = x.0 == held.id) {
-      Option::Some { value } => s.features.set(value, (held.id, __bits(s.features[value].1 as f64 + more))),
+      Option::Some(value) => s.features.set(value, (held.id, __bits(s.features[value].1 as f64 + more))),
       Option::None => s.features.push((held.id, __bits(more))),
     }
     __Reading { ...s, features, usage: Option::None }

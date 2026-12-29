@@ -219,6 +219,9 @@ pub struct TyCheck {
   enum_variants: FxIndexMap<String, Vec<String>>,
   /// The names of each variant's fields, as written.
   variant_fields: FxHashMap<String, Vec<String>>,
+  /// The structs and variants whose fields have no names (`struct Meters(f64)`), and how
+  /// many each has. The fields are called `0`, `1`, ..., as a tuple's elements are.
+  positional: FxHashMap<String, usize>,
   /// The traits this module defines, known before their definitions are checked, so a
   /// trait name can be a type anywhere in the file.
   trait_names: FxHashSet<String>,
@@ -477,6 +480,7 @@ impl TyCheck {
     let mut struct_params: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
     let mut enum_variants: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
     let mut variant_fields: FxHashMap<String, Vec<String>> = FxHashMap::default();
+    let mut positional: FxHashMap<String, usize> = FxHashMap::default();
     let mut trait_names: FxHashSet<String> = FxHashSet::default();
     for stmt in &types {
       match stmt {
@@ -487,6 +491,9 @@ impl TyCheck {
           ..
         } => {
           struct_names.insert(name.clone());
+          if hir::ty::are_positional(fields) {
+            positional.insert(name.clone(), fields.len());
+          }
           if !type_params.is_empty() {
             struct_params.insert(name.clone(), type_params.clone());
           }
@@ -615,6 +622,7 @@ impl TyCheck {
       ahead_log: Vec::new(),
       enum_variants,
       variant_fields,
+      positional,
       trait_names,
       struct_fields: FxIndexMap::default(),
       struct_defaults: FxIndexMap::default(),
@@ -1112,7 +1120,7 @@ impl TyCheck {
           }
           let written = *value;
           let before = self.ty_db.next_expr();
-          // A pattern may name a part that has no value (`Result::Ok { value }`, of a function that ends in
+          // A pattern may name a part that has no value (`Result::Ok(value)`, of a function that ends in
           // `print(...)`): it's using the name that's an error then.
           let value = if matches!(self.hir_db.get_expr(value), Expr::PatternRead { .. }) {
             self.infer_expr(scope, value, module_map)
@@ -1654,7 +1662,12 @@ impl TyCheck {
         fields,
         ast,
       } => {
-        return self.infer_struct_literal(scope, type_expr, base.as_ref(), fields, ast, module_map)
+        if let Some(name) = self.tuple_struct(scope, type_expr) {
+          self.push_braces_on_tuple_struct(&name, ast.span());
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        let ast = &ast.as_call();
+        return self.infer_struct_literal(scope, type_expr, base.as_ref(), fields, ast, module_map);
       }
       // A path whose problem was reported when the program was linked.
       Expr::PathRef { .. } if self.hir_db.already_reported(expr_idx) => {
@@ -1688,64 +1701,15 @@ impl TyCheck {
         return self.infer_pattern_read(scope, temp, steps, *span, module_map)
       }
       Expr::BadPattern { span, problem } => {
-        let d = match problem {
-          hir::expr::PatternProblem::ValueInLet => diagnostics::Diagnostic::error(
-            "type::destructure",
-            "a `let` pattern can't test values".to_string(),
-            *span,
-          )
-          .with_primary_label("a value here would have to be checked".to_string())
-          .with_help(
-            "add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`"
-              .to_string(),
-          ),
-          hir::expr::PatternProblem::TestInState => diagnostics::Diagnostic::error(
-            "type::destructure",
-            "a loop's state can't be tested where it's named".to_string(),
-            *span,
-          )
-          .with_primary_label("the state would have to match this every time".to_string())
-          .with_help("bind it to a name and test it in the body, with `match`".to_string()),
-          hir::expr::PatternProblem::TestInFor => diagnostics::Diagnostic::error(
-            "type::destructure",
-            "a `for` pattern can't test values".to_string(),
-            *span,
-          )
-          .with_primary_label("every element would have to match this".to_string())
-          .with_help(
-            "bind the element to a name and test it in the body, with `match`, or skip elements with `where`"
-              .to_string(),
-          ),
-          hir::expr::PatternProblem::TestInParameter => diagnostics::Diagnostic::error(
-            "type::destructure",
-            "a parameter's pattern can't test values".to_string(),
-            *span,
-          )
-          .with_primary_label("every call would have to match this".to_string())
-          .with_help(
-            "give the parameter a name, and test it in the body with `match`".to_string(),
-          ),
-          hir::expr::PatternProblem::CanFailInLet => diagnostics::Diagnostic::error(
-            "type::destructure",
-            "a `let` pattern can't check the value's type".to_string(),
-            *span,
-          )
-          .with_primary_label("a value may not match this".to_string())
-          .with_help(
-            "add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`"
-              .to_string(),
-          ),
-          hir::expr::PatternProblem::SecondRest => diagnostics::Diagnostic::error(
-            "type::destructure",
-            "an array pattern can have only one `...`".to_string(),
-            *span,
-          )
-          .with_primary_label("a second `...`".to_string())
-          .with_note("with two, which elements each takes would be ambiguous".to_string()),
-        };
-        self.diagnostics.push(d);
+        self.push_bad_pattern(*problem, *span);
         TypedExpr::Error
       }
+      Expr::KnownAs {
+        read,
+        ty,
+        problem,
+        span,
+      } => return self.infer_known_as(scope, read, ty, *problem, *span, module_map),
       // A missing expression: the `else` of an `if` that has none (or code the parser
       // couldn't read, already reported). It has no value, like a `print` statement.
       Expr::Missing => TypedExpr::Block {
@@ -1830,6 +1794,9 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     let call_hir = self.calling.take();
+    if let Some(name) = self.tuple_struct(scope, lhs) {
+      return self.infer_tuple_struct(scope, &name, lhs, args, ast, module_map);
+    }
     let source_name = match self.hir_db.get_expr(lhs) {
       Expr::VariableRef { var, .. } => Some(var.clone()),
       _ => None,
@@ -3274,11 +3241,15 @@ impl TyCheck {
             ast.span(),
           )
           .with_primary_label("called like a function".to_string())
-          .with_help(format!(
-            "build {} with `{} {{ ... }}`",
-            crate::english::a(name),
-            name
-          )),
+          .with_help(match self.positional.contains_key(name.as_str()) {
+            // (By its own name, it's built.)
+            true => format!("call `{}` by its own name", name),
+            false => format!(
+              "build {} with `{} {{ ... }}`",
+              crate::english::a(name),
+              name
+            ),
+          }),
         );
         self.ty_db.alloc(TypedExpr::Error)
       }

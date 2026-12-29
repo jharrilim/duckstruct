@@ -22,29 +22,29 @@ f shown(m: Message): string = match m {
 }
 f all_of(ws: WebSocket, url: string): Task<string> = {
   let end = while s.left > 0 |{ said: "", left: 2 }| |s| match ws.receive().await {
-    Result::Ok { value: Message::Closed { code, reason } } => { said: s.said + "closed ${code} ${reason}; ", left: 1 },
-    Result::Ok { value } => { said: s.said + shown(value) + "; ", left: s.left },
-    Result::Err { error } => { said: s.said + error.message().replace(url, "URL") + "; ", left: s.left - 1 },
+    Result::Ok(Message::Closed { code, reason }) => { said: s.said + "closed ${code} ${reason}; ", left: 1 },
+    Result::Ok(value) => { said: s.said + shown(value) + "; ", left: s.left },
+    Result::Err(error) => { said: s.said + error.message().replace(url, "URL") + "; ", left: s.left - 1 },
   }
   end.said
 }
 f heard(name: string): Task<string> = match connect("${place}/${name}/s").await {
-  Result::Ok { value: ws } => {
-    let got = match ws.receive().await { Result::Ok { value: Message::Text { text } } => text, _ => "nothing came" }
+  Result::Ok(ws) => {
+    let got = match ws.receive().await { Result::Ok(Message::Text { text }) => text, _ => "nothing came" }
     ws.close()
     got
   },
-  Result::Err { error } => error.message(),
+  Result::Err(error) => error.message(),
 }
 f tell(name: string, steps: string): Task<number> = {
   let url = "${place}/${name}/${steps}"
   match connect(url, max_message=100000).await {
-    Result::Ok { value: ws } => {
+    Result::Ok(ws) => {
       let got = all_of(ws, url).await
       print("${name}: ${got}heard ${heard(name).await}")
       1
     },
-    Result::Err { error } => { print("${name}: " + error.message().replace(url, "URL")); 0 },
+    Result::Err(error) => { print("${name}: " + error.message().replace(url, "URL")); 0 },
   }
 }
 "#;
@@ -244,15 +244,15 @@ let steps = "01036162638901708003646566810167"
 let slowly = for i in 0..steps.length() / 2 |""| |acc| acc + steps.slice(i * 2, i * 2 + 2) + "-w12-"
 let ws = connect("${place}/slow/${slowly}8800").await?
 let got = while s.messages < 3 |{ messages: 0, late: 0, said: "" }| |s| match within(5, ws.receive()).await {
-  Result::Ok { value } => { messages: s.messages + 1, late: s.late, said: s.said + shown(value?) + "; " },
-  Result::Err { error } => { messages: s.messages, late: s.late + 1, said: s.said },
+  Result::Ok(value) => { messages: s.messages + 1, late: s.late, said: s.said + shown(value?) + "; " },
+  Result::Err(error) => { messages: s.messages, late: s.late + 1, said: s.said },
 }
 print(got.said)
 print(got.late > 10)
 print(heard("slow").await)
 // Nobody waits for the answer to a ping, so nothing takes it back.
 let quiet = connect("${place}/quiet/8900-w30-8900").await?
-match within(60, quiet.receive()).await { Result::Ok { value } => print("a message"), Result::Err { error } => print("nothing") }
+match within(60, quiet.receive()).await { Result::Ok(value) => print("a message"), Result::Err(error) => print("nothing") }
 print(quiet.finish().await)
 print(heard("quiet").await)
 "#;
@@ -266,13 +266,13 @@ fn websocket_sending_and_closing() {
   let servers = Servers::start();
   let program = r#"
 f opened(name: string, steps: string): Task<WebSocket> = match connect("${place}/${name}/${steps}").await {
-  Result::Ok { value } => value,
-  Result::Err { error } => { print(error.message()); opened(name, steps).await },
+  Result::Ok(value) => value,
+  Result::Err(error) => { print(error.message()); opened(name, steps).await },
 }
 f why(r: Result<number, WebSocketError>): string = match r {
-  Result::Ok { value } => "sent ${value}",
-  Result::Err { error: WebSocketError::Finished { url } } => "finished",
-  Result::Err { error } => "lost",
+  Result::Ok(value) => "sent ${value}",
+  Result::Err(WebSocketError::Finished { url }) => "finished",
+  Result::Err(error) => "lost",
 }
 let a = opened("sends", "").await
 print(why(a.send("héllo").await) + ", " + why(a.send("").await) + ", " + why(a.send_bytes(b"\x00\xff").await))
@@ -343,8 +343,8 @@ fn websocket_connecting() {
   let servers = Servers::start();
   let program = r#"
 f why(url: string, protocols: [string] = []): Task<string> = match connect(url, protocols=protocols, timeout=300).await {
-  Result::Ok { value } => { value.close(); "connected" },
-  Result::Err { error } => error.message().replace(place, "PLACE"),
+  Result::Ok(value) => { value.close(); "connected" },
+  Result::Err(error) => error.message().replace(place, "PLACE"),
 }
 for url in ["http://localhost", "ws://", "ws:/x", "wss:localhost", "ws://a b/", "", "WS://localhost:1/x"] { print(why(url).await) }
 for wrong in ["404", "more", "key", "upgrade", "extension", "protocol"] { print(why("${place}/no/${wrong}").await) }
@@ -392,7 +392,7 @@ fn websocket_over_tls() {
   let program = r#"
 let ws = connect("${place}/tls/810161-w900-810162-w10-8800", timeout=600).await?
 print(shown(ws.receive().await?))
-print(match within(50, ws.receive()).await { Result::Ok { value } => shown(value?), Result::Err { error } => "not yet" })
+print(match within(50, ws.receive()).await { Result::Ok(value) => shown(value?), Result::Err(error) => "not yet" })
 print(shown(ws.receive().await?))
 ws.send("x".repeat(100000)).await?
 print(shown(ws.receive().await?))
@@ -412,8 +412,8 @@ fn websocket_in_a_page() {
   let servers = Servers::start();
   let program = r#"
 f why(url: string, protocols: [string] = []): Task<string> = match connect(url, protocols=protocols, timeout=300).await {
-  Result::Ok { value } => { value.close(); "connected" },
-  Result::Err { error } => error.message().replace(place, "PLACE"),
+  Result::Ok(value) => { value.close(); "connected" },
+  Result::Err(error) => error.message().replace(place, "PLACE"),
 }
 for url in ["http://localhost", "/here", "", "ws://a b/"] { print(why(url).await) }
 for wrong in ["404", "more", "key"] { print(why("${place}/no/${wrong}").await) }

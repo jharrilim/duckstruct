@@ -2,8 +2,8 @@
 struct P { __proto__: string, b: number }
 f show(o) = print(o.__proto__)
 let p = match P::decode("{\"__proto__\": \"x\", \"b\": 2}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => P { __proto__: error.message(), b: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => P { __proto__: error.message(), b: 0 },
 }
 show(p)
 let o = { __proto__: p.b, c: p.b }

@@ -12,14 +12,14 @@ impl Error for Bad {
 }
 
 f go(n: number): Result<number, Bad | Oops> =
-  if n > 3 { Result::Err { error: Oops { code: n, message: "a lot" } } }
-  else if n > 2 { Result::Err { error: Bad::Failed { code: n, message: "big" } } }
-  else if n > 1 { Result::Err { error: Bad::Closed } }
-  else { Result::Ok { value: n } }
+  if n > 3 { Result::Err(Oops { code: n, message: "a lot" }) }
+  else if n > 2 { Result::Err(Bad::Failed { code: n, message: "big" }) }
+  else if n > 1 { Result::Err(Bad::Closed) }
+  else { Result::Ok(n) }
 
 f say(n: number): string = match go(n) {
-  Result::Ok { value } => "ok ${value}",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok ${value}",
+  Result::Err(error) => error.message(),
 }
 
 for n in [1, 2, 3, 4] { print(say(n)) }

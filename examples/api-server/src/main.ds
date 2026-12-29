@@ -16,7 +16,7 @@ struct Problem { error: string }
 
 // An environment variable's value, or `otherwise` when it isn't set.
 f setting(name: string, otherwise: string) = match env(name) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => otherwise,
 }
 
@@ -42,14 +42,14 @@ f hello(req: Request) = json(200, Greeting { message: "hello, " + req.param("nam
 
 // A query parameter's number: `/add?a=1&b=2`.
 f number_in(req: Request, name: string) = match req.query_value(name) {
-  Option::Some { value } => value.to_number(),
+  Option::Some(value) => value.to_number(),
   Option::None => Option::None,
 }
 
 // GET /add?a=..&b=..
 f add(req: Request) = match number_in(req, "a") {
-  Option::Some { value: a } => match number_in(req, "b") {
-    Option::Some { value: b } => json(200, Sum { a, b, sum: a + b }),
+  Option::Some(a) => match number_in(req, "b") {
+    Option::Some(b) => json(200, Sum { a, b, sum: a + b }),
     Option::None => problem(400, "`b` must be a number"),
   },
   Option::None => problem(400, "`a` must be a number"),
@@ -66,7 +66,7 @@ f list_ducks(req: Request) {
 f one_duck(req: Request) {
   let id = req.param("id")
   match db.query_one("select * from ducks where id = ?", [id])? {
-    Option::Some { value: row } => json(200, Duck::from_row(row)?),
+    Option::Some(row) => json(200, Duck::from_row(row)?),
     Option::None => problem(404, "no duck " + id),
   }
 }
@@ -74,13 +74,13 @@ f one_duck(req: Request) {
 // POST /ducks, with a body like {"name": "Daisy", "quacks": 3}: read into a `NewDuck`,
 // and answered with the `Duck` it became.
 f add_duck(req: Request) = match NewDuck::decode(req.body.to_text_lossy()) {
-  Result::Ok { value: { name, quacks } } =>
+  Result::Ok({ name, quacks }) =>
     if quacks < 0 { problem(400, "a duck can't quack less than never") }
     else {
       let added = db.run("insert into ducks (name, quacks) values (?, ?)", [name, quacks])?
       json(201, Duck { id: added.last_id, name, quacks })
     },
-  Result::Err { error } => problem(400, error.message()),
+  Result::Err(error) => problem(400, error.message()),
 }
 
 let server = Server {}
@@ -95,7 +95,7 @@ let server = Server {}
 // A host that runs the server says which port to use in `PORT`, and connects from outside,
 // so it listens on every address. Otherwise only this machine can connect.
 let address = match env("PORT") {
-  Option::Some { value } => "0.0.0.0:" + value,
+  Option::Some(value) => "0.0.0.0:" + value,
   Option::None => "127.0.0.1:8080",
 }
 print("listening on http://" + address)

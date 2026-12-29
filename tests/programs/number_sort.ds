@@ -2,8 +2,8 @@
 // were, and equal ones (0 and -0) in the order they were in.
 struct Input { seed: i64, zero: i32 }
 let input = match Input::decode("{\"seed\": 42, \"zero\": 0}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { seed: 1, zero: 1 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { seed: 1, zero: 1 },
 }
 let zero = input.zero
 

@@ -202,7 +202,7 @@ A struct literal's type arguments come from its fields and are never written in 
 expression: with `struct Pair<A, B> { first: A, second: B }`,
 `Pair { first: 1, second: "a" }` is a `Pair<i32, string>`. One that nothing decides stays
 open until it's joined with a value that knows it: `Option::None` beside an
-`Option::Some { value: 1 }` is an `Option<i32>`.
+`Option::Some(1)` is an `Option<i32>`.
 
 ## Where inference stops
 

@@ -1,7 +1,7 @@
 // Charts as SVG: both backends must write the same text.
 use plot::{ Chart }
 struct In { xs: [f64], ys: [f64], big: [f64], small: [f64], labels: [string] }
-let i = match In::decode("{\"xs\": [0, 1, 2, 3, 4], \"ys\": [3, 4.5, 2, 6, 5.5], \"big\": [1200000, 3400000, 2500000], \"small\": [0.0012, 0.0031, 0.0027], \"labels\": [\"north & south\", \"east <west>\", \"\\\"quoted\\\"\"]}") { Result::Ok { value } => value, Result::Err { error } => In { xs: [], ys: [], big: [], small: [], labels: [] } }
+let i = match In::decode("{\"xs\": [0, 1, 2, 3, 4], \"ys\": [3, 4.5, 2, 6, 5.5], \"big\": [1200000, 3400000, 2500000], \"small\": [0.0012, 0.0031, 0.0027], \"labels\": [\"north & south\", \"east <west>\", \"\\\"quoted\\\"\"]}") { Result::Ok(value) => value, Result::Err(error) => In { xs: [], ys: [], big: [], small: [], labels: [] } }
 
 // A line with a gap, and dots, with a title, axis labels and a legend.
 let gappy = i.ys.slice(0, 2).push(0.0 / 0.0).push(i.ys[3]).push(i.ys[4])

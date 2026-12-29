@@ -14,11 +14,11 @@ let server = Server {}
 let client = Client { base: "http://" + listener.address() }
 
 f get(path: string) = match within(100, client.get(path)).await {
-  Result::Ok { value } => match value {
-    Result::Ok { value } => value.body.to_text_lossy(),
-    Result::Err { error } => error.message(),
+  Result::Ok(value) => match value {
+    Result::Ok(value) => value.body.to_text_lossy(),
+    Result::Err(error) => error.message(),
   },
-  Result::Err { error } => error.message(),
+  Result::Err(error) => error.message(),
 }
 for path in ["/quick", "/slow", "/quick", "/slow", "/quick"] { print(get(path).await) }
 
@@ -33,8 +33,8 @@ f hears(from: Listener) = {
 let heard = hears(silent)
 let other = Client { base: "http://" + silent.address() }
 match within(50, other.get("/never")).await {
-  Result::Ok { value } => print("answered"),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print("answered"),
+  Result::Err(error) => print(error.message()),
 }
 print(heard.await?)
 silent.close()

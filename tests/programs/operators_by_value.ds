@@ -1,8 +1,8 @@
 // Operators on values whose type is only known when the program runs, which decides what they do.
 struct Input { n: i32, x: f64 }
 let input = match Input::decode("{\"n\": 7, \"x\": 1.5}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, x: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, x: 0 },
 }
 
 // An enum, whose variants share its operators.

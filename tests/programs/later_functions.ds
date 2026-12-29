@@ -18,7 +18,7 @@ show(7)
 
 struct Input { n: number }
 let input = match Input::decode("{\"n\": 4}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 show(input.n)

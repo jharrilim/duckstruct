@@ -65,13 +65,13 @@ f main() = {
   // A prefix can't be a path.
   let prefix = if here.length() > 0 { "a/b" } else { "ab" }
   print(match temp_file(prefix).await {
-    Result::Ok { value } => false,
-    Result::Err { error } => error.message().ends_with("/a/bXXXXXX (EINVAL)"),
+    Result::Ok(value) => false,
+    Result::Err(error) => error.message().ends_with("/a/bXXXXXX (EINVAL)"),
   })
   "done"
 }
 
 print(match main().await {
-  Result::Ok { value } => value,
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => value,
+  Result::Err(error) => "error: " + error.message(),
 })

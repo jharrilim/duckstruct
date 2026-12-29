@@ -15,8 +15,8 @@ pub opaque struct Raw { on: boolean }
 // The program's output is as it was: a `print` still ends its line. The terminal is put back
 // when the program ends, or with `restore()`.
 pub f raw(): Result<Raw, NotATerminal> =
-  if __term(0) == 1 { Result::Ok { value: Raw { on: true } } }
-  else { Result::Err { error: NotATerminal {} } }
+  if __term(0) == 1 { Result::Ok(Raw { on: true }) }
+  else { Result::Err(NotATerminal {}) }
 
 impl Raw {
   // Puts the terminal back as it was before raw mode: whether it was raw.
@@ -30,7 +30,7 @@ pub struct Size { rows: number, cols: number }
 pub f size(): Option<Size> = {
   let rows = __term(2)
   let cols = __term(3)
-  if rows > 0 && cols > 0 { Option::Some { value: Size { rows, cols } } } else { Option::None }
+  if rows > 0 && cols > 0 { Option::Some(Size { rows, cols }) } else { Option::None }
 }
 
 // A key pressed, as `keys()` and `decode()` read it.
@@ -99,22 +99,22 @@ pub struct Mouse {
 // stdin has ended. In raw mode a key comes as soon as it's pressed; otherwise, a line at a time.
 // A paste, or what a key sends, that's cut short is waited for, so it comes whole.
 pub f keys(): Task<Option<[Key]>> = match __gather(b"").await {
-  Option::Some { value } => Option::Some { value: decode(value) },
+  Option::Some(value) => Option::Some(decode(value)),
   Option::None => Option::None,
 }
 
 // `had`, and what stdin has next, until it doesn't end partway through a key or a paste.
 f __gather(had: bytes): Task<Option<bytes>> = {
-  let ended = if had.length() > 0 { Option::Some { value: had } } else { Option::None }
+  let ended = if had.length() > 0 { Option::Some(had) } else { Option::None }
   match stdin().read().await {
-    Result::Ok { value } => match value {
-      Option::Some { value } => {
+    Result::Ok(value) => match value {
+      Option::Some(value) => {
         let all = had + value
-        if __unfinished(all) { __gather(all).await } else { Option::Some { value: all } }
+        if __unfinished(all) { __gather(all).await } else { Option::Some(all) }
       },
       Option::None => ended,
     },
-    Result::Err { error } => ended,
+    Result::Err(error) => ended,
   }
 }
 
@@ -170,8 +170,8 @@ f __character(data: bytes, at: number, n: number): __Read = {
   let end = if at + size > n { n } else { at + size }
   let piece = data.slice(at, end)
   match piece.to_text() {
-    Result::Ok { value } => __Read { key: Key::Char { c: value }, size: end - at },
-    Result::Err { error } => __Read { key: Key::Unknown { bytes: piece }, size: end - at },
+    Result::Ok(value) => __Read { key: Key::Char { c: value }, size: end - at },
+    Result::Err(error) => __Read { key: Key::Unknown { bytes: piece }, size: end - at },
   }
 }
 
@@ -197,8 +197,8 @@ f __sequence(data: bytes, at: number, n: number): __Read = {
     // The first parameter: what's before a `;`. The second says which modifiers were held.
     let params = data.slice(at + 2, last).to_text_lossy()
     let parts = params.split(";")
-    let first = match parts.first() { Option::Some { value } => value, Option::None => "" }
-    let held = match parts.get(1) { Option::Some { value } => value, Option::None => "" }
+    let first = match parts.first() { Option::Some(value) => value, Option::None => "" }
+    let held = match parts.get(1) { Option::Some(value) => value, Option::None => "" }
     let all = data.slice(at, last + 1)
     if data[at + 1] == 91 && params.starts_with("<") && (data[last] == 77 || data[last] == 109) {
       __Read { key: __mouse(params.slice(1).split(";"), data[last] == 109, all), size }
@@ -230,7 +230,7 @@ f __plain_key(last: u8, first: string, all: bytes): Key = match last {
 f __modified(key: Key, held: string): Key = match key {
   Key::Unknown { bytes } => key,
   _ => match held.to_number() {
-    Option::Some { value } =>
+    Option::Some(value) =>
       if value <= 1 { key }
       else {
         let m = value - 1
@@ -245,9 +245,9 @@ f __modified(key: Key, held: string): Key = match key {
 f __mouse(params: [string], released: boolean, all: bytes): Key = {
   let numbers = for p in params { p.to_number() }
   match numbers {
-    [Option::Some { value: b }, Option::Some { value: x }, Option::Some { value: y }] =>
+    [Option::Some(b), Option::Some(x), Option::Some(y)] =>
       match __mouse_action(b, released) {
-        Option::Some { value } => Key::Mouse {
+        Option::Some(value) => Key::Mouse {
           mouse: Mouse {
             action: value,
             button: if b % 128 >= 64 { 0 } else { b % 4 },
@@ -267,13 +267,13 @@ f __mouse(params: [string], released: boolean, all: bytes): Key = {
 // What a mouse report's `b` says the mouse did: none for the wheel tipped sideways.
 f __mouse_action(b: number, released: boolean): Option<MouseAction> =
   if b % 128 >= 64 {
-    if b % 4 == 0 { Option::Some { value: MouseAction::ScrollUp } }
-    else if b % 4 == 1 { Option::Some { value: MouseAction::ScrollDown } }
+    if b % 4 == 0 { Option::Some(MouseAction::ScrollUp) }
+    else if b % 4 == 1 { Option::Some(MouseAction::ScrollDown) }
     else { Option::None }
   }
-  else if b % 64 >= 32 { Option::Some { value: MouseAction::Drag } }
-  else if released { Option::Some { value: MouseAction::Release } }
-  else { Option::Some { value: MouseAction::Press } }
+  else if b % 64 >= 32 { Option::Some(MouseAction::Drag) }
+  else if released { Option::Some(MouseAction::Release) }
+  else { Option::Some(MouseAction::Press) }
 
 // A paste, whose text starts at `from` and ends at `Esc [ 201 ~` (or at the end of `data`), and
 // which started at `at`.

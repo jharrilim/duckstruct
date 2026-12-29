@@ -131,7 +131,7 @@ f off_bricks(game: Game): Game {
   let touched = for b in game.bricks where distance(ball, b) <= RADIUS b
   match touched.min_by(f(b) = distance(ball, b)) {
     Option::None => game,
-    Option::Some { value: brick } => {
+    Option::Some(brick) => {
       let (across, down) = from_brick(ball, brick)
       let ball = if across.abs() > down.abs() {
         Ball { ...ball, dx: if across > 0.0 { ball.dx.abs() } else { -ball.dx.abs() } }

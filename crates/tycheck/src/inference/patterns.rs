@@ -3,7 +3,7 @@
 //! types those reads.
 
 use diagnostics::Diagnostic;
-use hir::expr::PatternStep;
+use hir::expr::{PatternProblem, PatternStep};
 
 use super::*;
 
@@ -26,7 +26,7 @@ impl TyCheck {
             .parse::<usize>()
             .is_ok_and(|i| match &*self.ty_db.expr(&current).ty_ref() {
               Ty::Generic => false,
-              ty => tuple_length(ty).is_none_or(|n| i >= n),
+              ty => self.positions(ty).is_none_or(|n| i >= n),
             }) =>
         {
           self.ty_db.alloc(TypedExpr::Error)
@@ -68,7 +68,7 @@ impl TyCheck {
   }
 
   /// A tuple pattern of `arity` parts taking apart what `read` reads: it must be a tuple of
-  /// that many elements, or any of several that are. Nothing is left to test as the program runs, so it's the read.
+  /// that many elements (or a tuple struct of that many fields), or any of several that are. Nothing is left to test as the program runs, so it's the read.
   pub(super) fn infer_tuple_shape(
     &mut self,
     scope: &mut Scope,
@@ -84,7 +84,7 @@ impl TyCheck {
       n => format!("{} elements", n),
     };
     match &ty {
-      ty if tuple_length(ty) == Some(arity) => {}
+      ty if self.positions(ty) == Some(arity) => {}
       Ty::Generic | Ty::Error => {}
       Ty::Tuple(es) => self.diagnostics.push(
         Diagnostic::error(
@@ -95,6 +95,32 @@ impl TyCheck {
         .with_primary_label(format!("this takes apart {}", elements(arity)))
         .with_help(format!("the tuple has {}", elements(es.len()))),
       ),
+      Ty::Instance(name, ..) => {
+        let own = crate::own_name(name);
+        let d = Diagnostic::error(
+          "type::destructure",
+          match self.positional.get(name.as_str()) {
+            Some(_) => format!("a pattern of {} for `{}`", elements(arity), own),
+            None => format!(
+              "cannot destructure {} as a tuple",
+              crate::english::a(ty.written())
+            ),
+          },
+          span,
+        );
+        self
+          .diagnostics
+          .push(match self.positional.get(name.as_str()) {
+            Some(n) => d
+              .with_primary_label(format!("this takes apart {}", elements(arity)))
+              .with_help(format!("`{}` has {}", own, elements(*n))),
+            None => d
+              .with_primary_label(format!("expected a tuple, found `{}`", ty.written()))
+              .with_help(
+                "take a struct with named fields apart by their names, in `{ ... }`".to_string(),
+              ),
+          });
+      }
       other => self.diagnostics.push_labeled(
         "type::destructure",
         format!(
@@ -106,6 +132,128 @@ impl TyCheck {
       ),
     }
     typed
+  }
+
+  /// A tuple struct's pattern where nothing can be tested (`let Meters(x) = m`): what `read`
+  /// reads must be known to be a `written`, as nothing's tested as the program runs. A
+  /// variant's never is: which one a value is can be known here without it being meant.
+  pub(super) fn infer_known_as(
+    &mut self,
+    scope: &mut Scope,
+    read: &DatabaseIdx,
+    written: &hir::ty::TypeExpr,
+    problem: PatternProblem,
+    span: TextRange,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let typed = self.infer_expr(scope, read, module_map);
+    let ty = self.ty_db.expr(&typed).ty();
+    let Some(tests) = self.case_tests(written, span, module_map) else {
+      return self.ty_db.alloc(TypedExpr::Error);
+    };
+    // (A parameter's type is checked at each call.)
+    if matches!(ty, Ty::Generic | Ty::Error) {
+      return typed;
+    }
+    let of_enum = tests
+      .iter()
+      .any(|t| matches!(t, crate::typed_hir::TypeTest::Struct(name) if name.contains("::")));
+    match self.narrow_any(&ty, &tests) {
+      (Some(_), None) if !of_enum => typed,
+      (None, _) => {
+        self.push_never_a_match(span, &ty);
+        self.ty_db.alloc(TypedExpr::Error)
+      }
+      _ => {
+        self.push_bad_pattern(problem, span);
+        self.ty_db.alloc(TypedExpr::Error)
+      }
+    }
+  }
+
+  fn push_never_a_match(&mut self, span: TextRange, ty: &Ty) {
+    self.diagnostics.push_labeled(
+      "type::destructure",
+      "this pattern never matches".to_string(),
+      span,
+      format!("the value is {}", crate::english::a(ty.written())),
+    );
+  }
+
+  /// A pattern that can't be, as `problem` says.
+  pub(super) fn push_bad_pattern(&mut self, problem: PatternProblem, span: TextRange) {
+    let d = match problem {
+      PatternProblem::ValueInLet => Diagnostic::error(
+        "type::destructure",
+        "a `let` pattern can't test values".to_string(),
+        span,
+      )
+      .with_primary_label("a value here would have to be checked".to_string())
+      .with_help(
+        "add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`"
+          .to_string(),
+      ),
+      PatternProblem::TestInState => Diagnostic::error(
+        "type::destructure",
+        "a loop's state can't be tested where it's named".to_string(),
+        span,
+      )
+      .with_primary_label("the state would have to match this every time".to_string())
+      .with_help("bind it to a name and test it in the body, with `match`".to_string()),
+      PatternProblem::TestInFor => Diagnostic::error(
+        "type::destructure",
+        "a `for` pattern can't test values".to_string(),
+        span,
+      )
+      .with_primary_label("every element would have to match this".to_string())
+      .with_help(
+        "bind the element to a name and test it in the body, with `match`, or skip elements with `where`"
+          .to_string(),
+      ),
+      PatternProblem::TestInParameter => Diagnostic::error(
+        "type::destructure",
+        "a parameter's pattern can't test values".to_string(),
+        span,
+      )
+      .with_primary_label("every call would have to match this".to_string())
+      .with_help(
+        "give the parameter a name, and test it in the body with `match`".to_string(),
+      ),
+      PatternProblem::CanFailInLet => Diagnostic::error(
+        "type::destructure",
+        "a `let` pattern can't check the value's type".to_string(),
+        span,
+      )
+      .with_primary_label("a value may not match this".to_string())
+      .with_help(
+        "add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`"
+          .to_string(),
+      ),
+      PatternProblem::SecondRest => Diagnostic::error(
+        "type::destructure",
+        "an array pattern can have only one `...`".to_string(),
+        span,
+      )
+      .with_primary_label("a second `...`".to_string())
+      .with_note("with two, which elements each takes would be ambiguous".to_string()),
+    };
+    self.diagnostics.push(d);
+  }
+
+  /// How many elements a value of type `ty` has by position: a tuple's, or a tuple struct's
+  /// fields. A union's is known when all its members have as many: the pairs of
+  /// `[(Color::Red, 1), (Color::Blue, 2)]`.
+  pub(super) fn positions(&self, ty: &Ty) -> Option<usize> {
+    match ty {
+      Ty::Tuple(es) => Some(es.len()),
+      Ty::Instance(name, ..) => self.positional.get(name.as_str()).copied(),
+      Ty::Union(members) => {
+        let first = self.positions(members.first()?)?;
+        let same = members.iter().all(|m| self.positions(m) == Some(first));
+        same.then_some(first)
+      }
+      _ => None,
+    }
   }
 
   /// Whether `idx`'s type is being learned from use (it refers, possibly through `let`s,
@@ -274,19 +422,5 @@ impl TyCheck {
     self
       .ty_db
       .alloc(TypedExpr::ArrayElement { array, index, ty })
-  }
-}
-
-/// How many elements a tuple of type `ty` has. A union's is known when all its members are
-/// tuples of as many: the pairs of `[(Color::Red, 1), (Color::Blue, 2)]`.
-fn tuple_length(ty: &Ty) -> Option<usize> {
-  match ty {
-    Ty::Tuple(es) => Some(es.len()),
-    Ty::Union(members) => {
-      let first = tuple_length(members.first()?)?;
-      let same = members.iter().all(|m| tuple_length(m) == Some(first));
-      same.then_some(first)
-    }
-    _ => None,
   }
 }

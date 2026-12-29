@@ -2,8 +2,8 @@
 struct Person { name: string, team: string, age: i32 }
 struct Input { words: [string], nums: [f64], empty: [string], people: [Person] }
 let input = match Input::decode("{\"words\": [\"pear\", \"fig\", \"apple\", \"kiwi\", \"fig\"], \"nums\": [3.5, -1, 7, -1, 7], \"empty\": [], \"people\": [{\"name\": \"Ada\", \"team\": \"red\", \"age\": 36}, {\"name\": \"Bo\", \"team\": \"blue\", \"age\": 29}, {\"name\": \"Cy\", \"team\": \"red\", \"age\": 36}]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { words: [], nums: [], empty: [], people: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { words: [], nums: [], empty: [], people: [] },
 }
 let words = input.words
 let empty = input.empty

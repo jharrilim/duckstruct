@@ -49,7 +49,7 @@ pub f width(text: string, size: f64): f64 = ((text.length() * 6 - 1) as f64) * s
 pub f lettering(text: string, x: f64, y: f64, size: f64): Path =
   for (at, letter) in text.chars().enumerate() |Path::empty()| |path| match LETTERS.get(letter) {
     Option::None => path,
-    Option::Some { value: rows } => for (down, row) in rows.enumerate() |path| |path|
+    Option::Some(rows) => for (down, row) in rows.enumerate() |path| |path|
       for (across, square) in row.chars().enumerate() |path| |path| if square == "." {
         path
       } else {

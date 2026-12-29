@@ -16,8 +16,8 @@ extern "c" {
 
 struct Input { values: [i32], path: string }
 let input = match Input::decode("{\"values\": [5, 3, 9, 1, 7], \"path\": \"/dev/null\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { values: [], path: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { values: [], path: "" },
 }
 
 let values = Buffer::filled(0i32, input.values.length() as i64)
@@ -36,7 +36,7 @@ print(values.to_array())
 // Its result read by C, and what C gives back.
 let key = Buffer::filled(7i32, 1)
 let found = bsearch(key, values, count, 4, descending)
-print(match found { Option::Some { value } => unsafe { value.read() }, Option::None => -1i32 })
+print(match found { Option::Some(value) => unsafe { value.read() }, Option::None => -1i32 })
 let missing = Buffer::filled(4i32, 1)
 print(bsearch(missing, values, count, 4, descending))
 

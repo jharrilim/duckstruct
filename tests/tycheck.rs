@@ -2474,15 +2474,15 @@ mod fold_types {
     // keeps its case for a `Dog`, with nothing unreachable.
     let tycheck = check(&format!(
       "{PETS}f wrap(r) = match r {{\n\
-         Cat {{ name }} => Result::Ok {{ value: r }},\n\
-         Dog {{ name }} => Result::Ok {{ value: r }},\n\
+         Cat {{ name }} => Result::Ok(r),\n\
+         Dog {{ name }} => Result::Ok(r),\n\
        }}\n\
        f go(ns: [number]) = for n in ns |wrap(Cat {{ name: \"tom\" }})| |state, i| match state {{\n\
-         Result::Ok {{ value }} => match value {{\n\
+         Result::Ok(value) => match value {{\n\
            Cat {{ name }} => wrap(turn(value, n)),\n\
            Dog {{ name }} => state,\n\
          }},\n\
-         Result::Err {{ error }} => state,\n\
+         Result::Err(error) => state,\n\
        }}\n\
        let a = go([1, 2])"
     ));
@@ -2627,7 +2627,7 @@ mod fold_types {
       "while n > 9 |(x, 0)| |a| (sub(a.0), a.1 + 1)",
       "for i in 0..n |{ e: x, n: 0 }| |a| { e: sub(a.e), n: a.n + 1 }",
       "for y in [x, mk(n)] || |a| sub(a)",
-      "for i in 0..n |(Option::None, 0)| |a| (Option::Some { value: i }, a.1)",
+      "for i in 0..n |(Option::None, 0)| |a| (Option::Some(i), a.1)",
     ] {
       let tycheck = check(&format!(
         "{SOME_VARIANTS}f go(x: E) = {body}\n go(mk(n))\n let x: E = mk(n)\n {body}\n}}\nlet r = run(5)"
@@ -2655,8 +2655,8 @@ mod fold_types {
   fn a_loops_body_needs_a_case_for_each_variant_it_may_be_given() {
     // The second time round, `a.o` is an `Option::Some`.
     for body in [
-      "for i in 0..n |{ o: Option::None }| |a| { o: match a.o { Option::None => Option::Some { value: 1 } } }",
-      "while n > 9 |(Option::None, 1)| |a| (match a.0 { Option::None => Option::Some { value: 1 } }, 1)",
+      "for i in 0..n |{ o: Option::None }| |a| { o: match a.o { Option::None => Option::Some(1) } }",
+      "while n > 9 |(Option::None, 1)| |a| (match a.0 { Option::None => Option::Some(1) }, 1)",
     ] {
       let tycheck = check(&format!("f run(n: i32) = {body}\nlet r = run(5)"));
       let found = messages(&tycheck);
@@ -2674,7 +2674,7 @@ mod fold_types {
     for body in [
       "for i in 0..n |x| |a| 5",
       "while n > 9 |x| |a| \"a\"",
-      "for i in 0..n |x| |a| Option::Some { value: a }",
+      "for i in 0..n |x| |a| Option::Some(a)",
       "for i in 0..n |(x, 0)| |a| (sub(a.0), \"a\")",
       "for i in 0..n |(x, 0)| |a| (5, a.1)",
       "for i in 0..n |([x], 0)| |a| ([\"a\"], 0)",
@@ -2803,7 +2803,7 @@ mod fold_types {
     };
     for fine in [
       "let r = same(E::Z, E::A { n: 1 })",
-      "let r = same(Option::None, Option::Some { value: 1 })",
+      "let r = same(Option::None, Option::Some(1))",
       "let r = times(E::Z, other)",
       "let r = grown(E::Z, other)",
       "let r: E = times(E::A { n: 2 }, other)",
@@ -2814,7 +2814,7 @@ mod fold_types {
     for refused in [
       "let r = same(E::Z, G::Z)",
       "let r = same(E::Z, 1)",
-      "let r = same(Option::Some { value: 1 }, Option::Some { value: \"s\" })",
+      "let r = same(Option::Some(1), Option::Some(\"s\"))",
       "let r = times(G::Z, other)",
     ] {
       let said = of(refused);
@@ -2916,15 +2916,15 @@ mod trait_types {
                struct Sq { side: number }\n\
                impl Sized for Sq { f size(s) { s.side } }\n\
                f run(h: f(number): Result<number, Sized>) = match h(2) {\n\
-               Result::Ok { value } => value,\n\
-               Result::Err { error } => error.size(),\n\
+               Result::Ok(value) => value,\n\
+               Result::Err(error) => error.size(),\n\
                }\n";
     let ok = check(&format!(
-      "{run}f risky(n: number) = if n > 1 {{ Result::Err {{ error: Sq {{ side: 3 }} }} }} else {{ Result::Ok {{ value: n }} }}\nlet a = run(risky)"
+      "{run}f risky(n: number) = if n > 1 {{ Result::Err(Sq {{ side: 3 }}) }} else {{ Result::Ok(n) }}\nlet a = run(risky)"
     ));
     assert_eq!(errors(&ok), Vec::<String>::new());
     let bad = check(&format!(
-      "{run}f risky(n: number) = if n > 1 {{ Result::Err {{ error: \"big\" }} }} else {{ Result::Ok {{ value: n }} }}\nlet a = run(risky)"
+      "{run}f risky(n: number) = if n > 1 {{ Result::Err(\"big\") }} else {{ Result::Ok(n) }}\nlet a = run(risky)"
     ));
     let found = errors(&bad);
     assert!(
@@ -2943,7 +2943,7 @@ mod trait_types {
     let tycheck = check(
       "use file::{ read }\n\
        f run(h: f(string): Task<Result<string, Error>>) = h(\"x\")\n\
-       f risky(p: string) = { let t = read(p).await; Result::Err { error: \"no\" } }\n\
+       f risky(p: string) = { let t = read(p).await; Result::Err(\"no\") }\n\
        let a = run(risky)",
     );
     let found = errors(&tycheck);
@@ -2962,15 +2962,15 @@ mod trait_types {
     // nothing else.
     let ok = check(
       "f run(h: f(number): Result<number, Error>) = match h(2) {\n\
-         Result::Ok { value } => \"ok\",\n\
-         Result::Err { error } => error.message(),\n\
+         Result::Ok(value) => \"ok\",\n\
+         Result::Err(error) => error.message(),\n\
        }",
     );
     assert_eq!(errors(&ok), Vec::<String>::new());
     let bad = check(
       "f run(h: f(number): Result<number, Error>) = match h(2) {\n\
-         Result::Ok { value } => \"ok\",\n\
-         Result::Err { error } => error.shout(),\n\
+         Result::Ok(value) => \"ok\",\n\
+         Result::Err(error) => error.shout(),\n\
        }",
     );
     let found = errors(&bad);
@@ -4021,10 +4021,10 @@ mod generics {
   #[test]
   fn a_variant_without_fields_fits_any_type_arguments() {
     let tycheck = check(
-      "enum Option<T> { Some { value: T }, None }\n\
+      "enum Option<T> { Some(T), None }\n\
        f num(o: Option<number>) = o\n\
        let a = num(Option::None)\n\
-       let b = num(Option::Some { value: 2 })",
+       let b = num(Option::Some(2))",
     );
     assert!(!tycheck.diagnostics.has_errors());
   }
@@ -4170,7 +4170,7 @@ mod try_operator {
     }
   }
 
-  const FALLIBLE: &str = "struct A { n: number }\nstruct B { s: string }\nf a(n: number): Result<number, A> = if n > 0 { Result::Ok { value: n } } else { Result::Err { error: A { n } } }\nf b(n: number): Result<string, B> = if n > 1 { Result::Ok { value: \"big\" } } else { Result::Err { error: B { s: \"small\" } } }\nf o(n: number): Option<number> = if n > 0 { Option::Some { value: n } } else { Option::None }\n";
+  const FALLIBLE: &str = "struct A { n: number }\nstruct B { s: string }\nf a(n: number): Result<number, A> = if n > 0 { Result::Ok(n) } else { Result::Err(A { n }) }\nf b(n: number): Result<string, B> = if n > 1 { Result::Ok(\"big\") } else { Result::Err(B { s: \"small\" }) }\nf o(n: number): Option<number> = if n > 0 { Option::Some(n) } else { Option::None }\n";
 
   fn codes(tycheck: &TyCheck) -> Vec<String> {
     tycheck
@@ -4339,7 +4339,7 @@ mod nested_coverage {
   #[test]
   fn variants_of_a_field_cover_it() {
     let t = check(&format!(
-      "{SHAPES}f g(l: Labeled) = match l {{\n  Labeled {{ shape: Shape::Circle {{ r }} }} => r,\n  Labeled {{ shape: Shape::Square {{ side }} }} => side,\n}}\nf h(r: Result<number, E>) = match r {{\n  Result::Ok {{ value }} => value,\n  Result::Err {{ error: E::A }} => 1,\n  Result::Err {{ error: E::B }} => 2,\n}}"
+      "{SHAPES}f g(l: Labeled) = match l {{\n  Labeled {{ shape: Shape::Circle {{ r }} }} => r,\n  Labeled {{ shape: Shape::Square {{ side }} }} => side,\n}}\nf h(r: Result<number, E>) = match r {{\n  Result::Ok(value) => value,\n  Result::Err(E::A) => 1,\n  Result::Err(E::B) => 2,\n}}"
     ));
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
   }
@@ -4347,14 +4347,48 @@ mod nested_coverage {
   #[test]
   fn a_missing_variant_is_named_with_its_field() {
     let t = check(&format!(
-      "{SHAPES}f g(l: Labeled) = match l {{\n  Labeled {{ shape: Shape::Circle {{ r }} }} => r,\n}}\nf h(r: Result<number, E>) = match r {{\n  Result::Ok {{ value }} => value,\n  Result::Err {{ error: E::A }} => 1,\n}}"
+      "{SHAPES}f g(l: Labeled) = match l {{\n  Labeled {{ shape: Shape::Circle {{ r }} }} => r,\n}}\nf h(r: Result<number, E>) = match r {{\n  Result::Ok(value) => value,\n  Result::Err(E::A) => 1,\n}}"
     ));
     assert_eq!(
       messages(&t, "type::non_exhaustive"),
       vec![
         "`match` doesn't cover `Labeled { shape: Shape::Square }`",
-        "`match` doesn't cover `Result::Err { error: E::B }`",
+        "`match` doesn't cover `Result::Err(E::B)`",
       ]
+    );
+  }
+
+  #[test]
+  fn a_missing_variant_is_named_in_its_place_in_a_tuple_struct() {
+    let t = check(&format!(
+      "{SHAPES}struct Pair(number, E)\nf g(p: Pair) = match p {{\n  Pair(n, E::A) => n,\n}}"
+    ));
+    assert_eq!(
+      messages(&t, "type::non_exhaustive"),
+      vec!["`match` doesn't cover `Pair(_, E::B)`"]
+    );
+  }
+
+  #[test]
+  fn a_value_without_a_name_asked_for_by_one_says_how_its_read() {
+    let help = |code: &str| {
+      let t = check(code);
+      let found: Vec<_> = t
+        .diagnostics
+        .items()
+        .iter()
+        .flat_map(|d| d.help.clone())
+        .collect();
+      found.join("; ")
+    };
+    let one = "its value has no name: read it as `.0`, or take it apart as `Option::Some(x)`";
+    assert_eq!(
+      help("f g(o: Option<number>) = match o { Option::Some { value } => value, _ => 0 }"),
+      one
+    );
+    assert_eq!(
+      help("struct Pair(number, string)\nf g(p: Pair) = p.first"),
+      "its values have no names: read them as `.0` to `.1`, or take them apart as `Pair(...)`, in order"
     );
   }
 
@@ -4457,7 +4491,7 @@ mod declared_type_arguments {
       .unwrap_or_default()
   }
 
-  const G: &str = "enum E { A, B }\nf g(n: number): Result<number, E> = if n > 0 { Result::Ok { value: n } } else { Result::Err { error: E::A } }\n";
+  const G: &str = "enum E { A, B }\nf g(n: number): Result<number, E> = if n > 0 { Result::Ok(n) } else { Result::Err(E::A) }\n";
 
   #[test]
   fn a_call_gives_the_declared_type_arguments() {
@@ -4471,7 +4505,7 @@ mod declared_type_arguments {
 
   #[test]
   fn a_type_parameter_keeps_what_the_call_gives_it() {
-    let t = check("f wrap<T>(x: T): Option<T> = Option::Some { value: x }\nlet w = wrap(1)");
+    let t = check("f wrap<T>(x: T): Option<T> = Option::Some(x)\nlet w = wrap(1)");
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
     assert_eq!(written(&t, "w"), "Option::Some<i32>");
   }
@@ -4523,7 +4557,7 @@ mod loop_break {
 
   #[test]
   fn a_fold_starting_from_a_variant_is_the_enum() {
-    let t = check("f largest(xs: [number]) = for x in xs |Option::None| |best, i| match best {\n  Option::Some { value } => if x > value { Option::Some { value: x } } else { best },\n  Option::None => Option::Some { value: x },\n}\nf last(keys: [string], want: string) = for k in keys |Option::None| |acc, i| if k == want { Option::Some { value: i } } else { acc }\nf sum(xs: [number]) = for x in xs |Result::Ok { value: 0 }| |r, i| match r {\n  Result::Ok { value } => if x < 0 { Result::Err { error: \"negative\" } } else { Result::Ok { value: value + x } },\n  Result::Err { error } => r,\n}");
+    let t = check("f largest(xs: [number]) = for x in xs |Option::None| |best, i| match best {\n  Option::Some(value) => if x > value { Option::Some(x) } else { best },\n  Option::None => Option::Some(x),\n}\nf last(keys: [string], want: string) = for k in keys |Option::None| |acc, i| if k == want { Option::Some(i) } else { acc }\nf sum(xs: [number]) = for x in xs |Result::Ok(0)| |r, i| match r {\n  Result::Ok(value) => if x < 0 { Result::Err(\"negative\") } else { Result::Ok(value + x) },\n  Result::Err(error) => r,\n}");
     // No errors, nor warnings (a `match` case on the accumulator never matching, as when
     // it was only ever `Option::None`).
     assert!(
@@ -4538,7 +4572,7 @@ mod loop_break {
 
   #[test]
   fn a_break_value_of_another_type_makes_a_union() {
-    let t = check("f find(xs: [number]) = for x in xs |Option::None| |acc, i| if x > 2 { break Option::Some { value: x } } else { acc }\nf first(xs: [number]) = for x in xs |0| |acc, i| if x > 2 { break \"big\" } else { acc + x }");
+    let t = check("f find(xs: [number]) = for x in xs |Option::None| |acc, i| if x > 2 { break Option::Some(x) } else { acc }\nf first(xs: [number]) = for x in xs |0| |acc, i| if x > 2 { break \"big\" } else { acc + x }");
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
     assert_eq!(written(&t, "find"), "f([number]): Option<number>");
     assert_eq!(display(&t, "first"), "([number]) => number | string");
@@ -4871,7 +4905,7 @@ mod array_search {
 
   #[test]
   fn a_programs_option_declared_the_same_is_the_preludes() {
-    let t = check("let a = [1].find(f(x) = true)\nenum Option<A> { Some { value: A }, None }\nf g(o: Option<number>) = match o { Option::Some { value } => value, Option::None => 0 }\nlet b = g([1].get(0))\nlet c = g(for x in [1, 2] || |acc, i| acc + x)");
+    let t = check("let a = [1].find(f(x) = true)\nenum Option<A> { Some(A), None }\nf g(o: Option<number>) = match o { Option::Some(value) => value, Option::None => 0 }\nlet b = g([1].get(0))\nlet c = g(for x in [1, 2] || |acc, i| acc + x)");
     assert_eq!(errors(&t), Vec::<String>::new());
     assert_eq!(display(&t, "c"), "i32");
   }
@@ -4891,7 +4925,7 @@ mod array_search {
 
   #[test]
   fn try_works_with_an_option_of_the_programs_own_with_its_variants() {
-    let own = "enum Option { Some { value: number }, None }\nf one(n: number): Option = if n > 0 { Option::Some { value: n } } else { Option::None }\nf two(n: number): Option = one(n)? + 1";
+    let own = "enum Option { Some(number), None }\nf one(n: number): Option = if n > 0 { Option::Some(n) } else { Option::None }\nf two(n: number): Option = one(n)? + 1";
     let t = check(own);
     assert_eq!(errors(&t), Vec::<String>::new());
     let t = check("enum Option { Some { it: number }, None }\nf one(n: number): Option = Option::Some { it: n }\nf two(n: number) = one(n)? + 1");
@@ -4900,7 +4934,7 @@ mod array_search {
 
   #[test]
   fn try_gives_what_any_of_the_oks_holds() {
-    let two = "f g(b: boolean, c: boolean) = {\n  let r = if b { Result::Ok { value: 1 } } else { if c { Result::Ok { value: \"s\" } } else { Result::Err { error: \"no\" } } }\n  let v: TYPE = r?\n  v\n}";
+    let two = "f g(b: boolean, c: boolean) = {\n  let r = if b { Result::Ok(1) } else { if c { Result::Ok(\"s\") } else { Result::Err(\"no\") } }\n  let v: TYPE = r?\n  v\n}";
     let t = check(&two.replace("TYPE", "number | string"));
     assert_eq!(errors(&t), Vec::<String>::new());
     // Either alone isn't all it may be.
@@ -4982,7 +5016,7 @@ mod own_error {
   }
 
   const FAILS: &str =
-    "\nf g(b: bytes) = match b.to_text() { Result::Ok { value } => value, Result::Err { error } => error.message() }\nlet a = g(b\"\\xff\")";
+    "\nf g(b: bytes) = match b.to_text() { Result::Ok(value) => value, Result::Err(error) => error.message() }\nlet a = g(b\"\\xff\")";
 
   #[test]
   fn can_be_anything() {
@@ -5001,13 +5035,13 @@ mod own_error {
 
   #[test]
   fn the_same_trait_stands_in_for_the_preludes() {
-    let code = "trait Error { f message(self): string; }\nstruct Mine { a: number }\nimpl Error for Mine { f message(self) = \"mine\" }\nf show(e: Error) = e.message()\nf g(b: bytes) = match b.to_text() { Result::Ok { value } => value, Result::Err { error } => show(error) }\nlet a = g(b\"\\xff\")\nf r(n: number): Result<number, Mine> = Result::Ok { value: n }\nlet b = r(1)?";
+    let code = "trait Error { f message(self): string; }\nstruct Mine { a: number }\nimpl Error for Mine { f message(self) = \"mine\" }\nf show(e: Error) = e.message()\nf g(b: bytes) = match b.to_text() { Result::Ok(value) => value, Result::Err(error) => show(error) }\nlet a = g(b\"\\xff\")\nf r(n: number): Result<number, Mine> = Result::Ok(n)\nlet b = r(1)?";
     assert_eq!(errors_of(code), Vec::<String>::new());
   }
 
   #[test]
   fn isnt_what_a_failed_try_reports() {
-    let code = "trait Error { f message(self): string; f code(self): number; }\nstruct Mine { a: number }\nimpl Error for Mine { f message(self) = \"mine\" f code(self) = 1 }\nf r(n: number): Result<number, Mine> = Result::Ok { value: n }\nlet b = r(1)?";
+    let code = "trait Error { f message(self): string; f code(self): number; }\nstruct Mine { a: number }\nimpl Error for Mine { f message(self) = \"mine\" f code(self) = 1 }\nf r(n: number): Result<number, Mine> = Result::Ok(n)\nlet b = r(1)?";
     assert_eq!(
       errors_of(code),
       vec!["`?` at the top level can't report `Mine`: it doesn't implement the prelude's `Error`"]
@@ -5062,7 +5096,7 @@ mod guards {
   #[test]
   fn the_pattern_narrows_the_rest() {
     // `value` is the `Some`'s: a number, so `value * 2` is one.
-    let t = check("f g(xs: [number]) {\n  let Option::Some { value } = xs.find(f(x) = x > 1) else { 0 }\n  value * 2\n}");
+    let t = check("f g(xs: [number]) {\n  let Option::Some(value) = xs.find(f(x) = x > 1) else { 0 }\n  value * 2\n}");
     assert!(messages(&t).is_empty(), "{:?}", messages(&t));
     assert_eq!(written(&t, "g"), "f([number]): number");
   }
@@ -5118,7 +5152,8 @@ mod guards {
 
   #[test]
   fn a_plain_let_cant_have_a_pattern_that_may_not_match() {
-    let t = check("f g(x) {\n  let Option::Some { value } = x\n  value\n}\nlet r = g(Option::Some { value: 1 })");
+    let t =
+      check("f g(x) {\n  let Option::Some(value) = x\n  value\n}\nlet r = g(Option::Some(1))");
     assert_eq!(
       messages(&t),
       ["a `let` pattern can't check the value's type"]
@@ -5174,8 +5209,8 @@ mod declared_arrays {
   #[test]
   fn of_a_union_or_an_option() {
     fine("f add(all: [number | string], x: number | string) = all.push(x)\nadd([1], \"a\")");
-    fine("f add(all: [Option<number>], x: Option<number>) = all.push(x)\nadd([Option::None], Option::Some { value: 1 })");
-    fine("f add<T>(all: [Option<T>], x: T) = all.push(Option::Some { value: x })\nadd([Option::None], 1)");
+    fine("f add(all: [Option<number>], x: Option<number>) = all.push(x)\nadd([Option::None], Option::Some(1))");
+    fine("f add<T>(all: [Option<T>], x: T) = all.push(Option::Some(x))\nadd([Option::None], 1)");
   }
 
   #[test]
@@ -5281,7 +5316,8 @@ mod declared_arrays {
       1
     );
     assert_eq!(
-      errors("f add<T>(all: [Option<T>]) = all.push(Option::Some { value: \"a\" })\nadd([Option::Some { value: 1 }])").len(),
+      errors("f add<T>(all: [Option<T>]) = all.push(Option::Some(\"a\"))\nadd([Option::Some(1)])")
+        .len(),
       1
     );
   }
@@ -5643,7 +5679,7 @@ mod maps {
   #[test]
   fn values_that_are_variants_are_of_the_enum() {
     types(
-      "let a = [\"x\": Option::None].set(\"y\", Option::Some { value: 1 })",
+      "let a = [\"x\": Option::None].set(\"y\", Option::Some(1))",
       &[("a", "Map<string, Option<i32>>")],
     );
   }
@@ -5685,7 +5721,7 @@ mod maps {
   fn enums_and_structs_of_keys_are_keys() {
     let decls = "enum Color { Red, Green, Other { name: string } }\nstruct Point { x: number, y: number }\nenum Tree { Leaf, Node { left: Tree } }\n";
     types(
-      &format!("{decls}let a = [Color::Red: 1].set(Color::Other {{ name: \"x\" }}, 2)\nlet b = [Point {{ x: 1, y: 2 }}: Color::Red]\nlet c: Map<Tree, number> = [:]\nlet d = [Option::Some {{ value: 1 }}: 1]"),
+      &format!("{decls}let a = [Color::Red: 1].set(Color::Other {{ name: \"x\" }}, 2)\nlet b = [Point {{ x: 1, y: 2 }}: Color::Red]\nlet c: Map<Tree, number> = [:]\nlet d = [Option::Some(1): 1]"),
       &[
         ("a", "Map<Color, i32>"),
         ("b", "Map<Point, Color>"),
@@ -6342,7 +6378,7 @@ mod declared_results_at_calls {
       "f go(p): i64 = p\nlet r = go(3)",
       "f go(p): { x: number } = { ...p, y: 1 }\nlet r = go({ x: 1 })",
       "struct P { x: number }\nf go(p): P = p\nlet r = go(P { x: 1 })",
-      "f go(p): Option<number> = p\nlet r = go(Option::None)\nlet s = go(Option::Some { value: 1 })",
+      "f go(p): Option<number> = p\nlet r = go(Option::None)\nlet s = go(Option::Some(1))",
       "f go(p): [string] = p\nlet r = go([])\nlet s = go([\"a\"])",
       "f go(p): number = if p > 0 { p + go(p - 1) } else { 0 }\nlet r = go(4)",
       "f twice(g): number = g(g(2))\nlet r = twice(f(x: number) = x + 1)",
@@ -7035,11 +7071,7 @@ f g(c: boolean, n: i32, x: i64, d: f64, ns: [i32], xs: [i64]) = ";
       ("if c { [{ a: n }] } else { [{ a: x }] }", "i32", "i64"),
       ("[\"a\": n, \"b\": x]", "i32", "i64"),
       ("[n: 1, x: 2]", "i32", "i64"),
-      (
-        "[Option::Some { value: n }, Option::Some { value: x }]",
-        "i32",
-        "i64",
-      ),
+      ("[Option::Some(n), Option::Some(x)]", "i32", "i64"),
       ("P { a: n, b: x }", "i32", "i64"),
       ("if c { n } else { x }", "i32", "i64"),
       ("if c { ns } else { xs }", "i32", "i64"),
@@ -7071,12 +7103,12 @@ f g(c: boolean, n: i32, x: i64, d: f64, ns: [i32], xs: [i64]) = ";
       "{ a: n, b: x }",
       "[n: x]",
       "[1, x, 2]",
-      "[Option::Some { value: 1 }, Option::Some { value: x }]",
+      "[Option::Some(1), Option::Some(x)]",
       "P { a: 1, b: x }",
       "if n > 5 { 0.5 } else if n > 4 { 1 } else { 2 }",
       "match n { 5 => 0.5, 6 => 1, _ => 2 }",
       "[0, 0.5, \"a\"]",
-      "for i in 0..9 |[Option::Some { value: 0 }]| |all| all + [Option::Some { value: x }]",
+      "for i in 0..9 |[Option::Some(0)]| |all| all + [Option::Some(x)]",
       "for i in 0..9 |[[0]]| |all| all + [xs]",
     ] {
       let none = Vec::<String>::new();

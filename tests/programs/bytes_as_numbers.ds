@@ -3,8 +3,8 @@
 
 struct Input { xs: [number], at: i32, n: i32, half: f64 }
 let i = match Input::decode("{\"xs\": [1, 2, 3, 4, 5, 6, 7, 8, 255], \"at\": 1, \"n\": -2, \"half\": 0.5}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { xs: [], at: 0, n: 0, half: 0.0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { xs: [], at: 0, n: 0, half: 0.0 },
 }
 let b = i.xs.to_bytes()
 

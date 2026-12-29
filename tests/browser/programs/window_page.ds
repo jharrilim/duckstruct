@@ -17,7 +17,7 @@ use window::{ Cursor, Window, Event, Key }
 
 let win = Window::open("Ducks", 40, 30)?
 let canvas = document.query_selector("canvas").expect("it's in the page")
-print((document.title, canvas.get_attribute("aria-label"), document.active_element == Option::Some { value: canvas }))
+print((document.title, canvas.get_attribute("aria-label"), document.active_element == Option::Some(canvas)))
 print((win.size(), win.scale(), win.pixels(), win.is_open()))
 print(win.shown())
 let _ = win.events()
@@ -127,7 +127,7 @@ print([styled(canvas, "cursor"), if win.set_cursor(Cursor::Hand) { styled(canvas
 // Out of sight, it's as large as it was, and the keyboard comes back with it.
 match canvas { HTMLCanvasElement => canvas.focus(), _ => {} }
 let _ = win.events()
-print([win.set_visible(false), win.is_visible(), document.active_element == Option::Some { value: canvas }])
+print([win.set_visible(false), win.is_visible(), document.active_element == Option::Some(canvas)])
 print([canvas.get_bounding_client_rect().width, win.next_frame().await * 0.0])
 said(win)
 print((win.size(), showing(win)))

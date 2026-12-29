@@ -69,7 +69,7 @@ impl TyCheck {
         .with_note("a bare `break` ends the loop with the array built so far".to_string())
         .with_help(
           "to end with a value of its own, make the loop a fold: \
-           `for x in xs |Option::None| |found| if x > 10 { break Option::Some { value: x } } else { found }`"
+           `for x in xs |Option::None| |found| if x > 10 { break Option::Some(x) } else { found }`"
             .to_string(),
         ),
       );

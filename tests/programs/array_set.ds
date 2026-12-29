@@ -31,8 +31,8 @@ let es = for k in 0..3 { if k == 1 { E::B } else { E::A { s: i.s } } }
 for e in es.set(1, E::A { s: "new" + i.s }).swap(0, 1).update(2, f(e) = E::B) print(match e { E::A { s } => s, E::B => "B" })
 let us: [i32 | string] = [1, i.s]
 print(us.set(0, "z" + i.s).update(1, f(u) = 5))
-let os = for k in 0..3 { if k == 0 { Option::None } else { Option::Some { value: i.s + k } } }
-for o in os.set(0, Option::Some { value: "o" + i.s }).set(1, Option::None) print(match o { Option::Some { value } => value, Option::None => "none" })
+let os = for k in 0..3 { if k == 0 { Option::None } else { Option::Some(i.s + k) } }
+for o in os.set(0, Option::Some("o" + i.s)).set(1, Option::None) print(match o { Option::Some(value) => value, Option::None => "none" })
 let ms = for k in 0..2 { [i.s: k] }
 print(ms.update(1, f(m) = m.set("k", 5)))
 let ls: [i64] = [1, 2]

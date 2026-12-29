@@ -22,7 +22,7 @@ Duckstruct.Lib.Cross =
       var name = v !== null && typeof v === "object" ? v[STRUCT] : undefined;
       if (typeof name === "string") {
         if (/(^|\/)Option::None$/.test(name)) return null;
-        if (/(^|\/)Option::Some$/.test(name)) v = v.value;
+        if (/(^|\/)Option::Some$/.test(name)) v = v[0];
       }
       return of ? of(v) : v;
     }
@@ -51,20 +51,20 @@ Duckstruct.Lib.Cross =
           v = work();
         } catch (e) {
           if (e && (e.__ds_stopped || e.__ds_cancelled)) throw e;
-          return tagged(name + "::Err", { error: why(e, error) });
+          return tagged(name + "::Err", { 0: why(e, error) });
         }
-        return tagged(name + "::Ok", { value: v });
+        return tagged(name + "::Ok", { 0: v });
       },
       // What `promise` comes to, as the `Result` whose enum is `name`. Why it failed is an `error`: a
       // struct of that name, with the browser's name for it and its message.
       task: function (promise, name, error, of) {
         return Promise.resolve(promise).then(
           function (v) {
-            return tagged(name + "::Ok", { value: of ? of(v) : v });
+            return tagged(name + "::Ok", { 0: of ? of(v) : v });
           },
           function (e) {
             if (e && (e.__ds_stopped || e.__ds_cancelled)) throw e;
-            return tagged(name + "::Err", { error: why(e, error) });
+            return tagged(name + "::Err", { 0: why(e, error) });
           },
         );
       },

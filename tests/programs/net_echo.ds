@@ -9,7 +9,7 @@ f serve(server: Listener) = {
   let header = conn.read_exact(5).await?
   conn.write_text("header " + header.to_text_lossy() + "\n").await?
   let count = for _ in 0..10 |0| |n, i| match conn.read_line().await? {
-    Option::Some { value } => {
+    Option::Some(value) => {
       conn.write_text(value + " has " + value.length() + "\n").await?
       n + 1
     },
@@ -30,7 +30,7 @@ print(conn.peer() == address)
 print(conn.local().starts_with("127.0.0.1:"))
 conn.write("HELLO".to_bytes()).await?
 print(match conn.read_line().await? {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "nothing",
 })
 conn.write_text("one\r\ntwo\nthree").await?
@@ -39,7 +39,7 @@ let reply = conn.read_to_end().await?
 print(reply.to_text_lossy())
 // Once the other side is done, reads give nothing more.
 print(match conn.read().await? {
-  Option::Some { value } => "more",
+  Option::Some(value) => "more",
   Option::None => "done",
 })
 print(conn.close())

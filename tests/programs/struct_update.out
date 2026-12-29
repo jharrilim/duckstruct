@@ -14,10 +14,10 @@ Point { x: 6, y: 2, z: 4 }
 not
 Point { x: 8, y: 2, z: 1 }
 Point { x: 1, y: 2, z: 1 }
-Result::Ok { value: Point { x: 3, y: 1, z: 7 } }
-Result::Err { error: "no" }
+Result::Ok(Point { x: 3, y: 1, z: 7 })
+Result::Err("no")
 57
-List { value: 3, next: Option::Some { value: List { value: 3, next: Option::None, name: "in" } }, name: "l" }
+List { value: 3, next: Option::Some(List { value: 3, next: Option::None, name: "in" }), name: "l" }
 Point { x: 7, y: 1, z: 7 }
 Point { x: 7, y: 5, z: 7 }
 Point { x: 8, y: 10, z: 7 }

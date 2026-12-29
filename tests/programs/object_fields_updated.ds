@@ -2,8 +2,8 @@
 // updated in place, so what this allocates grows with the rounds, not their square.
 struct Input { rounds: i32, word: string }
 let input = match Input::decode("{\"rounds\": 1000, \"word\": \"ab\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { rounds: 0, word: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { rounds: 0, word: "" },
 }
 let n = input.rounds
 let word = input.word

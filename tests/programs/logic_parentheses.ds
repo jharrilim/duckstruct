@@ -15,8 +15,8 @@ print((n > 5 || n < 0) && n == 1)
 
 struct Input { yes: boolean, no: boolean, one: number }
 let { yes, no, one } = match Input::decode("{\"yes\": true, \"no\": false, \"one\": 1}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { yes: false, no: true, one: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { yes: false, no: true, one: 0 },
 }
 check(yes, no, no)
 check(no, yes, yes)

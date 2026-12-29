@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use hir::ty::HELD;
 use tycheck::typed_hir::NumTy;
 use tycheck::{
   typed_db::TypedDatabaseIdx,
@@ -1667,7 +1668,7 @@ impl Lowerer<'_, '_> {
       if is_failure(self, *member_kind) {
         self.try_failure(b, member, top_level, scope)?;
       } else {
-        let value = self.read_field(b, member, "value")?;
+        let value = self.read_field(b, member, HELD)?;
         results.push((b.current(), value));
       }
       if let Some(next) = next {
@@ -1747,7 +1748,7 @@ impl Lowerer<'_, '_> {
     scope: &Scope,
   ) -> Result<(), String> {
     if top_level {
-      let error = self.read_field(b, failure, "error")?;
+      let error = self.read_field(b, failure, HELD)?;
       let message = self.method_call(b, error, "message", None, &[], &Ty::String(None), scope)?;
       if b.kind(message) != Kind::Str {
         return Err(format!(
@@ -1788,7 +1789,7 @@ impl Lowerer<'_, '_> {
   /// The end of a function body that uses `?`: `result` returned, and each failure `?`s
   /// left unterminated in `early` (its block and value). With a declared result kind (the
   /// first of `declared` that takes them all) each
-  /// failure is rebuilt as its member (`Result::Err { error: Empty }` as the declared
+  /// failure is rebuilt as its member (`Result::Err(Empty)` as the declared
   /// `Result::Err` whose error is any `ParseError`); otherwise, or where one doesn't fit,
   /// the result kind is all of their kinds together. Gives the result kind.
   fn return_early(
@@ -6764,7 +6765,7 @@ impl Lowerer<'_, '_> {
     let mut vals = Vec::with_capacity(fields.len());
     for (name, value) in fields {
       let mut v = self.expr(b, value, scope)?;
-      // A field that never arrives (`Result::Ok { value: fail()? }`): nor does the object.
+      // A field that never arrives (`Result::Ok(fail()?)`): nor does the object.
       if self.nevers.contains(&v) {
         return Ok(v);
       }
@@ -7492,10 +7493,10 @@ impl Lowerer<'_, '_> {
       }
       CType::OptionalText => {
         let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
-          if this.field(b.kind(member), "value").is_err() {
+          if this.field(b.kind(member), HELD).is_err() {
             return Ok(b.emit(Kind::Int, Op::Int(0)));
           }
-          let value = this.read_field(b, member, "value")?;
+          let value = this.read_field(b, member, HELD)?;
           let text = this.coerce(b, value, Kind::Str)?;
           Ok(copy(b, text))
         };
@@ -7563,10 +7564,10 @@ impl Lowerer<'_, '_> {
     }
     let _ = ty;
     let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
-      if this.field(b.kind(member), "value").is_err() {
+      if this.field(b.kind(member), HELD).is_err() {
         return Ok(b.emit(Kind::Int, Op::Int(0)));
       }
-      let value = this.read_field(b, member, "value")?;
+      let value = this.read_field(b, member, HELD)?;
       give(this, b, value)
     };
     match b.kind(v) {
@@ -7750,12 +7751,12 @@ impl Lowerer<'_, '_> {
       return give(self, b, v);
     }
     let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
-      if this.field(b.kind(member), "value").is_err() {
+      if this.field(b.kind(member), HELD).is_err() {
         let none = b.emit(size, Op::NumConst(Num::Int(0)));
         tell(b, none);
         return Ok(b.emit(Kind::Int, Op::Int(0)));
       }
-      let value = this.read_field(b, member, "value")?;
+      let value = this.read_field(b, member, HELD)?;
       give(this, b, value)
     };
     match b.kind(v) {
@@ -7768,10 +7769,10 @@ impl Lowerer<'_, '_> {
   /// or 0 for `None`: the caller frees it once the call returns.
   fn optional_text_copy(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
     let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
-      if this.field(b.kind(member), "value").is_err() {
+      if this.field(b.kind(member), HELD).is_err() {
         return Ok(b.emit(Kind::Int, Op::Int(0)));
       }
-      let value = this.read_field(b, member, "value")?;
+      let value = this.read_field(b, member, HELD)?;
       let text = this.coerce(b, value, Kind::Str)?;
       Ok(b.emit(
         Kind::Int,
@@ -8012,7 +8013,7 @@ impl Lowerer<'_, '_> {
       .members(option)
       .into_iter()
       .chain(std::iter::once(option))
-      .find_map(|m| self.field(m, "value").ok().map(|(_, k)| k))
+      .find_map(|m| self.field(m, HELD).ok().map(|(_, k)| k))
       .ok_or_else(|| format!("LLVM backend: no `Some` in {}", option))
   }
 
@@ -8065,7 +8066,7 @@ impl Lowerer<'_, '_> {
               || shape
                 .fields
                 .iter()
-                .all(|(n, k)| n == "value" && self.is_address_kind(*k))
+                .all(|(n, k)| n == HELD && self.is_address_kind(*k))
           }
           _ => false,
         });
@@ -8265,10 +8266,10 @@ impl Lowerer<'_, '_> {
       }
       CField::OptionalPtr => {
         let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
-          if this.field(b.kind(member), "value").is_err() {
+          if this.field(b.kind(member), HELD).is_err() {
             return Ok(b.emit(Kind::Int, Op::Int(0)));
           }
-          let value = this.read_field(b, member, "value")?;
+          let value = this.read_field(b, member, HELD)?;
           this.address_of(b, value)
         };
         let a = match b.kind(v) {
@@ -8342,10 +8343,10 @@ impl Lowerer<'_, '_> {
       CType::OptionalHandle | CType::OptionalPtr => {
         let inner = arg.ty.members().into_iter().find(|m| self.is_some(m));
         let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
-          if this.field(b.kind(member), "value").is_err() {
+          if this.field(b.kind(member), HELD).is_err() {
             return Ok(b.emit(Kind::Int, Op::Int(0)));
           }
-          let value = this.read_field(b, member, "value")?;
+          let value = this.read_field(b, member, HELD)?;
           match (arg.c, &inner) {
             (CType::OptionalPtr, _) => this.address_of(b, value),
             (_, Some(Ty::Instance(_, args, _))) => {
@@ -8582,7 +8583,7 @@ impl Lowerer<'_, '_> {
     Ok(gives)
   }
 
-  /// `Option::Some { value }`, or with no value `Option::None`, as an `Option` (called
+  /// `Option::Some(value)`, or with no value `Option::None`, as an `Option` (called
   /// `name` here) of kind `option`.
   fn option(
     &mut self,
@@ -8595,7 +8596,7 @@ impl Lowerer<'_, '_> {
       Some(v) => self.make_object(
         b,
         Some(&format!("{name}::Some")),
-        vec![("value".to_string(), v)],
+        vec![(HELD.to_string(), v)],
       ),
       None => self.make_object(b, Some(&format!("{name}::None")), Vec::new()),
     };
@@ -8921,7 +8922,7 @@ impl Lowerer<'_, '_> {
   ///   skip:    jump find(j + 1)
   ///   found:   jump header(j + 1, x)
   ///   ... the loop below, to exit(result) ...
-  ///   exit:    jump done(Option::Some { value: result })
+  ///   exit:    jump done(Option::Some(result))
   ///   none:    jump done(Option::None)
   ///   done(option)
   /// ```

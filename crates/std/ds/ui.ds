@@ -81,7 +81,7 @@ impl Theme {
       border: Color::hex("#ffffff"),
       accent: Color::hex("#2f8cff"),
       selection: Color::hex("#0957ae"),
-      outline: Option::Some { value: Color::hex("#ffffff") },
+      outline: Option::Some(Color::hex("#ffffff")),
     }
   } else {
     Theme {
@@ -96,7 +96,7 @@ impl Theme {
       border: Color::hex("#000000"),
       accent: Color::hex("#1766e0"),
       selection: Color::hex("#4b98ec"),
-      outline: Option::Some { value: Color::hex("#000000") },
+      outline: Option::Some(Color::hex("#000000")),
     }
   }
 }
@@ -276,7 +276,7 @@ f __fill(ui: Ui, at: Box, radius: f64, color: Color, inside: f64 = 0.0): Ui = __
 f __button(ui: Ui, at: Box, color: Color, focused: boolean): Ui = {
   let ui = if focused { __fill(ui, at, 7.0, ui.theme.accent, -2.0) } else { ui }
   match ui.theme.outline {
-    Option::Some { value } => __fill(__fill(ui, at, 5.0, value), at, 4.0, color, 1.0),
+    Option::Some(value) => __fill(__fill(ui, at, 5.0, value), at, 4.0, color, 1.0),
     Option::None => __fill(ui, at, 5.0, color),
   }
 }
@@ -284,7 +284,7 @@ f __button(ui: Ui, at: Box, color: Color, focused: boolean): Ui = {
 // How wide a text is, in whole pixels. Shaping one takes a while, and a list has many, most of them out of sight and
 // the same as in the last frame.
 f __wide(ui: Ui, text: string, size: f64): (Ui, f64) = {
-  let was = match ui.widths.get(text) { Option::Some { value: (at, width) } => if at == size { width } else { -1.0 }, Option::None => -1.0 }
+  let was = match ui.widths.get(text) { Option::Some((at, width)) => if at == size { width } else { -1.0 }, Option::None => -1.0 }
   let width = if was < 0.0 { ui.font.width(text, size).ceil() } else { was }
   (Ui { ...ui, next_widths: ui.next_widths.set(text, (size, width)) }, width)
 }
@@ -344,7 +344,7 @@ f __words(ui: Ui, text: string, size: f64, role: Role): Ui = {
   } else {
     let room = place.right - place.x
     let was = match ui.folds.get(text) {
-      Option::Some { value } => if value.size == size && value.room == room { value.lines } else { [] },
+      Option::Some(value) => if value.size == size && value.room == room { value.lines } else { [] },
       Option::None => [],
     }
     let lines = if was.length() > 0 { was } else {
@@ -418,7 +418,7 @@ f __named(ui: Ui, id: string): (Ui, string) = {
 // lists around it go to where it's seen.
 f __takes_keys(ui: Ui, id: string, at: Box): Ui = {
   let ui = Ui { ...ui, order: ui.order.push(id) }
-  if ui.focus == id && ui.revealed != id { Ui { ...ui, revealed: id, reveal: Option::Some { value: at } } } else { ui }
+  if ui.focus == id && ui.revealed != id { Ui { ...ui, revealed: id, reveal: Option::Some(at) } } else { ui }
 }
 
 // The pointer's shape over the widget `id`, that's seen at `at`: also away from it while its button is held on it, and
@@ -462,7 +462,7 @@ f __is_input(event: Event): boolean = match event {
   _ => false,
 }
 
-f __is_open(ui: Ui, id: string): boolean = match ui.next_popup { Option::Some { value } => value.id == id, Option::None => false }
+f __is_open(ui: Ui, id: string): boolean = match ui.next_popup { Option::Some(value) => value.id == id, Option::None => false }
 
 struct Picking { lit: i32, first: f64, open: boolean, picked: Option<i32> }
 
@@ -472,9 +472,9 @@ f __opens(ui: Ui, id: string, at: Box, options: [string], chosen: i32, name: str
   let ui = __takes_keys(ui, id, at)
   let seen = __meet(at, ui.clip)
   let n = options.length()
-  let was = match ui.popup { Option::Some { value } => if value.id == id { ui.popup } else { Option::None }, Option::None => Option::None }
+  let was = match ui.popup { Option::Some(value) => if value.id == id { ui.popup } else { Option::None }, Option::None => Option::None }
   match was {
-    Option::Some { value } => {
+    Option::Some(value) => {
       // (The list's own aren't there.)
       let elsewhere = ui.events.any(f(event) = match event { Event::Asked => true, _ => false })
       let ui = if ui.focus == id && !elsewhere { Ui { ...ui, next_focus: id } } else { ui }
@@ -522,7 +522,7 @@ f __popup(ui: Ui, by: Box, options: [string], chosen: i32, popup: Popup, name: s
   }
   let lit_at = f(now: Picking, lit: i32): Picking = Picking { ...now, lit, first: now.first.min(lit as f64).max((lit as f64) + 1.0 - rows).max(0.0).min(most) }
   let shut = f(now: Picking): Picking = Picking { ...now, open: false }
-  let pick = f(now: Picking, i: i32): Picking = Picking { ...now, open: false, picked: Option::Some { value: i } }
+  let pick = f(now: Picking, i: i32): Picking = Picking { ...now, open: false, picked: Option::Some(i) }
   let start = lit_at(Picking { lit: popup.lit, first: popup.first, open: true, picked: Option::None }, popup.lit)
   // (As it was left, once it's open: the wheel can take what's lit out of sight.)
   let start = if ui.popup == Option::None { start } else { Picking { ...start, first: popup.first.max(0.0).min(most) } }
@@ -536,7 +536,7 @@ f __popup(ui: Ui, by: Box, options: [string], chosen: i32, popup: Popup, name: s
     Event::Scroll { dy } => Picking { ...now, first: (now.first - dy * 3.0).max(0.0).min(most) },
     Event::Focus { focused } => if focused { now } else { shut(now) },
     Event::Asked { id: of, what } => match (0..n).find(f(i) = of == __option(popup.id, i)) {
-      Option::Some { value } => if what == Ask::Press { pick(now, value) } else { lit_at(now, value) },
+      Option::Some(value) => if what == Ask::Press { pick(now, value) } else { lit_at(now, value) },
       Option::None => if of == popup.id && what != Ask::Press { now } else { shut(now) },
     },
     Event::KeyDown { key, held, repeat } => match key {
@@ -554,7 +554,7 @@ f __popup(ui: Ui, by: Box, options: [string], chosen: i32, popup: Popup, name: s
         else {
           // The next that starts with what's typed.
           let next = (for i in 1..=n { (now.lit.max(-1) + i) % n }).find(f(i) = options[i].slice(0, 1).to_lowercase() == c)
-          match next { Option::Some { value } => lit_at(now, value), Option::None => now }
+          match next { Option::Some(value) => lit_at(now, value), Option::None => now }
         },
       _ => now,
     },
@@ -562,7 +562,7 @@ f __popup(ui: Ui, by: Box, options: [string], chosen: i32, popup: Popup, name: s
   } }
   if !now.open { (ui, now.picked) } else {
     let (under, clip) = (ui.shapes, ui.clip)
-    let ui = Ui { ...ui, shapes: [], clip: Box { x: 0.0, y: 0.0, w: wide, h: tall }, next_popup: Option::Some { value: Popup { ...popup, lit: now.lit, first: now.first } } }
+    let ui = Ui { ...ui, shapes: [], clip: Box { x: 0.0, y: 0.0, w: wide, h: tall }, next_popup: Option::Some(Popup { ...popup, lit: now.lit, first: now.first }) }
     let ui = if ui.mouse.inside && to_row(ui.mouse.x, ui.mouse.y, now.first) >= 0 { Ui { ...ui, next_cursor: Cursor::Hand } } else { ui }
     let ui = __fill(__fill(ui, at, 6.0, theme.border), at, 5.0, theme.field, 1.0)
     let ui = Ui { ...ui, shapes: ui.shapes.push(Shape::Clip { at }) }
@@ -845,7 +845,7 @@ f __cut(ui: Ui, text: string, size: f64, width: f64): Paragraph = {
 }
 
 f __lay(ui: Ui, text: string, width: f64, was: Option<Laid>): Laid = match was {
-  Option::Some { value } => if value.width == width && value.size == ui.theme.size && value.text == text { value } else { __lay_again(ui, text, width, if value.width == width && value.size == ui.theme.size { value.paragraphs } else { [] }) },
+  Option::Some(value) => if value.width == width && value.size == ui.theme.size && value.text == text { value } else { __lay_again(ui, text, width, if value.width == width && value.size == ui.theme.size { value.paragraphs } else { [] }) },
   Option::None => __lay_again(ui, text, width, []),
 }
 
@@ -893,7 +893,7 @@ f __across(ui: Ui, laid: Laid, at: i32): f64 = {
 struct Writing { now: Typing, laid: Laid, goal: f64 }
 
 f __laid_out(ui: Ui, was: Writing, now: Typing): Writing =
-  Writing { now, laid: if now.text == was.laid.text { was.laid } else { __lay(ui, now.text, was.laid.width, Option::Some { value: was.laid }) }, goal: -1.0 }
+  Writing { now, laid: if now.text == was.laid.text { was.laid } else { __lay(ui, now.text, was.laid.width, Option::Some(was.laid)) }, goal: -1.0 }
 
 // `by` lines down, or up below 0, as far across as it was before it came to any that are shorter.
 f __down(ui: Ui, was: Writing, by: i32, keep: boolean): Writing = {
@@ -944,7 +944,7 @@ f __lines(text: string): string = text.replace("\r\n", "\n").replace("\r", "\n")
 f __kept(ui: Ui, id: string, text: string): Kept = {
   let none = Kept { text, caret: 0, anchor: 0, undo: [], redo: [], did: Did::Nothing, laid: Option::None }
   match ui.kept.get(id) {
-    Option::Some { value } => if value.text == text { value } else { Kept { ...none, caret: value.caret, anchor: value.caret, laid: value.laid } },
+    Option::Some(value) => if value.text == text { value } else { Kept { ...none, caret: value.caret, anchor: value.caret, laid: value.laid } },
     Option::None => none,
   }
 }
@@ -989,7 +989,7 @@ f __painted(ui: Ui, from: i32, to: i32): Image = {
     Shape::Picture { at, image, smooth } => {
       let (w, h) = __pixels(ui, at)
       match ui.scaled.find(f(s) = __is_scaled(s, image, w, h, smooth)) {
-        Option::Some { value } => on.blit(value.to, by(at.x) as i32, by(at.y) as i32),
+        Option::Some(value) => on.blit(value.to, by(at.x) as i32, by(at.y) as i32),
         Option::None => on.draw_image(image, by(at.x), by(at.y), w, h, smooth=smooth),
       }
     },
@@ -1017,7 +1017,7 @@ f __scaled(ui: Ui): [Scaled] = {
       let (w, h) = __pixels(ui, at)
       let is_it = f(s: Scaled): boolean = __is_scaled(s, image, w, h, smooth)
       if w * h > most || all.any(is_it) { all } else {
-        all.push(match ui.scaled.find(is_it) { Option::Some { value } => value, Option::None => Scaled { image, smooth, to: image.resize(w as i32, h as i32, smooth) } })
+        all.push(match ui.scaled.find(is_it) { Option::Some(value) => value, Option::None => Scaled { image, smooth, to: image.resize(w as i32, h as i32, smooth) } })
       }
     },
     _ => all,
@@ -1071,7 +1071,7 @@ f __picture(ui: Ui): Image = {
   let (width, height) = ui.pixels
   let whole = f(): Image = __painted(ui, 0, height)
   match ui.picture {
-    Option::Some { value } => if ui.pixels != ui.drawn_pixels || ui.scale != ui.drawn_scale || ui.theme.background != ui.drawn_on { whole() } else {
+    Option::Some(value) => if ui.pixels != ui.drawn_pixels || ui.scale != ui.drawn_scale || ui.theme.background != ui.drawn_on { whole() } else {
       let (from, to) = __changed(ui)
       if from >= to { value } else if from == 0 && to == height { whole() } else {
         let row = width * 4
@@ -1138,7 +1138,7 @@ f __close_list(ui: Ui): Ui = {
   let wheeled = (dragged.2 - turned * 3.0 * __control_height(ui)).max(0.0).min(most)
   // As little as it takes for what was given the keyboard to be seen.
   let next = match ui.reveal {
-    Option::Some { value } => {
+    Option::Some(value) => {
       let top = value.y - view.y + offset - __gap()
       wheeled.min(top).max(top + value.h + 2.0 * __gap() - view.h).max(0.0).min(most)
     },
@@ -1153,7 +1153,7 @@ f __close_list(ui: Ui): Ui = {
     next_held: if dragged.0 { id } else { ui.next_held },
     grab: if dragged.0 { dragged.1 } else { ui.grab },
     scrolled: ui.scrolled || moved,
-    reveal: match ui.reveal { Option::Some { value } => Option::Some { value: Box { ...value, y: value.y + offset - next } }, Option::None => Option::None },
+    reveal: match ui.reveal { Option::Some(value) => Option::Some(Box { ...value, y: value.y + offset - next }), Option::None => Option::None },
   }
   let ui = if most <= 0.0 { ui } else {
     __fill(ui, Box { x: track.x + 2.0, y: thumb + 2.0, w: track.w - 4.0, h: length - 4.0 }, 3.0, if dragged.0 { theme.faint } else { theme.border })
@@ -1169,7 +1169,7 @@ f __tabbed(ui: Ui): string =
       if key != Key::Tab || n == 0 { focus } else {
         let at = ui.order.position(f(id) = id == focus)
         match at {
-          Option::Some { value } => ui.order[(value + (if held.shift { n - 1 } else { 1 })) % n],
+          Option::Some(value) => ui.order[(value + (if held.shift { n - 1 } else { 1 })) % n],
           Option::None => ui.order[if held.shift { n - 1 } else { 0 }],
         }
       }
@@ -1260,7 +1260,7 @@ impl Ui {
     }
     // An open list has what's done with the mouse and the keyboard.
     let is_open = match self.popup { Option::Some => true, Option::None => false }
-    let (all_events, events) = (events, match self.popup { Option::Some { value } => for e in events where !__is_input(e) && !__asks_list(value.id, e) { e }, Option::None => events })
+    let (all_events, events) = (events, match self.popup { Option::Some(value) => for e in events where !__is_input(e) && !__asks_list(value.id, e) { e }, Option::None => events })
     let (composing, composing_caret) = for event in events |(self.composing, self.composing_caret)| |now| match event {
       Event::Composing { text, caret } => (__one_line(text), caret),
       _ => now,
@@ -1294,7 +1294,7 @@ impl Ui {
     let shapes = if self.over.length() == 0 { self.shapes } else { self.shapes + self.over }
     let same = self.pixels == self.drawn_pixels && self.scale == self.drawn_scale && self.theme.background == self.drawn_on && shapes == self.drawn
     let scaled = if same || !win.is_open() { self.scaled } else { __scaled(Ui { ...self, shapes }) }
-    let picture = if !win.is_open() { Option::None } else if same { self.picture } else { Option::Some { value: __picture(Ui { ...self, shapes, scaled }) } }
+    let picture = if !win.is_open() { Option::None } else if same { self.picture } else { Option::Some(__picture(Ui { ...self, shapes, scaled })) }
     let focus = __tabbed(self)
     // What's said of a widget is as of this frame, and the keyboard is where the next will have it.
     let (nodes, node_focus) = if !self.told || !win.is_open() { (self.said, self.said_focus) } else { (self.nodes + self.over_nodes, self.parts.get_or(focus, focus)) }
@@ -1304,7 +1304,7 @@ impl Ui {
       if self.next_typing && (!self.typing || at != self.typing_at) { win.text_input_at(at.x, at.y, at.h) }
       // (The program may have set another since.)
       if self.next_cursor != win.cursor() { win.set_cursor(self.next_cursor) }
-      match picture { Option::Some { value } => if !same { win.show(value) }, Option::None => {} }
+      match picture { Option::Some(value) => if !same { win.show(value) }, Option::None => {} }
     }
     Ui {
       ...self, started: false, focus, held: self.next_held, typing: self.next_typing, typing_at: at, composing: if self.next_typing { self.composing } else { "" }, revealed: if focus == self.revealed { focus } else { "" },
@@ -1398,8 +1398,8 @@ impl Ui {
       let ui = __takes_keys(ui, id, boxes[if chosen >= 0 && chosen < n { chosen } else { 0 }])
       let part = f(i: i32): string = "${id}\nradio ${i}"
       let clip = ui.clip
-      let to = f(x: f64, y: f64): i32 = match boxes.position(f(at) = __in(__meet(at, clip), x, y)) { Option::Some { value } => value, Option::None => -1 }
-      let holding = match (0..n).position(f(i) = ui.held == part(i)) { Option::Some { value } => value, Option::None => -1 }
+      let to = f(x: f64, y: f64): i32 = match boxes.position(f(at) = __in(__meet(at, clip), x, y)) { Option::Some(value) => value, Option::None => -1 }
+      let holding = match (0..n).position(f(i) = ui.held == part(i)) { Option::Some(value) => value, Option::None => -1 }
       let (now, held, focused) = for event in ui.events |(chosen, holding, ui.focus == id)| |(now, held, focused)| match event {
         Event::PointerDown { x, y, button } => if __is_left(button) { (now, to(x, y), false) } else { (now, held, focused) },
         Event::PointerUp { x, y, button } => if __is_left(button) { (if held >= 0 && to(x, y) == held { held } else { now }, -1, focused) } else { (now, held, focused) },
@@ -1414,7 +1414,7 @@ impl Ui {
           (next, held, focused)
         },
         Event::Asked { id: of, what } => match (0..n).find(f(i) = of == part(i)) {
-          Option::Some { value } => (if what == Ask::Press { value } else { now }, held, true),
+          Option::Some(value) => (if what == Ask::Press { value } else { now }, held, true),
           Option::None => (now, held, of == id),
         },
         _ => (now, held, focused),
@@ -1455,7 +1455,7 @@ impl Ui {
     let natural = (widest + 2.0 * __beside() + __gap() + arrow).min(ui.available_width())
     let (ui, at) = __put(ui, (if width > 0 { width as f64 } else { natural }).max(4.0 * __beside()), __control_height(ui))
     let (ui, picked) = __opens(ui, id, at, options, if is_one(chosen) { chosen } else { -1 }, name, false)
-    let chosen = match picked { Option::Some { value } => value, Option::None => chosen }
+    let chosen = match picked { Option::Some(value) => value, Option::None => chosen }
     let (text, color) = if is_one(chosen) { (options[chosen], theme.text) } else { (hint, theme.faint) }
     let ui = __tell(ui, id, Role::Select { text, open: __is_open(ui, id) }, name, at)
     let focused = ui.next_focus == id
@@ -1487,7 +1487,7 @@ impl Ui {
     let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y) && ui.held == ""
     let ui = __button(ui, at, if is_open { theme.press } else if over { theme.hover } else { theme.button }, ui.next_focus == id)
     let ui = __write(ui, at, text, at.x + __beside(), theme.size, theme.text)
-    (ui, match picked { Option::Some { value } => Option::Some { value: items[value] }, Option::None => Option::None })
+    (ui, match picked { Option::Some(value) => Option::Some(items[value]), Option::None => Option::None })
   }
 
   // An image, a unit for each of its pixels, or smaller where there's less room. With a `width` or a `height` it's as
@@ -1723,11 +1723,11 @@ impl Ui {
     }
     let ui = if now.held { Ui { ...ui, next_held: id } } else { ui }
     let ui = if on_bar(ui.pointer.x) && !now.held { ui } else { __pointed(ui, id, seen, Cursor::Text) }
-    let ui = __keep(Ui { ...ui, clipboard: now.clipboard, copied: now.copied }, id, now, Option::Some { value: laid })
+    let ui = __keep(Ui { ...ui, clipboard: now.clipboard, copied: now.copied }, id, now, Option::Some(laid))
     let ui = __tell_typing(ui, id, now, true, hint, name, at)
     // From here on, it's as it looks.
     let look = __look(ui, now)
-    let laid = if look.from == look.to { laid } else { __lay(ui, look.now.text, laid.width, Option::Some { value: laid }) }
+    let laid = if look.from == look.to { laid } else { __lay(ui, look.now.text, laid.width, Option::Some(laid)) }
 
     let edge = if now.focused { 2.0 } else { 1.0 }
     let ui = __fill(ui, at, 5.0, if now.focused { theme.accent } else { theme.border })
@@ -1766,7 +1766,7 @@ impl Ui {
     let { places } = ui
     let inside = Place { ...__place(ui), y: top + (rows as f64) * line + __above() - 4.0 + __gap() }
     let ui = __close_list(Ui {
-      ...ui, places: places.set(places.length() - 1, inside), reveal: if moved { Option::Some { value: caret } } else { Option::None },
+      ...ui, places: places.set(places.length() - 1, inside), reveal: if moved { Option::Some(caret) } else { Option::None },
     })
     (match given_keys { Option::Some => Ui { ...ui, reveal: given_keys }, Option::None => ui }, now.text)
   }

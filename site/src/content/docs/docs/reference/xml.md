@@ -28,17 +28,17 @@ let text = "<feed xmlns='http://www.w3.org/2005/Atom'>
   <entry><title>Waddle</title><link href='/waddle'/></entry>
 </feed>"
 match xml::parse(text) {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let feed = value.element
     print(feed.namespace)   // http://www.w3.org/2005/Atom
     for entry in feed.children_named("entry") {
       match entry.child("link") {
-        Option::Some { value } => print(value.attribute("href")),   // Option::Some { value: "/quack" }, then "/waddle"
+        Option::Some(value) => print(value.attribute("href")),   // Option::Some("/quack"), then "/waddle"
         Option::None => print("no link"),
       }
     }
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -106,7 +106,7 @@ use xml::{ Node }
 use xml
 
 let item = xml::element("item", [xml::attribute("id", "7")], [Node::Text { text: "Bread" }])
-print(item.attribute("id"))   // Option::Some { value: "7" }
+print(item.attribute("id"))   // Option::Some("7")
 ```
 
 ### `parse`
@@ -146,13 +146,13 @@ well-formed XML or isn't namespace-well-formed. These include:
 use xml
 
 match xml::parse("<a><b>1</b><b>2</b></a>") {
-  Result::Ok { value } => print(value.element.children_named("b").length()),   // 2
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.element.children_named("b").length()),   // 2
+  Result::Err(error) => print(error.message()),
 }
 
 match xml::parse("<a>\n  <b></c>\n</a>") {
-  Result::Ok { value } => print(value.element.name),
-  Result::Err { error } => print(error.message()),   // the end tag `</c>` doesn't match the start tag `<b>` at line 2, column 6
+  Result::Ok(value) => print(value.element.name),
+  Result::Err(error) => print(error.message()),   // the end tag `</c>` doesn't match the start tag `<b>` at line 2, column 6
 }
 ```
 
@@ -196,16 +196,16 @@ let doc = Document {
   epilog: [],
 }
 match xml::stringify(doc) {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }
 // <?xml version="1.0" encoding="UTF-8"?>
 // <note lang="en">Fish &amp; chips</note>
 
 let bad = Document { prolog: [], element: xml::element("p:note", [], []), epilog: [] }
 match xml::stringify(bad) {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),   // the prefix `p` isn't declared (with `xmlns:p="..."`), in `/p:note`
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),   // the prefix `p` isn't declared (with `xmlns:p="..."`), in `/p:note`
 }
 ```
 
@@ -269,11 +269,11 @@ has one.
 use xml
 
 match xml::parse("<a href='/x'/>") {
-  Result::Ok { value } => {
-    print(value.element.attribute("href"))   // Option::Some { value: "/x" }
+  Result::Ok(value) => {
+    print(value.element.attribute("href"))   // Option::Some("/x")
     print(value.element.attribute("rel"))    // Option::None
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -290,11 +290,11 @@ one.
 use xml
 
 match xml::parse("<a><b>1</b><b>2</b></a>") {
-  Result::Ok { value } => match value.element.child("b") {
-    Option::Some { value } => print(value.text()),   // 1
+  Result::Ok(value) => match value.element.child("b") {
+    Option::Some(value) => print(value.text()),   // 1
     Option::None => print("none"),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -310,8 +310,8 @@ Returns the elements directly inside this one named `name`, as written, in order
 use xml
 
 match xml::parse("<list><item>a</item><other/><item>b</item></list>") {
-  Result::Ok { value } => print(value.element.children_named("item").length()),   // 2
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.element.children_named("item").length()),   // 2
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -327,8 +327,8 @@ Returns all the text inside this element, in the elements inside it too, joined 
 use xml
 
 match xml::parse("<p>Ducks <b>can</b> fly</p>") {
-  Result::Ok { value } => print(value.element.text()),   // Ducks can fly
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.element.text()),   // Ducks can fly
+  Result::Err(error) => print(error.message()),
 }
 ```
 

@@ -34,7 +34,7 @@ use browser::{
 }
 
 let body = document.body.expect("a page has one")
-f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+f same(found, one) = match found { Option::Some(value) => value == one, _ => false }
 
 let outer = document.create_element("div")
 let inner = document.create_element("button")
@@ -243,7 +243,7 @@ carried.clear_data("text/plain")
 print(carried.get_data("text/plain") == "")
 let pasted = ClipboardEvent::new("paste", { clipboard_data: carried })
 print(match pasted.clipboard_data {
-  Option::Some { value } => value.get_data("text/html"),
+  Option::Some(value) => value.get_data("text/html"),
   _ => "nothing",
 })
 let dropped = DragEvent::new("drop", { data_transfer: carried, client_x: 3 })

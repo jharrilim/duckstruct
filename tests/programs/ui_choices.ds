@@ -19,7 +19,7 @@ f wheel(x: f64, y: f64, dy: f64): Event = Event::Scroll { x, y, dx: 0.0, dy, hel
 
 // The pixel at `x`, `y` of what's shown.
 f at(win: Window, x: i32, y: i32): string = match win.shown() {
-  Option::Some { value } => { let i = (y * value.width + x) * 4; value.rgba.slice(i, i + 3).to_hex() },
+  Option::Some(value) => { let i = (y * value.width + x) * 4; value.rgba.slice(i, i + 3).to_hex() },
   Option::None => "",
 }
 
@@ -94,8 +94,8 @@ f tests(face: Font): boolean = {
       for e in events { win.send(e) }
       let (ui, one) = ui.begin(win).begin_row().menu("A", ["Vo", "oV"])
       let (ui, two) = ui.menu("V", ["A", "AA"])
-      let all = match one { Option::Some { value } => all.push(value), Option::None => all }
-      (ui.end_row().end(win), match two { Option::Some { value } => all.push(value), Option::None => all })
+      let all = match one { Option::Some(value) => all.push(value), Option::None => all }
+      (ui.end_row().end(win), match two { Option::Some(value) => all.push(value), Option::None => all })
     }
     print("${what}: ${done.1.join(", ")}")
   }
@@ -152,7 +152,7 @@ f tests(face: Font): boolean = {
     let (ui, _) = ui.button("A")
     ui.end(win)
     let blank = at(win, 1, 1)
-    match (0..200).find(f(y) = at(win, 13, y) != blank && at(win, 40, y) != blank) { Option::Some { value } => value, Option::None => -1 }
+    match (0..200).find(f(y) = at(win, 13, y) != blank && at(win, 40, y) != blank) { Option::Some(value) => value, Option::None => -1 }
   }
   print([under(2, 1), under(1, 2), under(0, 0)])
   // A column's widgets are clicked where they're seen, in a list too.
@@ -185,7 +185,7 @@ f tests(face: Font): boolean = {
   true
 }
 
-match font::parse(match hex::decode(tiny) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }) {
-  Result::Ok { value } => tests(value),
-  Result::Err { error } => { print(error.message()); false },
+match font::parse(match hex::decode(tiny) { Result::Ok(value) => value, Result::Err(error) => "".to_bytes() }) {
+  Result::Ok(value) => tests(value),
+  Result::Err(error) => { print(error.message()); false },
 }

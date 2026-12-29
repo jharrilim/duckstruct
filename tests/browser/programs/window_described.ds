@@ -31,7 +31,7 @@ print((placed("[role=button]"), placed("[role=option]")))
 
 // The keyboard is where it's said to be, and an element stays the same for as long as its node does.
 let button = found("[role=button]")
-f has_keys(e: Element): boolean = document.active_element == Option::Some { value: e }
+f has_keys(e: Element): boolean = document.active_element == Option::Some(e)
 print((has_keys(button), win.describe([title("Three"), level, add("Add one"), name("abc", 0, 0)], "add"), has_keys(button), button.get_attribute("aria-label")))
 print((document.query_selector("canvas + div [role=option]") == Option::None, found("[role=heading]").text_content))
 said("that's nothing that was asked for")
@@ -49,7 +49,7 @@ win.describe([name("a🦆c", 2, 1)], "name")
 win.text_input(true)
 f typing(): (string, number, number) = match area { HTMLTextAreaElement => (area.value, area.selection_start, area.selection_end), _ => ("", 0, 0) }
 print((has_keys(area), typing(), area.get_attribute("aria-label"), area.get_attribute("aria-hidden")))
-print(found("[role=group]").get_attribute("aria-owns") == Option::Some { value: area.id })
+print(found("[role=group]").get_attribute("aria-owns") == Option::Some(area.id))
 f typed(text: string) = match area {
   HTMLTextAreaElement => { area.value = text; area.dispatch_event(InputEvent::new("input", { bubbles: true })) },
   _ => false,

@@ -296,7 +296,7 @@ fn a_native_program_runs() {
   let dir = tempfile::tempdir().unwrap();
   std::fs::write(
     dir.path().join("a.ds"),
-    "use os::{ env }\nprint(match env(\"DUCK\") { Option::Some { value } => value, Option::None => \"none\" })\n",
+    "use os::{ env }\nprint(match env(\"DUCK\") { Option::Some(value) => value, Option::None => \"none\" })\n",
   )
   .unwrap();
   let out = ds(dir.path(), &["run", "a.ds"])

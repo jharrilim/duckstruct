@@ -1,1 +1,1 @@
-Result::Ok { value: "123456789abcdefgg" }
+Result::Ok("123456789abcdefgg")

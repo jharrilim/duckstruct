@@ -600,6 +600,10 @@ Duckstruct.Lib.Values =
         }).join(", ") + "}";
       }
       if (!keys.length) return own.indexOf("::") >= 0 ? own : own ? own + " {}" : "{}";
+      // A struct whose fields have no names: `Meters(2.5)`.
+      if (keys[0] === "0") {
+        return own + "(" + keys.map(function (k) { return text(v[k]); }).join(", ") + ")";
+      }
       var fields = keys.map(function (k) {
         return k + ": " + text(v[k]);
       });
@@ -646,7 +650,7 @@ Duckstruct.Lib.Values =
           return json(e.key);
         }).join(",") + "]";
       }
-      if (own === "Option::Some") return json(v.value);
+      if (own === "Option::Some") return json(v[0]);
       // A `Json` value is the JSON it holds.
       if (name !== undefined && name.indexOf("json/Json::") === 0) {
         if (own === "Json::Null") return "null";
@@ -661,6 +665,12 @@ Duckstruct.Lib.Values =
       if (cut >= 0 && namesOnly[name]) return JSON.stringify(variant);
       var keys = (name !== undefined && declared[name]) || Object.keys(v);
       if (name === undefined) keys = keys.slice().sort();
+      // A tuple struct: its value, or an array of its values. A variant has that as `"value"`.
+      if (keys[0] === "0") {
+        var held = keys.map(function (k) { return json(v[k]); }).join(",");
+        if (keys.length > 1) held = "[" + held + "]";
+        return cut < 0 ? held : '{"type":' + JSON.stringify(variant) + ',"value":' + held + "}";
+      }
       var fields = keys.map(function (k) {
         return JSON.stringify(k) + ":" + json(v[k]);
       });

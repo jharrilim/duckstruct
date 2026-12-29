@@ -19,16 +19,16 @@ your own. Its functions are written with the module's name, `mime::parse(text)`.
 ```duckstruct
 use mime
 
-print(mime::type_of("photos/duck.PNG"))   // Option::Some { value: "image/png" }
-print(mime::type_of("index.html"))        // Option::Some { value: "text/html; charset=utf-8" }
+print(mime::type_of("photos/duck.PNG"))   // Option::Some("image/png")
+print(mime::type_of("index.html"))        // Option::Some("text/html; charset=utf-8")
 print(mime::type_of("notes"))             // Option::None
 
 match mime::parse("multipart/form-data; boundary=\"a b\"") {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value.kind)                // multipart/form-data
-    print(value.param("boundary"))   // Option::Some { value: "a b" }
+    print(value.param("boundary"))   // Option::Some("a b")
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -75,16 +75,16 @@ named twice, or a `,` and more after it.
 use mime
 
 match mime::parse("Text/HTML ; Charset=UTF-8") {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value.kind)          // text/html
     print(value.params)        // [Pair { name: "charset", value: "UTF-8" }]
     print(value.to_string())   // text/html; charset=UTF-8
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 match mime::parse("text/html; charset") {
-  Result::Ok { value } => print(value.kind),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.kind),
+  Result::Err(error) => print(error.message()),
   // no `=` after a parameter's name at character 18 of text/html; charset
 }
 ```
@@ -107,11 +107,11 @@ each, is a parameter like any other.
 use mime
 
 match mime::parse_list("text/html, application/json;q=0.9, */*;q=0.1") {
-  Result::Ok { value } => for m in value {
+  Result::Ok(value) => for m in value {
     // Without a `q`, it's 1.
-    print(m.kind + " " + match m.param("q") { Option::Some { value } => value, Option::None => "1" })
+    print(m.kind + " " + match m.param("q") { Option::Some(value) => value, Option::None => "1" })
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 // text/html 1
 // application/json 0.9
@@ -140,7 +140,7 @@ program decides what to send:
 use mime
 
 f content_type(path: string): string = match mime::type_of(path) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "application/octet-stream",
 }
 print(content_type("app.wasm"))      // application/wasm

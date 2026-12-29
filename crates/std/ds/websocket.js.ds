@@ -10,11 +10,9 @@ pub f connect(
   let r = await __ws_connect(url, protocols, timeout, max_message)
   if r.ok { WebSocket { handle: r.n, url, protocol: r.text, max_message } }
   else {
-    Result::Err { error:
-      if r.n == 1 { WebSocketError::InvalidUrl { url } }
+    Result::Err(if r.n == 1 { WebSocketError::InvalidUrl { url } }
       else if r.n == 2 { WebSocketError::Network { error: NetError::TimedOut { address: r.text } } }
-      else { WebSocketError::Refused { url, problem: r.text } }
-    }?
+      else { WebSocketError::Refused { url, problem: r.text } })?
   }
 }
 
@@ -34,14 +32,14 @@ impl Messages for WebSocket {
 
 f __receive(ws: WebSocket): Task<Result<Message, WebSocketError>> = {
   let r = await __ws_receive(ws.handle)
-  if !r.ok { Result::Err { error: __problem(ws, r.text) } }
-  else if r.n == 1 { Result::Ok { value: Message::Text { text: r.text } } }
-  else if r.n == 2 { Result::Ok { value: Message::Binary { data: r.data } } }
-  else { Result::Ok { value: Message::Closed { code: r.n, reason: r.text } } }
+  if !r.ok { Result::Err(__problem(ws, r.text)) }
+  else if r.n == 1 { Result::Ok(Message::Text { text: r.text }) }
+  else if r.n == 2 { Result::Ok(Message::Binary { data: r.data }) }
+  else { Result::Ok(Message::Closed { code: r.n, reason: r.text }) }
 }
 
 f __sent(ws: WebSocket, r: { ok: boolean, n: number, data: bytes, text: string }, length: number): Result<number, WebSocketError> =
-  if r.ok { Result::Ok { value: length } } else { Result::Err { error: __problem(ws, r.text) } }
+  if r.ok { Result::Ok(length) } else { Result::Err(__problem(ws, r.text)) }
 
 f __problem(ws: WebSocket, text: string): WebSocketError =
   if text == "CLOSED" { WebSocketError::Finished { url: ws.url } }

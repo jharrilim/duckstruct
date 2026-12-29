@@ -21,8 +21,8 @@ use hex::{ encode, decode }
 print(encode("duck"))   // 6475636b
 
 match decode("64 75 63 6B") {
-  Result::Ok { value } => print(value.to_text_lossy()),   // duck
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_text_lossy()),   // duck
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -60,8 +60,8 @@ or a lone digit at the end, which can't be a byte.
 use hex::{ decode }
 
 f show(text: string) = match decode(text) {
-  Result::Ok { value } => print(value.to_array()),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_array()),
+  Result::Err(error) => print(error.message()),
 }
 
 show("cafe")   // [202, 254]

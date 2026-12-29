@@ -47,7 +47,7 @@ pub f decode(text: string | bytes): Result<bytes, HexError> = {
       __Dec { out: out.push(high * 16 + v), high: -1, last: i, error: "", at: 0 }
     }
   }
-  if d.error != "" { Result::Err { error: HexError { reason: d.error, at: d.at } } }
-  else if d.high >= 0 { Result::Err { error: HexError { reason: "a lone digit at the end can't be a byte", at: d.last } } }
-  else { Result::Ok { value: d.out.to_bytes() } }
+  if d.error != "" { Result::Err(HexError { reason: d.error, at: d.at }) }
+  else if d.high >= 0 { Result::Err(HexError { reason: "a lone digit at the end can't be a byte", at: d.last }) }
+  else { Result::Ok(d.out.to_bytes()) }
 }

@@ -24,11 +24,11 @@ struct Config { name: string, server: Server }
 
 let text = "name = \"duck\"\n\n[server]\nhost = \"localhost\"\nport = 8080\n"
 match parse(text) {
-  Result::Ok { value } => match Config::from_json(value) {
-    Result::Ok { value } => print(value.server.port),   // 8080
-    Result::Err { error } => print(error.message()),
+  Result::Ok(value) => match Config::from_json(value) {
+    Result::Ok(value) => print(value.server.port),   // 8080
+    Result::Err(error) => print(error.message()),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -72,11 +72,11 @@ Returns the value TOML `text` holds, as a `Json` object. It reads all of TOML 1.
 use toml::{ parse }
 
 print(parse("[owner]\nname = \"Tom\"\n\n[[point]]\nx = 1\n\n[[point]]\nx = 2\n"))
-// Result::Ok { value: Json::Object { fields: [Field { key: "owner", ... }, Field { key: "point", ... }] } }
+// Result::Ok(Json::Object { fields: [Field { key: "owner", ... }, Field { key: "point", ... }] })
 
 match parse("a = 1\na = 2\n") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),   // `a` is defined twice at line 2, column 1
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),   // `a` is defined twice at line 2, column 1
 }
 ```
 
@@ -109,12 +109,12 @@ let doc = Json::Object { fields: [
   Field { key: "server", value: Json::Object { fields: [Field { key: "port", value: Json::Number { value: 8080 } }] } },
 ] }
 match stringify(doc) {
-  Result::Ok { value } => print(value),
+  Result::Ok(value) => print(value),
   // name = "duck"
   //
   // [server]
   // port = 8080
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 

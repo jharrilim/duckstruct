@@ -61,7 +61,7 @@ pub f put(index: Index, id: string, vector: [f32], tags: Map<string, string>): I
 pub f remove(index: Index, id: string): Index = match index.places.get(id) {
   Option::None => index,
   // (It stays in the graph, as searches still walk through it.)
-  Option::Some { value: place } => Index {
+  Option::Some(place) => Index {
     ...index,
     removed: index.removed.set(place, true),
     removed_count: index.removed_count + 1,
@@ -90,9 +90,8 @@ pub f packed(index: Index): Index = if index.removed_count * 4 <= index.ids.leng
 }
 
 pub f get(index: Index, id: string): Option<Kept> = match index.places.get(id) {
-  Option::Some { value: place } => Option::Some {
-    value: Kept { id, vector: index.vectors.row(place), tags: index.tags[place] },
-  },
+  Option::Some(place) =>
+    Option::Some(Kept { id, vector: index.vectors.row(place), tags: index.tags[place] }),
   Option::None => Option::None,
 }
 
@@ -108,9 +107,7 @@ f matches(index: Index, wanted: Wanted): [Match] {
   let wanted_tags = tags.entries()
   let fits = f(place: i32) =
     !index.removed[place]
-      && wanted_tags.all(
-        f(tag) = index.tags[place].get(tag.key) == Option::Some { value: tag.value },
-      )
+      && wanted_tags.all(f(tag) = index.tags[place].get(tag.key) == Option::Some(tag.value))
   let walked = if exact {
     Option::None
   } else {
@@ -119,7 +116,7 @@ f matches(index: Index, wanted: Wanted): [Match] {
     graph::search(index.graph, index.vectors, query, candidates.max(k), most, fits)
   }
   match walked {
-    Option::Some { value: found } => found.slice(0, k),
+    Option::Some(found) => found.slice(0, k),
     Option::None => exact::search(index.vectors, query, k, fits),
   }
 }
@@ -128,13 +125,11 @@ f matches(index: Index, wanted: Wanted): [Match] {
 // with. The error says what's wrong with it.
 pub f fitting(vector: [f32], dimensions: i32): Result<[f32], string> = if vector.length()
   != dimensions {
-  Result::Err { error: "`vector` has ${vector.length()} numbers, not ${dimensions}" }
+  Result::Err("`vector` has ${vector.length()} numbers, not ${dimensions}")
 } else {
   match scaled(vector) {
-    Option::Some { value } => Result::Ok { value },
-    Option::None => Result::Err {
-      error: "`vector` is all zeros, or has a number that's too large",
-    },
+    Option::Some(value) => Result::Ok(value),
+    Option::None => Result::Err("`vector` is all zeros, or has a number that's too large"),
   }
 }
 
@@ -180,10 +175,7 @@ test "a removed vector isn't found" {
 test "a vector takes the place of the one with its id" {
   let index = put(three(), "east", [0f32, -1f32], [:])
   assert(count(index) == 3)
-  assert(
-    get(index, "east")
-      == Option::Some { value: Kept { id: "east", vector: [0f32, -1f32], tags: [:] } },
-  )
+  assert(get(index, "east") == Option::Some(Kept { id: "east", vector: [0f32, -1f32], tags: [:] }))
   assert(ids(search(index, Wanted { query: [1f32, 0f32] })).length() == 3)
 }
 
@@ -197,7 +189,7 @@ test "removed vectors' places are taken back" {
   assert(index.ids.length() == 10)
   for i in 90..100 {
     assert(match get(index, "v${i}") {
-      Option::Some { value } => value.tags["n"] == "${i}",
+      Option::Some(value) => value.tags["n"] == "${i}",
       Option::None => false,
     })
   }
@@ -220,10 +212,10 @@ test "a search finds the same with and without the graph" {
 }
 
 test "says what's wrong with a vector" {
-  assert(fitting([3f32, 4f32], 2) == Result::Ok { value: [0.6f32, 0.8f32] })
-  assert(fitting([1f32], 2) == Result::Err { error: "`vector` has 1 numbers, not 2" })
+  assert(fitting([3f32, 4f32], 2) == Result::Ok([0.6f32, 0.8f32]))
+  assert(fitting([1f32], 2) == Result::Err("`vector` has 1 numbers, not 2"))
   assert(
     fitting([0f32, 0f32], 2)
-      == Result::Err { error: "`vector` is all zeros, or has a number that's too large" },
+      == Result::Err("`vector` is all zeros, or has a number that's too large"),
   )
 }

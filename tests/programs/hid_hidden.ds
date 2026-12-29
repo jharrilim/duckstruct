@@ -10,7 +10,7 @@ struct Input { mouse: string, gadget: string }
 // A mouse, and a gadget that's a keyboard and something of its maker's, and numbers its reports.
 let input = Input::decode("{\"mouse\": \"05010902a1010901a1000509190129031500250195037501810295017505810305010930093115812 57f750895028106c0c0\", \"gadget\": \"05010906a101850175089508 8102c006a0ff0901a10185027508 9503b102a4750495028503b102b4b102c0\"}")?
 f descriptor(hex: string): bytes = match decode(hex.replace(" ", "")) {
-  Result::Ok { value } => value,
+  Result::Ok(value) => value,
   Result::Err => b"",
 }
 
@@ -42,8 +42,8 @@ f late(): Task<string> {
   "nothing came"
 }
 f came(device: Device): Task<string> = match device.read().await {
-  Result::Ok { value } => value.data.to_hex(),
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value.data.to_hex(),
+  Result::Err(error) => error.message(),
 }
 print(race([came(mouse), late()]).await)
 mouse.arrive(b"\x0a")
@@ -64,7 +64,7 @@ print(gadget.feature(2).await)
 // The oldest are dropped when nothing reads them.
 for i in 0..1030 { mouse.arrive([(i % 256) as u8].to_bytes()) }
 print(match mouse.waiting().await {
-  Result::Ok { value } => (value.length(), value[0].data),
+  Result::Ok(value) => (value.length(), value[0].data),
   Result::Err => (0, b""),
 })
 
@@ -77,7 +77,7 @@ mouse.arrive(b"\x01")
 mouse.unplug()
 print((mouse.waiting().await, mouse.waiting().await, mouse.read().await))
 for r in [gadget.write(b"").await, gadget.set_feature(b"").await] {
-  print(match r { Result::Ok => "sent", Result::Err { error } => error.message() })
+  print(match r { Result::Ok => "sent", Result::Err(error) => error.message() })
 }
 print(gadget.feature().await)
 

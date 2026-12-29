@@ -8,8 +8,8 @@ print(add(add([J::Null], J::Flag { on: true }), J::Null))
 
 struct Input { n: number }
 let input = match Input::decode("{\"n\": 3}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 
 // Values known only by their variants, from a loop.
@@ -40,9 +40,9 @@ print(mix([1], input.n))
 print(mix([1], "x" + input.n))
 f fill(all: [number | string], n: number): [number | string] = for k in 0..n |all| |acc| acc.push("s" + k)
 print(fill([1], input.n))
-f some(all: [Option<number>], n: number): [Option<number>] = all.push(Option::Some { value: n })
+f some(all: [Option<number>], n: number): [Option<number>] = all.push(Option::Some(n))
 print(some([Option::None], input.n))
-f wrap<T>(all: [Option<T>], x: T): [Option<T>] = all.push(Option::Some { value: x })
+f wrap<T>(all: [Option<T>], x: T): [Option<T>] = all.push(Option::Some(x))
 print(wrap([Option::None], input.n))
 
 // Arrays that aren't parameters themselves: a part of one, or another name for one.

@@ -2,8 +2,8 @@
 struct Input { count: i32, tags: Option<Map<string, i32>> }
 let text = "{\"count\": 3, \"tags\": {\"a\": 1}}"
 let input = match Input::decode(text) {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { count: 0, tags: Option::None },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { count: 0, tags: Option::None },
 }
 
 struct Heap<T> { items: [T], count: i32 }
@@ -38,7 +38,7 @@ print(go([[[1], [5]]]))
 
 // A `[:]` is any map, whatever else a type parameter stands for.
 f or<T>(given: Option<T>, otherwise: T): T = match given {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => otherwise,
 }
 f pick<T>(a: T, b: T, first: boolean): T = if first { a } else { b }

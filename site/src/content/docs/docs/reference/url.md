@@ -21,17 +21,17 @@ are short and other modules have an `encode` or a `parse` too.
 use url
 
 match url::parse("https://example.com:8443/docs/guide?page=2#install") {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value.host)        // example.com
-    print(value.port)        // Option::Some { value: 8443 }
+    print(value.port)        // Option::Some(8443)
     print(value.path)        // /docs/guide
     print(value.query)       // page=2
     match url::join(value, "../api/") {
-      Result::Ok { value } => print(value.to_string()),   // https://example.com:8443/api/
-      Result::Err { error } => print(error.message()),
+      Result::Ok(value) => print(value.to_string()),   // https://example.com:8443/api/
+      Result::Err(error) => print(error.message()),
     }
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -164,15 +164,15 @@ they are; a host must be ASCII.
 use url
 
 match url::parse("HTTPS://Ana:p%40ss@Example.COM/a%2Fb?x=1") {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value.user + " " + value.password)   // Ana p@ss
     print(value.path)                          // /a%2Fb
     print(value.to_string())                   // https://Ana:p%40ss@example.com/a%2Fb?x=1
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 print(url::parse("example.com/docs"))
-// Result::Err { error: UrlError { reason: "no scheme", url: "example.com/docs" } }
+// Result::Err(UrlError { reason: "no scheme", url: "example.com/docs" })
 ```
 
 ### `parse_query`

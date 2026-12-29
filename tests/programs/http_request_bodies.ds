@@ -11,7 +11,7 @@ f digits(s: string) = for c in s.chars() |0| |n, i| n * 10 + "0123456789".index_
 // A response as the client reads it: its status line, then as many bytes as it says.
 f response(conn: Connection) = {
   let head = for i in 0..50 |""| |acc, n| match conn.read_line().await? {
-    Option::Some { value } => if value == "" { break acc } else { acc + value + "\n" },
+    Option::Some(value) => if value == "" { break acc } else { acc + value + "\n" },
     Option::None => break acc,
   }
   let length = for line in head.split("\n") |0| |n, i|

@@ -9,11 +9,11 @@ use thread::{ shared as sharing, Shared }
 let list: Shared<List> = sharing(empty())
 
 f change(req: Request): Response = match Change::decode(req.body.to_text_lossy()) {
-  Result::Ok { value } => json(200, list.change(f(list) {
+  Result::Ok(value) => json(200, list.change(f(list) {
     let next = changed(list, value)
     (next, next)
   })),
-  Result::Err { error } => text(400, error.message()),
+  Result::Err(error) => text(400, error.message()),
 }
 
 let server = Server {}
@@ -23,7 +23,7 @@ let server = Server {}
   .get("/:file", f(req: Request) = file(req.param("file")))
 
 let address = match env("PORT") {
-  Option::Some { value } => "0.0.0.0:" + value,
+  Option::Some(value) => "0.0.0.0:" + value,
   Option::None => "127.0.0.1:8080",
 }
 

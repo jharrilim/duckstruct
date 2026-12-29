@@ -114,7 +114,7 @@ fn json_encode_of_what_json_cant_hold_is_an_error_at_the_call() {
 fn json_encode_of_what_json_can_hold_has_no_diagnostics() {
   let d = check(
     &[],
-    "use json::{ encode, to_json }\nstruct P { x: number }\nprint(encode({ p: P { x: 1 }, xs: [\"a\"], m: [\"k\": Option::Some { value: 1 }] }))\nprint(to_json(1))\n",
+    "use json::{ encode, to_json }\nstruct P { x: number }\nprint(encode({ p: P { x: 1 }, xs: [\"a\"], m: [\"k\": Option::Some(1)] }))\nprint(to_json(1))\n",
   );
   assert!(d.is_empty(), "{:?}", d);
 }

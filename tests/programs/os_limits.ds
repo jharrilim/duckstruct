@@ -9,8 +9,8 @@ f how(e: Exit): string = match e {
   Exit::Signal { name } => name,
 }
 f message(r) = match r {
-  Result::Ok { value } => "ok",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok",
+  Result::Err(error) => error.message(),
 }
 
 f main() = {
@@ -48,6 +48,6 @@ f main() = {
 }
 
 print(match main().await {
-  Result::Ok { value } => value,
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => value,
+  Result::Err(error) => "error: " + error.message(),
 })

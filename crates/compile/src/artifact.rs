@@ -37,7 +37,7 @@ f __file(i: i32): File = match i {{
 f __made(path: bytes, body: bytes): File = {{
   let path = __artifact(path).to_text_lossy()
   let kind = match __type_of(path) {{
-    Option::Some {{ value }} => value,
+    Option::Some(value) => value,
     Option::None => "application/octet-stream",
   }}
   File {{ path, kind, body: __artifact(body) }}

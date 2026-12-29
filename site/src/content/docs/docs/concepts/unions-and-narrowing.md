@@ -48,7 +48,7 @@ don't join stay as separate members.
 | `[1]` and `["a"]` | `[i32 \| string]`: one array, of a union of the elements |
 | `(1, "a")` and `("a", 1)` | `(i32, string) \| (string, i32)` |
 | a `u8` and `1.5` | `u8 \| f64` |
-| `Option::Some { value: n }` and `Option::None` | `Option<i32>` |
+| `Option::Some(n)` and `Option::None` | `Option<i32>` |
 
 So a union is never `1 | 2`.
 [Literal types](../type-inference/#a-literals-type-is-its-value) belong to values the

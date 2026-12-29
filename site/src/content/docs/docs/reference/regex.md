@@ -60,7 +60,7 @@ text, the first group first; a group that took no part in the match is `Option::
 
 ```duckstruct
 f first_group(found) = match found {
-  Option::Some { value } => match value.groups[0] { Option::Some { value } => value, Option::None => "-" },
+  Option::Some(value) => match value.groups[0] { Option::Some(value) => value, Option::None => "-" },
   Option::None => "none",
 }
 
@@ -104,8 +104,8 @@ repeats.
 use regex::{ Regex }
 
 f grep(pattern: string, lines: [string]) = match Regex::compile(pattern) {
-  Result::Ok { value } => for line in lines where value.is_match(line) print(line),
-  Result::Err { error } => print("bad pattern: " + error.message()),
+  Result::Ok(value) => for line in lines where value.is_match(line) print(line),
+  Result::Err(error) => print("bad pattern: " + error.message()),
 }
 
 grep("^[a-z]+\\d$", ["ab1", "ab12", "x9"])   // ab1, then x9
@@ -122,7 +122,7 @@ Returns the first [`Match`](#match) in `text`, or `Option::None` when there's no
 
 ```duckstruct
 f show(found) = match found {
-  Option::Some { value } => print(value.start + ".." + value.end + " " + value.text),
+  Option::Some(value) => print(value.start + ".." + value.end + " " + value.text),
   Option::None => print("none"),
 }
 
@@ -212,8 +212,8 @@ What's wrong with a pattern, and at which of its characters. It implements `Erro
 use regex::{ Regex }
 
 match Regex::compile("(\\d+") {
-  Result::Ok { value } => print("compiled"),
-  Result::Err { error } => print(error.message()),   // unclosed `(` at character 0
+  Result::Ok(value) => print("compiled"),
+  Result::Err(error) => print(error.message()),   // unclosed `(` at character 0
 }
 ```
 

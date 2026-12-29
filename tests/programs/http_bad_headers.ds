@@ -7,7 +7,7 @@ use net::{ listen, connect }
 use http::{ Server, text, redirect, Request, Response, Pair }
 
 f to(req: Request): string = match req.query_value("to") {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "/",
 }
 

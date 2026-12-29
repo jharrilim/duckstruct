@@ -288,7 +288,7 @@ fn expression(c: &mut Choices, ty: Ty, depth: usize) -> String {
       7 => format!("(({}).length() as f64)", x!(Numbers)),
       8 => format!("(for i in {} |{}| |acc| acc + i)", x!(Numbers), x!(Number)),
       9 => format!(
-        "(match ({}).get({}) {{ Option::Some {{ value }} => value, Option::None => -9.0 }})",
+        "(match ({}).get({}) {{ Option::Some(value) => value, Option::None => -9.0 }})",
         x!(Numbers),
         x!(Number)
       ),
@@ -382,7 +382,7 @@ fn generate(seed: u64) -> (Program, Vec<String>) {
     .collect();
   let json = format!("{{{}}}", fields.join(", ")).replace('"', "\\\"");
   let source = format!(
-    "// Random program {seed}.\nstruct In {{ {parameters} }}\n{DEFINITIONS}{}\n{}\nprint(\"--\")\nmatch In::decode(\"{json}\") {{\n  Result::Ok {{ value: v }} => {{\n    {}\n  }},\n  Result::Err {{ error }} => print(error.message()),\n}}\n",
+    "// Random program {seed}.\nstruct In {{ {parameters} }}\n{DEFINITIONS}{}\n{}\nprint(\"--\")\nmatch In::decode(\"{json}\") {{\n  Result::Ok(v) => {{\n    {}\n  }},\n  Result::Err(error) => print(error.message()),\n}}\n",
     functions.join("\n"),
     known.join("\n"),
     unknown.join("\n    "),

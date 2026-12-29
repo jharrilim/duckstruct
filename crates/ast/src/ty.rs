@@ -219,17 +219,31 @@ impl FunctionType {
   }
 }
 
-/// A `name: Type` or `name: Type = default` field in `struct Name { ... }`.
+/// A `name: Type` or `name: Type = default` field in `struct Name { ... }`, or the type of
+/// one without a name in `struct Name(...)`.
 #[derive(Debug, Clone)]
 pub struct StructField(pub(crate) SyntaxNode);
 
 impl StructField {
+  /// Its name. One without a name goes by its position, `0`, `1`, ..., as a tuple's
+  /// elements do.
   pub fn name(&self) -> Option<String> {
-    first_identifier(&self.0)
+    first_identifier(&self.0).or_else(|| {
+      let parent = self.0.parent()?;
+      let mut all = parent
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::StructField);
+      all.position(|n| n == self.0).map(|i| i.to_string())
+    })
   }
 
   pub fn ty(&self) -> Option<TypeExpr> {
-    annotation_of(&self.0)
+    annotation_of(&self.0).or_else(|| self.0.children().find_map(TypeExpr::cast))
+  }
+
+  /// Whether it's one of a `struct Name(...)`, which has no name.
+  pub fn is_positional(&self) -> bool {
+    first_identifier(&self.0).is_none()
   }
 
   /// The value a struct literal that leaves the field out gives it, if there's one.
@@ -320,6 +334,7 @@ pub(crate) fn is_parameter(node: &SyntaxNode) -> bool {
       | SyntaxKind::StructPattern
       | SyntaxKind::ArrayPattern
       | SyntaxKind::TuplePattern
+      | SyntaxKind::TypedPattern
   )
 }
 

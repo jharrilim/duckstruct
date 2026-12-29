@@ -10,7 +10,7 @@ outer z
 Pair { a: "b", b: 2 }
 5
 2
-Option::Some { value: 2 }
+Option::Some(2)
 ["e", "o"]
 Point { q: 2 }
 2

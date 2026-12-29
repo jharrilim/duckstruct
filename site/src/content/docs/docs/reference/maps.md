@@ -79,14 +79,14 @@ f get(self, key: K): Option<V>
 
 Returns the value at `key`, if there's one.
 
-That's `Option::Some { value }` with it, or `Option::None`.
+That's `Option::Some(value)` with it, or `Option::None`.
 
 It's for a key that may not be there; `m[k]` is for one that should be. See
 [Keys that may not be there](#keys-that-may-not-be-there).
 
 ```duckstruct
 f age_of(ages: Map<string, number>, name) = match ages.get(name) {
-  Option::Some { value } => "${name} is ${value}",
+  Option::Some(value) => "${name} is ${value}",
   Option::None => "no one called ${name}",
 }
 

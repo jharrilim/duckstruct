@@ -26,7 +26,7 @@ f fetch(json: string | Task<string>) = Page::decode(json.await)
 // An async one.
 struct Loader { load: f(string): Task<string> }
 let loader = Loader { load: f (json: string) = match fetch(json).await {
-  Result::Ok { value } => value.text,
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value.text,
+  Result::Err(error) => error.message(),
 } }
 print(loader.load("missing").await)

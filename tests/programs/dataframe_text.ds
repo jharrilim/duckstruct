@@ -6,7 +6,7 @@ print(t.schema())
 print(t.to_csv())
 print(t.to_json_lines())
 print(DataFrame::from_json_lines(t.to_json_lines())?)
-f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+f why(r) = match r { Result::Ok(value) => "ok", Result::Err(error) => error.message() }
 let same = DataFrame::from_csv(t.to_csv(), types=t.schema())?
 print(same.to_json_lines() == t.to_json_lines())
 // What isn't numbers, and what is.

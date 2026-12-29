@@ -47,14 +47,14 @@ print(line(for w in input.words.slice(5) { w + "!" }))
 
 // Loops that end early.
 f checked(i: number): Result<string, string> =
-  if i == 3 { Result::Err { error: "no ${i}" } } else { Result::Ok { value: "ok ${i}" } }
+  if i == 3 { Result::Err("no ${i}") } else { Result::Ok("ok ${i}") }
 f all_checked(upto: number): Result<[string], string> {
   let got = for i in 0..upto { checked(i)? }
   got
 }
 f told(r: Result<[string], string>) = match r {
-  Result::Ok { value } => line(value),
-  Result::Err { error } => error,
+  Result::Ok(value) => line(value),
+  Result::Err(error) => error,
 }
 print(told(all_checked(half)))
 print(told(all_checked(n)))

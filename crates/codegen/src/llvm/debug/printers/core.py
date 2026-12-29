@@ -205,6 +205,8 @@ class Shown:
             if "::" in written or written == "{}":
                 return written
             return written + " {}"
+        if fields[0][0] == "0":
+            return written + "(" + ", ".join(self.show(f, depth + 1) for _, f in fields) + ")"
         shown = ["%s: %s" % (n, self.show(f, depth + 1)) for n, f in fields]
         before = "" if written == "{}" else written + " "
         return before + "{ " + ", ".join(shown) + " }"

@@ -32,11 +32,9 @@ f machine(input) {
 print(machine("1 + 2 ?"))
 f shared(n) {
   struct Node { value: i32, next: Option<Node> }
-  f push(list: Option<Node>, value): Option<Node> = Option::Some {
-    value: Node { value, next: list },
-  }
+  f push(list: Option<Node>, value): Option<Node> = Option::Some(Node { value, next: list })
   f sum(list: Option<Node>): i32 = match list {
-    Option::Some { value: { value, next } } => value + sum(next),
+    Option::Some({ value, next }) => value + sum(next),
     Option::None => 0,
   }
   sum(push(push(Option::None, n), 5))
@@ -46,13 +44,13 @@ f errors(n): Result<i32, string> {
   struct Bad { why: string }
   impl Error for Bad { f message(self) = "bad: " + self.why }
   f check(n) = if n > 5 {
-    Result::Ok { value: n }
+    Result::Ok(n)
   } else {
-    Result::Err { error: Bad { why: "" + n } }
+    Result::Err(Bad { why: "" + n })
   }
   match check(n) {
-    Result::Ok { value } => value,
-    Result::Err { error } => Result::Err { error: error.message() }?,
+    Result::Ok(value) => value,
+    Result::Err(error) => Result::Err(error.message())?,
   }
 }
 print(errors(n))

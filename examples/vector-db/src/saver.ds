@@ -21,7 +21,7 @@ f keep_saving(
   db: Store,
   path: string,
 ): Task<boolean> = match asks.recv().await {
-  Option::Some { value: answer } => {
+  Option::Some(answer) => {
     answer.send(saved(db, path).await)
     keep_saving(asks, db, path).await
   },
@@ -45,8 +45,8 @@ impl Saves for Saver {
     let answer: Channel<Result<Saved, string>> = channel()
     self.asks.send(answer)
     match answer.recv().await {
-      Option::Some { value } => value,
-      Option::None => Result::Err { error: "the saver was stopped" },
+      Option::Some(value) => value,
+      Option::None => Result::Err("the saver was stopped"),
     }
   }
 }
@@ -62,12 +62,12 @@ test "saves what there is each time" {
   db.put("a", [1f32, 0f32], [:])
   let first = to.save()
   let second = to.save()
-  assert(match first.await { Result::Ok { value } => value.vectors == 1, _ => false })
+  assert(match first.await { Result::Ok(value) => value.vectors == 1, _ => false })
   db.put("b", [0f32, 1f32], [:])
   assert(second.await is Result::Ok)
-  assert(match to.save().await { Result::Ok { value } => value.vectors == 2, _ => false })
+  assert(match to.save().await { Result::Ok(value) => value.vectors == 2, _ => false })
   assert(match disk::load(path).await {
-    Result::Ok { value: Option::Some { value: index } } => index::get(index, "b") is Option::Some,
+    Result::Ok(Option::Some(index)) => index::get(index, "b") is Option::Some,
     _ => false,
   })
   assert(file::remove(path).await is Result::Ok)

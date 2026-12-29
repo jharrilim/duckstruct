@@ -7,7 +7,7 @@ true
 (display: grid)
 base
 ("box", "(width > 1px)")
-("--size", "<length>", false, Option::Some { value: "3px" })
+("--size", "<length>", false, Option::Some("3px"))
 Duck
 rgb(255, 0, 0)
 p, q { color: blue; margin: 1px 2px !important; }
@@ -19,9 +19,9 @@ SyntaxError
 (1, "all", "rgb(0, 128, 128)")
 2
 rgb(0, 0, 128)
-(2, Option::Some { value: "print" })
+(2, Option::Some("print"))
 rgb(0, 0, 255)
-(2, "color", "5px", Option::Some { value: "color: rgb(1, 2, 3); --mine: 5px;" })
+(2, "color", "5px", Option::Some("color: rgb(1, 2, 3); --mine: 5px;"))
 ("50px", "important", "50px", "")
 true
 left
@@ -33,7 +33,7 @@ block
 none
 (true, Option::None)
 0
-("calc(5px + 2em)", Option::Some { value: 1 }, "50%", "6px")
+("calc(5px + 2em)", Option::Some(1), "50%", "6px")
 (true, "7px", 0.5)
 ("sum", 2)
 calc(1px + 2em)

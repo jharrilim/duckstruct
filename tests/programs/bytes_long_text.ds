@@ -10,8 +10,8 @@ for piece in [b"", b"\xc3\xa9", b"\xf0\x9f\x98\x80", b"\x80", b"\xff", b"\xc3", 
     let ends = text + piece
     let checked = for b in [all, ends] {
       match b.to_text() {
-        Result::Ok { value } => "" + value.length() + (if value.to_bytes() == b { "=" } else { "?" }),
-        Result::Err { error } => error.message(),
+        Result::Ok(value) => "" + value.length() + (if value.to_bytes() == b { "=" } else { "?" }),
+        Result::Err(error) => error.message(),
       }
     }
     checked.join(" ") + " " + all.to_text_lossy().to_bytes().to_hex() + " " + ends.to_text_lossy().length()

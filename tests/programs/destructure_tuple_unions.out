@@ -5,4 +5,4 @@
 one
 ["x1true", "y2false"]
 ["r: 0", "o: 0", "s: 3"]
-Option::Some { value: (Paint::Silver { shine: 3 }, "s") }
+Option::Some((Paint::Silver { shine: 3 }, "s"))

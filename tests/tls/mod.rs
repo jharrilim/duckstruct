@@ -27,24 +27,24 @@ use net::{ __connect_tls_within, Connection }
 use os::{ env }
 
 f lines(conn: Connection, so_far: string): Task<string> = match conn.read_line().await {
-  Result::Ok { value } => match value {
-    Option::Some { value } => lines(conn, so_far + " [" + value + "]").await,
+  Result::Ok(value) => match value {
+    Option::Some(value) => lines(conn, so_far + " [" + value + "]").await,
     Option::None => so_far + " end",
   },
-  Result::Err { error } => so_far + " " + error.message(),
+  Result::Err(error) => so_far + " " + error.message(),
 }
 
 f talk(address: string): Task<string> = match __connect_tls_within(address, 3000).await {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let _ = value.write_text("hello\n").await
     let said = lines(value, "").await
     value.close()
     said
   },
-  Result::Err { error } => " " + error.message(),
+  Result::Err(error) => " " + error.message(),
 }
 
-let addresses = match env("ADDRESSES") { Option::Some { value } => value.split(","), Option::None => [] }
+let addresses = match env("ADDRESSES") { Option::Some(value) => value.split(","), Option::None => [] }
 let talks = for address in addresses { talk(address) }
 for said in talks |0| |n, i| {
   print(addresses[i] + said.await)
@@ -156,7 +156,7 @@ fn tls_frees_its_connections() {
 use net::{ connect_tls }
 use os::{ env }
 
-let port = match env("PORT") { Option::Some { value } => value, Option::None => "" }
+let port = match env("PORT") { Option::Some(value) => value, Option::None => "" }
 
 f once(): Task<Result<number, NetError>> = {
   let conn = connect_tls("localhost:" + port).await?
@@ -167,8 +167,8 @@ f once(): Task<Result<number, NetError>> = {
 }
 
 print(for i in 0..600 |0| |n| match once().await {
-  Result::Ok { value } => n + 1,
-  Result::Err { error } => n,
+  Result::Ok(value) => n + 1,
+  Result::Err(error) => n,
 })
 "#;
   let (_dir, exe) = build("tls_frees_its_connections", source);
@@ -203,8 +203,8 @@ use os::{ env }
 use time::{ within }
 
 f why(address: string): Task<string> = match connect_tls(address).await {
-  Result::Ok { value } => { value.close(); "connected" },
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => { value.close(); "connected" },
+  Result::Err(error) => error.message(),
 }
 
 print(why("nowhere").await)
@@ -213,10 +213,10 @@ let address = gone.address()
 gone.close()
 print(why(address).await == "connection refused by " + address)
 for name in ["SILENT", "EXPIRED", "FINE"] {
-  let port = match env(name) { Option::Some { value } => value, Option::None => "" }
+  let port = match env(name) { Option::Some(value) => value, Option::None => "" }
   print(match within(1500, why("localhost:" + port)).await {
-    Result::Ok { value } => value,
-    Result::Err { error } => error.message(),
+    Result::Ok(value) => value,
+    Result::Err(error) => error.message(),
   })
 }
 "#;
@@ -246,7 +246,7 @@ fn tls_carries_a_lot() {
 use net::{ connect_tls }
 use os::{ env }
 
-f port(name: string): string = match env(name) { Option::Some { value } => "localhost:" + value, Option::None => "" }
+f port(name: string): string = match env(name) { Option::Some(value) => "localhost:" + value, Option::None => "" }
 
 f download(): Task<Result<string, NetError>> = {
   let conn = connect_tls(port("BIG")).await?
@@ -257,7 +257,7 @@ f download(): Task<Result<string, NetError>> = {
   conn.close()
   let wrong = for b in exact.to_array() |0| |n, i| if b as i32 == i % 251 { n } else { n + 1 }
   let wrong_after = for b in rest.to_array() |0| |n, i| if b as i32 == (i + 100000) % 251 { n } else { n + 1 }
-  let name = match first { Option::Some { value } => value, Option::None => "nothing" }
+  let name = match first { Option::Some(value) => value, Option::None => "nothing" }
   "${name} ${exact.length() + rest.length()} bytes, ${wrong + wrong_after} wrong"
 }
 
@@ -267,14 +267,14 @@ f upload(text: string): Task<Result<string, NetError>> = {
   conn.write_text(text).await?
   let said = conn.read_line().await?
   conn.close()
-  match said { Option::Some { value } => value, Option::None => "nothing" }
+  match said { Option::Some(value) => value, Option::None => "nothing" }
 }
 
 let tasks = [download(), upload("0123456789".repeat(200000)), download(), upload("")]
 for t in tasks |0| |n, i| {
   match t.await {
-    Result::Ok { value } => print(value),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value),
+    Result::Err(error) => print(error.message()),
   }
   n + 1
 }
@@ -316,13 +316,13 @@ use os::{ env }
 struct Duck { name: string, quacks: number }
 
 f shown(got: Result<Response, HttpError>): string = match got {
-  Result::Ok { value } => value.status + " " + value.body.to_text_lossy(),
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => value.status + " " + value.body.to_text_lossy(),
+  Result::Err(error) => "error: " + error.message(),
 }
 
 f get(url: string): Task<string> = shown((Client { timeout: 3000 }).get(url).await)
 
-let urls = match env("URLS") { Option::Some { value } => value.split(","), Option::None => [] }
+let urls = match env("URLS") { Option::Some(value) => value.split(","), Option::None => [] }
 let gets = for url in urls { get(url) }
 for got in gets |0| |n, i| {
   print(got.await)
@@ -332,8 +332,8 @@ for got in gets |0| |n, i| {
 // The last is a server that answers with what it was sent.
 let client = Client { base: urls[urls.length() - 1] }
 let res = client.post("/ducks?all", Duck::to_json(Duck { name: "x".repeat(100000), quacks: 3 })).await?
-let sent = match res.header("x-asked") { Option::Some { value } => value, Option::None => "" }
-let host = match res.header("x-host") { Option::Some { value } => value, Option::None => "" }
+let sent = match res.header("x-asked") { Option::Some(value) => value, Option::None => "" }
+let host = match res.header("x-host") { Option::Some(value) => value, Option::None => "" }
 print("${res.status} ${sent} ${host}")
 let duck = Duck::decode(res.text()?)?
 print("${duck.name.length()} ${duck.quacks}")
@@ -401,8 +401,8 @@ use time::{ sleep }
 let client = Client { timeout: 1500 }
 
 f shown(got: Result<Response, HttpError>): string = match got {
-  Result::Ok { value } => value.body.to_text_lossy(),
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value.body.to_text_lossy(),
+  Result::Err(error) => error.message(),
 }
 
 // Requests one after another, each `pause` milliseconds after the last.
@@ -412,7 +412,7 @@ f several(url: string, methods: [string], pause: number = 0): Task<string> =
     acc + " | " + shown(client.request(method, url).await)
   }
 
-f url(name: string): string = match env(name) { Option::Some { value } => value, Option::None => "" }
+f url(name: string): string = match env(name) { Option::Some(value) => value, Option::None => "" }
 
 for name in ["STAYS", "STAYS_PLAIN", "CHUNKED", "ONCE", "SAYS_CLOSE", "TWO_LENGTHS", "SAYS_MORE", "CLOSES_ON_SECOND", "CLOSES_ON_SECOND_TLS"] {
   // `ONCE` hangs up after its answer without saying it will. A POST sent before that's noticed
@@ -569,13 +569,13 @@ use net::{ listen_tls }
 use file::{ read_bytes }
 use os::{ env }
 
-f var(name: string): string = match env(name) { Option::Some { value } => value, Option::None => "" }
+f var(name: string): string = match env(name) { Option::Some(value) => value, Option::None => "" }
 
 let listener = listen_tls("127.0.0.1:0", read_bytes(var("CERT")).await?, read_bytes(var("KEY")).await?).await?
 print(listener.address())
 let server = Server {}
   .timeouts(Timeouts { idle: 1000, request: 1000 })
-  .get("/", f (req: Request) = text(200, "hello " + match req.query_value("n") { Option::Some { value } => value, Option::None => "" }))
+  .get("/", f (req: Request) = text(200, "hello " + match req.query_value("n") { Option::Some(value) => value, Option::None => "" }))
   .post("/echo", f (req: Request) = text(200, req.body.to_text_lossy()))
   .get("/stop", f (req: Request) = { listener.close(); text(200, "bye") })
 let _ = server.listen_on(listener).await
@@ -639,15 +639,15 @@ use net::{ listen_tls }
 use file::{ read_bytes }
 use os::{ env }
 
-f var(name: string): string = match env(name) { Option::Some { value } => value, Option::None => "" }
+f var(name: string): string = match env(name) { Option::Some(value) => value, Option::None => "" }
 f file(name: string): Task<bytes> = match read_bytes(var("DIR") + "/" + name).await {
-  Result::Ok { value } => value,
-  Result::Err { error } => "".to_bytes(),
+  Result::Ok(value) => value,
+  Result::Err(error) => "".to_bytes(),
 }
 
 f tried(cert: bytes, key: bytes): Task<string> = match listen_tls("127.0.0.1:0", cert, key).await {
-  Result::Ok { value } => { value.close(); "listening" },
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => { value.close(); "listening" },
+  Result::Err(error) => error.message(),
 }
 
 let ec = file("ec.pem").await
@@ -659,13 +659,13 @@ print(tried(ec, "not a key".to_bytes()).await)
 print(tried(ec, file("locked.key").await).await)
 print(tried(ec_key, ec).await)
 print(match listen_tls("nowhere", ec, ec_key).await {
-  Result::Ok { value } => "listening",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "listening",
+  Result::Err(error) => error.message(),
 })
 // The server's own way, which gives the same errors.
 print(match (Server {}).listen_tls("127.0.0.1:0", ec, file("rsa.key").await).await {
-  Result::Ok { value } => "served",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "served",
+  Result::Err(error) => error.message(),
 })
 "#;
   let (_dir, exe) = build("https_server_refuses_bad_keys", source);
@@ -709,24 +709,24 @@ use net::{ connect_tls, listen_tls }
 use file::{ read_bytes }
 use os::{ env }
 
-f var(name: string): string = match env(name) { Option::Some { value } => value, Option::None => "" }
+f var(name: string): string = match env(name) { Option::Some(value) => value, Option::None => "" }
 f asked(address: string, n: number): Task<string> = match (Client {}).get("https://localhost:" + address.split(":")[1] + "/?n=${n}").await {
-  Result::Ok { value } => "${value.status} " + value.body.to_text_lossy(),
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "${value.status} " + value.body.to_text_lossy(),
+  Result::Err(error) => error.message(),
 }
 
 let cert = read_bytes(var("CERT")).await?
 let key = read_bytes(var("KEY")).await?
 let ready: Channel<string> = channel()
-let site = Server {}.get("/", f(req: Request) = text(200, "hello " + match req.query_value("n") { Option::Some { value } => value, Option::None => "" }))
+let site = Server {}.get("/", f(req: Request) = text(200, "hello " + match req.query_value("n") { Option::Some(value) => value, Option::None => "" }))
 let servers = for i in 0..2 |[]| |all| all.push(thread(f(stop): Task<Result<number, Error>> = {
   let listener = listen_tls("127.0.0.1:0", cert, key).await?
   ready.send(listener.address())
   site.listen_on(listener).await?
   0
 }))
-let first = match ready.recv().await { Option::Some { value } => value, Option::None => "" }
-let second = match ready.recv().await { Option::Some { value } => value, Option::None => "" }
+let first = match ready.recv().await { Option::Some(value) => value, Option::None => "" }
+let second = match ready.recv().await { Option::Some(value) => value, Option::None => "" }
 let clients = for i in 0..4 |[]| |all| all.push(thread(f(stop) {
   let here = asked(first, i)
   let there = asked(second, i + 10)
@@ -745,13 +745,13 @@ let conn = connect_tls("localhost:" + at.split(":")[1]).await?
 f once(): Task<Result<string, Error>> = {
   conn.write_text("GET /?n=9 HTTP/1.1\r\nhost: here\r\n\r\n").await?
   while true |0| |n| {
-    match conn.read_line().await? { Option::Some { value } => if value == "" { break n } else { n + 1 }, Option::None => break n }
+    match conn.read_line().await? { Option::Some(value) => if value == "" { break n } else { n + 1 }, Option::None => break n }
   }
   conn.read_exact(7).await?.to_text_lossy()
 }
 print(once().await?)
 listener.close()
-print(match serving.await { Result::Ok { value } => "ended", Result::Err { error } => error.message() })
+print(match serving.await { Result::Ok(value) => "ended", Result::Err(error) => error.message() })
 print(once().await?)
 conn.close()
 "#;

@@ -16,7 +16,7 @@ audio_worklet.register_processor("counts", {
   },
   process: f(inputs, outputs, parameters, kept) {
     let level = match parameters.get("level") {
-      Option::Some { value } => value,
+      Option::Some(value) => value,
       Option::None => [],
     }
     if kept.count == 2 {

@@ -14,7 +14,7 @@ let client = (sync dial(server.address()))?
 let accepted = (sync take(server))?
 print((sync send(client, "hello\n"))?)
 print(match (sync line(accepted))? {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "nothing",
 })
 client.close()

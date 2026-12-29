@@ -5,16 +5,16 @@ use net::{ Fd, __fd_number, __fd }
 
 pub f read(path: string): Task<Result<string, FileError>> = {
   let r = await __io_read(path)
-  if !r.ok { Result::Err { error: __file_error(r.code, path) } }
+  if !r.ok { Result::Err(__file_error(r.code, path)) }
   else {
     let at = r.data.__text_error_at()
-    if at < 0 { Result::Ok { value: r.data.to_text_lossy() } }
-    else { Result::Err { error: FileError::NotText { path, at } } }
+    if at < 0 { Result::Ok(r.data.to_text_lossy()) }
+    else { Result::Err(FileError::NotText { path, at }) }
   }
 }
 pub f read_bytes(path: string): Task<Result<bytes, FileError>> = {
   let r = await __io_read(path)
-  if r.ok { Result::Ok { value: r.data } } else { Result::Err { error: __file_error(r.code, path) } }
+  if r.ok { Result::Ok(r.data) } else { Result::Err(__file_error(r.code, path)) }
 }
 // With a `mode`, a file that isn't there is made with it, and one that is is given it, before
 // anything is written: so a secret is never there for others to read.
@@ -24,15 +24,15 @@ pub f write_bytes(path: string, data: bytes, mode: string = ""): Task<Result<num
   if mode.length() == 0 { __write_bytes(path, data) } else { __write_with_mode(path, data, mode) }
 f __write(path: string, content: string): Task<Result<number, FileError>> = {
   let r = await __io_write(path, content.to_bytes())
-  if r.ok { Result::Ok { value: r.bytes } } else { Result::Err { error: __file_error(r.code, path) } }
+  if r.ok { Result::Ok(r.bytes) } else { Result::Err(__file_error(r.code, path)) }
 }
 f __write_bytes(path: string, data: bytes): Task<Result<number, FileError>> = {
   let r = await __io_write(path, data)
-  if r.ok { Result::Ok { value: r.bytes } } else { Result::Err { error: __file_error(r.code, path) } }
+  if r.ok { Result::Ok(r.bytes) } else { Result::Err(__file_error(r.code, path)) }
 }
 f __write_with_mode(path: string, data: bytes, mode: string): Task<Result<number, FileError>> = {
   let r = await __fs(8, path, mode, data)
-  if r.ok { Result::Ok { value: r.n } } else { Result::Err { error: __file_error(r.text, path) } }
+  if r.ok { Result::Ok(r.n) } else { Result::Err(__file_error(r.text, path)) }
 }
 
 // What's at a path.
@@ -47,7 +47,7 @@ pub struct Info { kind: FileKind, size: number, modified: number, mode: string }
 // order of their bytes. What isn't UTF-8 in one is replaced.
 pub f list(path: string): Task<Result<[string], FileError>> = {
   let r = await __fs(0, path, "", b"")
-  if !r.ok { Result::Err { error: __file_error(r.text, path) }? }
+  if !r.ok { Result::Err(__file_error(r.text, path))? }
   else if r.n == 0 { [] }
   else { r.data.to_text_lossy().split("/") }
 }
@@ -55,7 +55,7 @@ pub f list(path: string): Task<Result<[string], FileError>> = {
 // What's at a path, following links.
 pub f info(path: string): Task<Result<Info, FileError>> = {
   let r = await __fs(1, path, "", b"")
-  if !r.ok { Result::Err { error: __file_error(r.text, path) }? }
+  if !r.ok { Result::Err(__file_error(r.text, path))? }
   else {
     let [kind, size, modified, mode] = r.data.to_text_lossy().split(" ")
     Info {
@@ -77,7 +77,7 @@ pub f exists(path: string): Task<boolean> = {
 // there already is fine. Whether it was made.
 pub f make_folder(path: string, parents: boolean = true): Task<Result<boolean, FileError>> = {
   let r = await __fs(if parents { 3 } else { 2 }, path, "", b"")
-  if r.ok { Result::Ok { value: r.n == 1 } } else { Result::Err { error: __file_error(r.text, path) } }
+  if r.ok { Result::Ok(r.n == 1) } else { Result::Err(__file_error(r.text, path)) }
 }
 
 // Removes a file, a link (not what it links to) or an empty folder.
@@ -160,7 +160,7 @@ f __is_folder(job: number, at: string): Task<boolean> = {
 f __both(xs: [string], ys: [string]): [string] = for y in ys |xs| |all| all.push(y)
 
 f __number(text: string): number = match text.to_number() {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => 0,
 }
 
@@ -193,8 +193,8 @@ pub f open(path: string, mode: OpenMode = OpenMode::Read, permissions: string = 
     OpenMode::Update => "u", OpenMode::New => "n",
   }
   let r = await __fs(9, path, letter, permissions.to_bytes())
-  if r.ok { Result::Ok { value: File { handle: r.n, path } } }
-  else { Result::Err { error: __file_error(r.text, path) } }
+  if r.ok { Result::Ok(File { handle: r.n, path }) }
+  else { Result::Err(__file_error(r.text, path)) }
 }
 
 impl File {
@@ -202,15 +202,15 @@ impl File {
   // `Connection.write_with_fds`. The copy is the program's to close; the file stays open.
   f fd(self): Task<Result<Fd, FileError>> = {
     let r = await __fh(113, self.handle, 0, 0, b"")
-    if r.ok { Result::Ok { value: __fd(r.n) } } else { Result::Err { error: __file_error(r.text, self.path) } }
+    if r.ok { Result::Ok(__fd(r.n)) } else { Result::Err(__file_error(r.text, self.path)) }
   }
   // The open file of `fd`, which it takes over: one received with `Connection.take_fds`, say.
   // `path` is only what its errors name.
   f from_fd(fd: Fd, path: string = ""): Task<Result<File, FileError>> = {
     let named = if path == "" { "fd ${__fd_number(fd)}" } else { path }
     let r = await __fs(13, "${__fd_number(fd)}", "", b"")
-    if r.ok { Result::Ok { value: File { handle: r.n, path: named } } }
-    else { Result::Err { error: __file_error(r.text, named) } }
+    if r.ok { Result::Ok(File { handle: r.n, path: named }) }
+    else { Result::Err(__file_error(r.text, named)) }
   }
 }
 
@@ -237,23 +237,23 @@ impl OpenFile for File {
   // Some of what's after the cursor, at most `max` bytes, or `None` at the end.
   f read(self, max: number): Task<Result<Option<bytes>, FileError>> = {
     let r = await __fh(100, self.handle, max, 0, b"")
-    if !r.ok { Result::Err { error: __file_error(r.text, self.path) } }
-    else if r.n == 0 { Result::Ok { value: Option::None } }
-    else { Result::Ok { value: Option::Some { value: r.data } } }
+    if !r.ok { Result::Err(__file_error(r.text, self.path)) }
+    else if r.n == 0 { Result::Ok(Option::None) }
+    else { Result::Ok(Option::Some(r.data)) }
   }
   // The next line, without its `\n` or `\r\n`, or `None` at the end.
   f read_line(self): Task<Result<Option<string>, FileError>> = {
     let r = await __fh(101, self.handle, 0, 0, b"")
     let at = r.data.__text_error_at()
-    if !r.ok { Result::Err { error: __file_error(r.text, self.path) } }
-    else if at >= 0 { Result::Err { error: FileError::NotText { path: self.path, at } } }
-    else if r.n == 0 { Result::Ok { value: Option::None } }
-    else { Result::Ok { value: Option::Some { value: r.data.to_text_lossy() } } }
+    if !r.ok { Result::Err(__file_error(r.text, self.path)) }
+    else if at >= 0 { Result::Err(FileError::NotText { path: self.path, at }) }
+    else if r.n == 0 { Result::Ok(Option::None) }
+    else { Result::Ok(Option::Some(r.data.to_text_lossy())) }
   }
   // All that's after the cursor.
   f read_to_end(self): Task<Result<bytes, FileError>> = {
     let r = await __fh(102, self.handle, 0, 0, b"")
-    if r.ok { Result::Ok { value: r.data } } else { Result::Err { error: __file_error(r.text, self.path) } }
+    if r.ok { Result::Ok(r.data) } else { Result::Err(__file_error(r.text, self.path)) }
   }
   // Writes at the cursor (at the end, opened to append): how many bytes.
   f write(self, data: bytes): Task<Result<number, FileError>> = {
@@ -267,7 +267,7 @@ impl OpenFile for File {
   // `n` bytes from `offset`, fewer only at the end, without moving the cursor.
   f read_at(self, offset: number, n: number): Task<Result<bytes, FileError>> = {
     let r = await __fh(104, self.handle, offset, n, b"")
-    if r.ok { Result::Ok { value: r.data } } else { Result::Err { error: __file_error(r.text, self.path) } }
+    if r.ok { Result::Ok(r.data) } else { Result::Err(__file_error(r.text, self.path)) }
   }
   // Writes at `offset`, without moving the cursor: how many bytes. Not to a file opened to
   // append, which writes only at its end.
@@ -312,12 +312,12 @@ impl OpenFile for File {
       await sleep(wait)
       if wait < 32 { wait * 2 } else { 50 }
     }
-    if code == "" { Result::Ok { value: true } } else { Result::Err { error: __file_error(code, self.path) } }
+    if code == "" { Result::Ok(true) } else { Result::Err(__file_error(code, self.path)) }
   }
   // Locks it if nobody else has: whether it's locked now.
   f try_lock(self, shared: boolean): Task<Result<boolean, FileError>> = {
     let r = await __fh(110, self.handle, 0, if shared { 1 } else { 0 }, b"")
-    if r.ok { Result::Ok { value: r.n == 1 } } else { Result::Err { error: __file_error(r.text, self.path) } }
+    if r.ok { Result::Ok(r.n == 1) } else { Result::Err(__file_error(r.text, self.path)) }
   }
   f unlock(self): Task<Result<boolean, FileError>> = {
     let r = await __fh(111, self.handle, 0, 0, b"")
@@ -345,13 +345,13 @@ f __temp_dir(): string = {
 // has. Only its owner can read and write it.
 pub f temp_file(prefix: string = ""): Task<Result<TempFile, FileError>> = {
   let template = join(__temp_dir(), prefix + "XXXXXX")
-  if prefix.contains("/") { Result::Err { error: __file_error("EINVAL", template) } }
+  if prefix.contains("/") { Result::Err(__file_error("EINVAL", template)) }
   else {
     let r = await __fs(10, template, "", b"")
-    if !r.ok { Result::Err { error: __file_error(r.text, template) } }
+    if !r.ok { Result::Err(__file_error(r.text, template)) }
     else {
       let made = r.data.to_text_lossy()
-      Result::Ok { value: TempFile { path: made, file: File { handle: r.n, path: made } } }
+      Result::Ok(TempFile { path: made, file: File { handle: r.n, path: made } })
     }
   }
 }
@@ -360,11 +360,11 @@ pub f temp_file(prefix: string = ""): Task<Result<TempFile, FileError>> = {
 // use it.
 pub f temp_folder(prefix: string = ""): Task<Result<TempFolder, FileError>> = {
   let template = join(__temp_dir(), prefix + "XXXXXX")
-  if prefix.contains("/") { Result::Err { error: __file_error("EINVAL", template) } }
+  if prefix.contains("/") { Result::Err(__file_error("EINVAL", template)) }
   else {
     let r = await __fs(11, template, "", b"")
-    if r.ok { Result::Ok { value: TempFolder { path: r.data.to_text_lossy() } } }
-    else { Result::Err { error: __file_error(r.text, template) } }
+    if r.ok { Result::Ok(TempFolder { path: r.data.to_text_lossy() }) }
+    else { Result::Err(__file_error(r.text, template)) }
   }
 }
 
@@ -390,10 +390,10 @@ impl Temporary for TempFolder {
 
 
 f __number_of(ok: boolean, n: number, code: string, path: string): Result<number, FileError> =
-  if ok { Result::Ok { value: n } } else { Result::Err { error: __file_error(code, path) } }
+  if ok { Result::Ok(n) } else { Result::Err(__file_error(code, path)) }
 
 f __done(ok: boolean, code: string, path: string): Result<boolean, FileError> =
-  if ok { Result::Ok { value: true } } else { Result::Err { error: __file_error(code, path) } }
+  if ok { Result::Ok(true) } else { Result::Err(__file_error(code, path)) }
 
 pub f __file_error(code: string, path: string): FileError =
   if code == "ENOENT" { FileError::NotFound { path } }

@@ -73,7 +73,7 @@ Duckstruct.Lib.Json =
           throw e;
         }
         if (count.keys > 0 && count.keys !== keysIn(text)) return fallback(text);
-        return tag({ value: value }, ok || "Result::Ok");
+        return tag({ 0: value }, ok || "Result::Ok");
       },
     };
   })();

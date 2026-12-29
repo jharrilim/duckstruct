@@ -1,5 +1,5 @@
 //! What a `match`'s cases leave uncovered, looking inside fields: after
-//! `Result::Err { error: FileError::NotFound { .. } }`, what's left of a `Result::Err` is
+//! `Result::Err(FileError::NotFound { .. })`, what's left of a `Result::Err` is
 //! one whose `error` is any other `FileError`.
 
 use super::*;
@@ -298,8 +298,8 @@ impl TyCheck {
   }
 
   /// `space` written for a message: its types, with the fields it's limited in
-  /// (`Result::Err { error: FileError::Failed }`).
-  pub(super) fn space_written(space: &Space) -> String {
+  /// (`Result::Err(FileError::Failed)`).
+  pub(super) fn space_written(&self, space: &Space) -> String {
     let mut parts: Vec<String> = Vec::new();
     for atom in &space.atoms {
       let part = if let Ty::Tuple(elements) = &atom.ty {
@@ -309,7 +309,7 @@ impl TyCheck {
           .enumerate()
           .map(
             |(i, t)| match atom.fields.iter().find(|(n, _)| *n == i.to_string()) {
-              Some((_, s)) => Self::space_written(s),
+              Some((_, s)) => self.space_written(s),
               None => t.written().to_string(),
             },
           )
@@ -325,10 +325,24 @@ impl TyCheck {
           Ty::Instance(name, _, _) => name.to_string(),
           ty => ty.written().to_string(),
         };
+        // A tuple struct's values are in order: `_` is one that isn't limited.
+        if let Some(count) = self.positional.get(&head) {
+          let shown: Vec<String> = (0..*count)
+            .map(|i| {
+              let limited = atom.fields.iter().find(|(n, _)| *n == i.to_string());
+              limited.map_or("_".to_string(), |(_, s)| self.space_written(s))
+            })
+            .collect();
+          let part = format!("{}({})", head, shown.join(", "));
+          if !parts.contains(&part) {
+            parts.push(part);
+          }
+          continue;
+        }
         let fields: Vec<String> = atom
           .fields
           .iter()
-          .map(|(n, s)| format!("{}: {}", n, Self::space_written(s)))
+          .map(|(n, s)| format!("{}: {}", n, self.space_written(s)))
           .collect();
         format!("{} {{ {} }}", head, fields.join(", "))
       };

@@ -88,14 +88,14 @@ f __column(values: __Values, there: [boolean]): Column = Column {
   there: if __all(there) { [] } else { there },
 }
 
-f __is_there(xs) = for x in xs { match x { Option::Some { value } => true, Option::None => false } }
+f __is_there(xs) = for x in xs { match x { Option::Some(value) => true, Option::None => false } }
 
 f __filled(xs, missing) = for x in xs {
-  match x { Option::Some { value } => value, Option::None => missing }
+  match x { Option::Some(value) => value, Option::None => missing }
 }
 
 f __optional(xs, there: [boolean]) = for i in 0..xs.length() {
-  if there.length() == 0 || there[i] { Option::Some { value: xs[i] } } else { Option::None }
+  if there.length() == 0 || there[i] { Option::Some(xs[i]) } else { Option::None }
 }
 
 // (In blocks by what they are for: a program is given only those that it names something of.)
@@ -226,7 +226,7 @@ f __cell(text: string): string {
 // Columns of one length, each with a name of its own.
 pub opaque struct DataFrame { names: [string], columns: [Column], rows: i32 }
 
-f __err(error: DataFrameError): Result<boolean, DataFrameError> = Result::Err { error }
+f __err(error: DataFrameError): Result<boolean, DataFrameError> = Result::Err(error)
 
 // An error if two of `names` are the same.
 f __no_repeats(names: [string]): Result<boolean, DataFrameError> {
@@ -282,7 +282,7 @@ impl DataFrame {
   ): Result<DataFrame, DataFrameError> {
     let fields = __spans(text, separator)
     match fields.error {
-      Option::Some { value: { reason, line, column } } =>
+      Option::Some({ reason, line, column }) =>
         __err(DataFrameError::Unreadable { reason, line, column })?,
       Option::None => true,
     }
@@ -294,7 +294,7 @@ impl DataFrame {
     let columns = for j in 0..width {
       let column = __Fields { of: fields, first: width + j, rows: count / width - 1 }
       match types.get(names[j]) {
-        Option::Some { value } => __read_as(names[j], column, value)?,
+        Option::Some(value) => __read_as(names[j], column, value)?,
         Option::None => __guessed(column),
       }
     }
@@ -626,7 +626,7 @@ impl DataFrame {
       if xs.length() == 0 { [] } else { stats::quantiles(xs, [0.0, 0.25, 0.5, 0.75, 1.0]) }
     }
     let some = f(at: i32) = for qs in fifths {
-      if qs.length() == 0 { Option::None } else { Option::Some { value: qs[at] } }
+      if qs.length() == 0 { Option::None } else { Option::Some(qs[at]) }
     }
     DataFrame {
       names: ["column", "count", "missing", "mean", "stddev", "min", "q1", "median", "q3", "max"],
@@ -635,13 +635,13 @@ impl DataFrame {
         Column::i64s(for xs in there { xs.length() as i64 }),
         Column::i64s(for p in places { self.columns[p].missing() as i64 }),
         Column::optional_f64s(for xs in there {
-          if xs.length() == 0 { Option::None } else { Option::Some { value: stats::mean(xs) } }
+          if xs.length() == 0 { Option::None } else { Option::Some(stats::mean(xs)) }
         }),
         Column::optional_f64s(for xs in there {
           if xs.length() < 2 {
             Option::None
           } else {
-            Option::Some { value: stats::sample_stddev(xs) }
+            Option::Some(stats::sample_stddev(xs))
           }
         }),
         Column::optional_f64s(some(0)),
@@ -741,7 +741,7 @@ f __whole_in(data: bytes, from: i32, n: i32, loose: boolean): Option<i64> {
     if value > 0i64 || (!negative && value < -9223372036854775807i64) {
       Option::None
     } else {
-      Option::Some { value: if negative { value } else { 0i64 - value } }
+      Option::Some(if negative { value } else { 0i64 - value })
     }
   }
 }
@@ -754,20 +754,20 @@ f __exact(whole: i64): boolean {
 // `text` as a number, if it's one written in decimal that an `f64` holds as closely as it's written: `1.50` and `2e-7`, and not
 // `007`, `1e5` (which may be a code) or one with more digits than there's room for.
 f __decimal(text: string): Option<f64> = match __whole(text, false) {
-  Option::Some { value } => if __exact(value) {
-    Option::Some { value: value as f64 }
+  Option::Some(value) => if __exact(value) {
+    Option::Some(value as f64)
   } else {
     Option::None
   },
   Option::None =>
-    if text == "NaN" { Option::Some { value: 0.0 / 0.0 } }
-    else if text == "Infinity" { Option::Some { value: 1.0 / 0.0 } }
-    else if text == "-Infinity" { Option::Some { value: -1.0 / 0.0 } }
+    if text == "NaN" { Option::Some(0.0 / 0.0) }
+    else if text == "Infinity" { Option::Some(1.0 / 0.0) }
+    else if text == "-Infinity" { Option::Some(-1.0 / 0.0) }
     else {
       match text.to_number() {
-        Option::Some { value } => if (value - value == 0.0)
+        Option::Some(value) => if (value - value == 0.0)
           && (__is_plain(text.to_bytes()) || "${value}" == text) {
-          Option::Some { value }
+          Option::Some(value)
         } else {
           Option::None
         },
@@ -822,7 +822,7 @@ f __short_decimal(tens: [f64], data: bytes, from: i32, n: i32): Option<f64> {
         && (data[first] != 48 || point == first + 1)
     if plain {
       let size = (value as f64) / (if point == n { 1.0 } else { tens[n - 1 - point] })
-      Option::Some { value: if first > from { -size } else { size } }
+      Option::Some(if first > from { -size } else { size })
     } else {
       Option::None
     }
@@ -858,9 +858,9 @@ f __is_plain(data: bytes): boolean {
 }
 
 f __truth(text: string): Option<boolean> = if text == "true" {
-  Option::Some { value: true }
+  Option::Some(true)
 } else if text == "false" {
-  Option::Some { value: false }
+  Option::Some(false)
 } else {
   Option::None
 }
@@ -881,7 +881,7 @@ f __iso(text: string): Option<f64> {
   } else if n > 24 {
     // One of a year with a sign and six digits.
     match DateTime::parse(text) {
-      Result::Ok { value } where value.to_iso() == text => Option::Some { value: value.ms },
+      Result::Ok(value) where value.to_iso() == text => Option::Some(value.ms),
       _ => Option::None,
     }
   } else {
@@ -899,7 +899,7 @@ f __iso(text: string): Option<f64> {
     let date = year >= 0 && month >= 1 && month <= 12 && day >= 1 && day <= __days_in(year, month)
     let clock = hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && second >= 0 && second < 60
     if split && date && clock && ms >= 0 {
-      Option::Some { value: __wall(year, month, day, hour, minute, second, ms) }
+      Option::Some(__wall(year, month, day, hour, minute, second, ms))
     } else {
       Option::None
     }
@@ -907,8 +907,8 @@ f __iso(text: string): Option<f64> {
 }
 
 f __any_time(text: string): Option<f64> = match DateTime::parse(text) {
-  Result::Ok { value } => Option::Some { value: value.ms },
-  Result::Err { error } => Option::None,
+  Result::Ok(value) => Option::Some(value.ms),
+  Result::Err(error) => Option::None,
 }
 
 // The fields of one column of a CSV text. They're made strings one at a time, as a column of numbers has no use for any after.
@@ -933,9 +933,9 @@ f __each_read(fields: __Fields, there: [boolean], blank, short, read) {
     let k = fields.first + i * width
     if there[i] {
       match short(data, starts[k], ends[k]) {
-        Option::Some { value } => value,
+        Option::Some(value) => value,
         Option::None => match read(__field(fields, i)) {
-          Option::Some { value } => value,
+          Option::Some(value) => value,
           Option::None => { break },
         },
       }
@@ -994,7 +994,7 @@ f __read_as(name: string, fields: __Fields, kind: Kind): Result<Column, DataFram
   let values = match kind {
     Kind::F64 => __Values::F64 {
       all: __each_read(fields, there, 0.0, short, f(t) = match __decimal(t) {
-        Option::Some { value } => Option::Some { value },
+        Option::Some(value) => Option::Some(value),
         Option::None => t.to_number(),
       }),
     },
@@ -1068,14 +1068,14 @@ struct __JsonRow { fields: [Field], text: string, line: i32 }
 f __json_row(text: string, line: i32): Result<__JsonRow, DataFrameError> {
   let none: [Field] = []
   let fields = match __parse_json(text) {
-    Result::Ok { value } => match value {
+    Result::Ok(value) => match value {
       Json::Object { fields } => fields,
       _ => {
         __err(DataFrameError::Unreadable { reason: "expected an object", line, column: 0 })?
         none
       },
     },
-    Result::Err { error } => {
+    Result::Err(error) => {
       __err(DataFrameError::Unreadable {
         reason: error.reason,
         line,
@@ -1103,7 +1103,7 @@ f __json_cell(row: __JsonRow, at: i32): __Cell = if at < 0 {
       __number_cell(value)
     } else {
       match __whole(__value_text(row.text, at), false) {
-        Option::Some { value } => __Cell::Whole { value },
+        Option::Some(value) => __Cell::Whole { value },
         Option::None => __Cell::Number { value },
       }
     },
@@ -1162,10 +1162,10 @@ f __cell_text(cell: __Cell): string = match cell {
 
 f __cell_kind(cell: __Cell): Option<Kind> = match cell {
   __Cell::Nothing => Option::None,
-  __Cell::Whole { value } => Option::Some { value: Kind::I64 },
-  __Cell::Number { value } => Option::Some { value: Kind::F64 },
-  __Cell::Truth { value } => Option::Some { value: Kind::Boolean },
-  __Cell::Text { value } => Option::Some { value: Kind::String },
+  __Cell::Whole { value } => Option::Some(Kind::I64),
+  __Cell::Number { value } => Option::Some(Kind::F64),
+  __Cell::Truth { value } => Option::Some(Kind::Boolean),
+  __Cell::Text { value } => Option::Some(Kind::String),
 }
 
 // What all of `cells` are, but for how far that is so: the first that's something else, or how many there are.
@@ -1176,7 +1176,7 @@ f __kind_of(cells: [__Cell]): (Kind, i32) {
     end,
   )| match __cell_kind(cells[i]) {
     Option::None => (kind, known, end),
-    Option::Some { value } => if !known || value == kind {
+    Option::Some(value) => if !known || value == kind {
       (value, true, end)
     } else if (value == Kind::F64 && kind == Kind::I64)
       || (value == Kind::I64 && kind == Kind::F64) {
@@ -1197,7 +1197,7 @@ f __first_part(cells: [__Cell]): i32 = for i in 0..cells.length() |0| |at| match
 f __each_cell(cells: [__Cell], blank, read) = for cell in cells {
   match cell {
     __Cell::Nothing => blank,
-    _ => match read(cell) { Option::Some { value } => value, Option::None => { break } },
+    _ => match read(cell) { Option::Some(value) => value, Option::None => { break } },
   }
 }
 
@@ -1212,9 +1212,9 @@ f __from_cells(
   let there = for cell in cells { match cell { __Cell::Nothing => false, _ => true } }
   let line = f(i: i32): i32 = if lines.length() == 0 { 0 } else { lines[i] }
   let row = f(i: i32): i32 = if lines.length() == 0 { i + 1 } else { 0 }
-  let said = match given { Option::Some { value } => true, Option::None => false }
+  let said = match given { Option::Some(value) => true, Option::None => false }
   let kind = match given {
-    Option::Some { value } => value,
+    Option::Some(value) => value,
     Option::None => {
       let (kind, end) = __kind_of(cells)
       if end < cells.length() {
@@ -1229,26 +1229,26 @@ f __from_cells(
     Kind::F64 => __Values::F64 {
       all: __each_cell(cells, 0.0, f(cell) = match cell {
         __Cell::Whole { value } => if __exact(value) || said {
-          Option::Some { value: value as f64 }
+          Option::Some(value as f64)
         } else {
           Option::None
         },
-        __Cell::Number { value } => Option::Some { value },
+        __Cell::Number { value } => Option::Some(value),
         _ => Option::None,
       }),
     },
     Kind::I64 => __Values::I64 {
       all: __each_cell(cells, 0i64, f(cell) = match cell {
-        __Cell::Whole { value } => Option::Some { value },
+        __Cell::Whole { value } => Option::Some(value),
         _ => Option::None,
       }),
     },
     // (SQLite has 0 and 1 for these.)
     Kind::Boolean => __Values::Boolean {
       all: __each_cell(cells, false, f(cell) = match cell {
-        __Cell::Truth { value } => Option::Some { value },
+        __Cell::Truth { value } => Option::Some(value),
         __Cell::Whole { value } => if value == 0i64 || value == 1i64 {
-          Option::Some { value: value == 1i64 }
+          Option::Some(value == 1i64)
         } else {
           Option::None
         },
@@ -1272,8 +1272,8 @@ f __from_cells(
     Kind::Time => __Values::Time {
       all: __each_cell(cells, 0.0, f(cell) = match cell {
         __Cell::Text { value } => __any_time(value),
-        __Cell::Whole { value } => Option::Some { value: value as f64 },
-        __Cell::Number { value } => Option::Some { value },
+        __Cell::Whole { value } => Option::Some(value as f64),
+        __Cell::Number { value } => Option::Some(value),
         _ => Option::None,
       }),
     },
@@ -1303,9 +1303,7 @@ pub opaque struct Aggregate {
 pub f rows(called: string = "rows"): Aggregate = Aggregate {
   column: "rows",
   called,
-  work: f(t, ids, count) = Result::Ok {
-    value: __full(__Values::I64 { all: __tally(ids, [], count) }),
-  },
+  work: f(t, ids, count) = Result::Ok(__full(__Values::I64 { all: __tally(ids, [], count) })),
 }
 // Of those that aren't missing `column`: how many there are, and so on.
 pub f count(column: string, called: string = ""): Aggregate = Aggregate {
@@ -1805,8 +1803,8 @@ f __is_numbers(column: Column): boolean = match column.kind() {
 f __present(column: Column): [f64] {
   let there = column.there
   let all: [f64] = match __f64s("", column) {
-    Result::Ok { value } => value,
-    Result::Err { error } => [],
+    Result::Ok(value) => value,
+    Result::Err(error) => [],
   }
   if there.length() == 0 { all } else { for i in 0..all.length() where there[i] { all[i] } }
 }
@@ -1866,7 +1864,7 @@ f __filled_with(
   }
 }
 
-f __no_column(error: DataFrameError): Result<Column, DataFrameError> = Result::Err { error }
+f __no_column(error: DataFrameError): Result<Column, DataFrameError> = Result::Err(error)
 
 f __said(value: number | string | boolean): string = match value {
   number => "numbers",
@@ -1890,28 +1888,28 @@ f __none_missing(name: string, column: Column): Result<boolean, DataFrameError> 
 // What `column` holds, where it's of the kind. Whole numbers are numbers too: whether a file's prices all happen to be
 // whole isn't something a program should fail for.
 f __f64s(name: string, column: Column): Result<[f64], DataFrameError> = match column.values {
-  __Values::F64 { all } => Result::Ok { value: all },
-  __Values::I64 { all } => Result::Ok { value: for x in all { x as f64 } },
-  _ => Result::Err { error: __wrong(name, "numbers", column) },
+  __Values::F64 { all } => Result::Ok(all),
+  __Values::I64 { all } => Result::Ok(for x in all { x as f64 }),
+  _ => Result::Err(__wrong(name, "numbers", column)),
 }
 f __i64s(name: string, column: Column): Result<[i64], DataFrameError> = match column.values {
-  __Values::I64 { all } => Result::Ok { value: all },
-  _ => Result::Err { error: __wrong(name, "whole numbers", column) },
+  __Values::I64 { all } => Result::Ok(all),
+  _ => Result::Err(__wrong(name, "whole numbers", column)),
 }
 f __booleans(
   name: string,
   column: Column,
 ): Result<[boolean], DataFrameError> = match column.values {
-  __Values::Boolean { all } => Result::Ok { value: all },
-  _ => Result::Err { error: __wrong(name, "booleans", column) },
+  __Values::Boolean { all } => Result::Ok(all),
+  _ => Result::Err(__wrong(name, "booleans", column)),
 }
 f __strings(name: string, column: Column): Result<[string], DataFrameError> = match column.values {
-  __Values::String { all } => Result::Ok { value: all },
-  _ => Result::Err { error: __wrong(name, "strings", column) },
+  __Values::String { all } => Result::Ok(all),
+  _ => Result::Err(__wrong(name, "strings", column)),
 }
 f __times(name: string, column: Column): Result<[f64], DataFrameError> = match column.values {
-  __Values::Time { all } => Result::Ok { value: all },
-  _ => Result::Err { error: __wrong(name, "times", column) },
+  __Values::Time { all } => Result::Ok(all),
+  _ => Result::Err(__wrong(name, "times", column)),
 }
 
 // What `T::to_table` and `T::from_table` are written with (crates/hir/src/tables.rs).
@@ -1981,7 +1979,7 @@ f __optional_fits(
 ): Result<[Option<i64>], DataFrameError> {
   for x in xs {
     match x {
-      Option::Some { value } => if value < least || value > most {
+      Option::Some(value) => if value < least || value > most {
         __err(DataFrameError::OutOfRange { name, value, field })?
         0
       } else {

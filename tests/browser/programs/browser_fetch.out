@@ -1,15 +1,15 @@
 (true, 200, "basic", false, true, false)
 (true, true)
 (false, 404)
-("POST", true, Option::Some { value: "duck" }, "same-origin", "no-store", "manual")
+("POST", true, Option::Some("duck"), "same-origin", "no-store", "manual")
 ("same-origin", "origin", true, "", false)
 ("hello", false)
-(Option::Some { value: "1, 2" }, true, Option::None)
+(Option::Some("1, 2"), true, Option::None)
 ["a: 1, 2"]
-(201, "Made", true, Option::Some { value: "application/json" }, [1, 2])
+(201, "Made", true, Option::Some("application/json"), [1, 2])
 ("{\"a\":1}", "error", 302)
 (3, 3)
-Option::Some { value: "b" }
+Option::Some("b")
 AbortError
 TimeoutError
 ("https://me:pw@duck.example:8080/c?x=1&y=2#z", "https://duck.example:8080", "https:", "me", "pw")
@@ -30,7 +30,7 @@ written a!
 written b!
 closed
 true
-(Option::Some { value: 1 }, true)
+(Option::Some(1), true)
 last
 TypeError
 true
@@ -38,5 +38,5 @@ true
 cancelled: enough
 (200, true, true, true, true)
 (Option::None, true)
-(true, Option::Some { value: "héllo there" }, Option::None)
-Option::Some { value: "data:text/plain;base64,YWJj" }
+(true, Option::Some("héllo there"), Option::None)
+Option::Some("data:text/plain;base64,YWJj")

@@ -36,19 +36,19 @@ let lost = tune([note(330.0, 330.0, 200), note(262.0, 262.0, 200), note(196.0, 1
 pub f heard(was: Game, now: Game): Option<Sound> {
   let (before, after) = (was.ball, now.ball)
   if now.phase == Phase::Lost && was.phase != Phase::Lost {
-    Option::Some { value: lost }
+    Option::Some(lost)
   } else if now.lives < was.lives {
-    Option::Some { value: miss }
+    Option::Some(miss)
   } else if now.level > was.level || now.phase == Phase::Won && was.phase != Phase::Won {
-    Option::Some { value: level }
+    Option::Some(level)
   } else if now.score > was.score {
-    Option::Some { value: brick }
+    Option::Some(brick)
   } else if was.phase != Phase::Playing || now.phase != Phase::Playing {
     Option::None
   } else if before.dy > 0.0 && after.dy < 0.0 {
-    Option::Some { value: paddle }
+    Option::Some(paddle)
   } else if before.dy < 0.0 && after.dy > 0.0 || before.dx * after.dx < 0.0 {
-    Option::Some { value: wall }
+    Option::Some(wall)
   } else {
     Option::None
   }
@@ -57,7 +57,7 @@ pub f heard(was: Game, now: Game): Option<Sound> {
 // Plays it, from where the ball is.
 pub f play(speakers: Speakers, was: Game, now: Game) {
   match heard(was, now) {
-    Option::Some { value } => {
+    Option::Some(value) => {
       speakers.play(value, pan=(now.ball.x / WIDTH - 0.5).max(-0.5).min(0.5))
       {}
     },
@@ -70,14 +70,12 @@ test "there's a sound for what happens" {
   let turned = f(dx: f64, dy: f64): Game = Game { ...game, ball: Ball { ...game.ball, dx, dy } }
   let (dx, dy) = (game.ball.dx, game.ball.dy)
   assert(heard(game, game) == Option::None)
-  assert(heard(game, turned(-dx, dy)) == Option::Some { value: wall })
-  assert(heard(game, turned(dx, -dy)) == Option::Some { value: wall })
-  assert(heard(turned(dx, -dy), game) == Option::Some { value: paddle })
-  assert(heard(game, Game { ...turned(dx, -dy), score: 50 }) == Option::Some { value: brick })
-  assert(heard(game, Game { ...game, lives: game.lives - 1 }) == Option::Some { value: miss })
-  assert(heard(game, Game { ...game, level: 1 }) == Option::Some { value: level })
-  assert(heard(game, Game { ...game, phase: Phase::Won }) == Option::Some { value: level })
-  assert(
-    heard(game, Game { ...game, lives: 0, phase: Phase::Lost }) == Option::Some { value: lost },
-  )
+  assert(heard(game, turned(-dx, dy)) == Option::Some(wall))
+  assert(heard(game, turned(dx, -dy)) == Option::Some(wall))
+  assert(heard(turned(dx, -dy), game) == Option::Some(paddle))
+  assert(heard(game, Game { ...turned(dx, -dy), score: 50 }) == Option::Some(brick))
+  assert(heard(game, Game { ...game, lives: game.lives - 1 }) == Option::Some(miss))
+  assert(heard(game, Game { ...game, level: 1 }) == Option::Some(level))
+  assert(heard(game, Game { ...game, phase: Phase::Won }) == Option::Some(level))
+  assert(heard(game, Game { ...game, lives: 0, phase: Phase::Lost }) == Option::Some(lost))
 }

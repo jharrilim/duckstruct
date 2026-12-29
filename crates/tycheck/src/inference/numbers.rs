@@ -928,7 +928,7 @@ impl TyCheck {
         }
       });
     }
-    // A generic struct or a variant written here (`Option::Some { value: 1 }`): its fields.
+    // A generic struct or a variant written here (`Option::Some(1)`): its fields.
     if let TypedExpr::StructInstance { name, args, .. } = self.ty_db.expr(&expr) {
       let (name, own) = (*name, args.clone());
       let wanted = required.each().iter().find_map(|m| match m {

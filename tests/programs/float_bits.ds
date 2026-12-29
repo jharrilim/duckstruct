@@ -3,8 +3,8 @@
 
 struct Input { half: f64, small: f32, zero: f64, pi_bits: u32, whole: i32, big: u64 }
 let i = match Input::decode("{\"half\": 0.5, \"small\": 1.5, \"zero\": -0.0, \"pi_bits\": 1078530011, \"whole\": 3, \"big\": 0}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { half: 0.0, small: 0.0f32, zero: 0.0, pi_bits: 0u32, whole: 0, big: 0u64 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { half: 0.0, small: 0.0f32, zero: 0.0, pi_bits: 0u32, whole: 0, big: 0u64 },
 }
 // (JSON's numbers don't go this far.)
 let big = i.big + 4611686018427387904u64

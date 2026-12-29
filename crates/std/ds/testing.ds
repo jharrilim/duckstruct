@@ -50,7 +50,7 @@ f __run_after(body: f(): _) {
 
 // What a test's `?` gave up with.
 f __check(given) = match given {
-  Result::Err { error } => match error {
+  Result::Err(error) => match error {
     string text => __stop(text),
     _ => __stop(error.message()),
   },

@@ -98,14 +98,14 @@ pub f decode(text: string | bytes): Result<bytes, Base32Error> = {
   // The characters of the last group of eight: 2, 4, 5 or 7 make 1 to 4 bytes.
   let left = d.count % 8
   let need = if left == 0 { 0 } else { 8 - left }
-  if d.error != "" { Result::Err { error: Base32Error { reason: d.error, at: d.at } } }
+  if d.error != "" { Result::Err(Base32Error { reason: d.error, at: d.at }) }
   else if left == 1 || left == 3 || left == 6 {
-    Result::Err { error: Base32Error { reason: "a last group of " + left + (if left == 1 { " character" } else { " characters" }) + " can't be whole bytes", at: d.last } }
+    Result::Err(Base32Error { reason: "a last group of " + left + (if left == 1 { " character" } else { " characters" }) + " can't be whole bytes", at: d.last })
   }
-  else if d.pads > 0 && need == 0 { Result::Err { error: Base32Error { reason: "padding after a whole group", at: d.last + 1 } } }
+  else if d.pads > 0 && need == 0 { Result::Err(Base32Error { reason: "padding after a whole group", at: d.last + 1 }) }
   else if d.pads > 0 && d.pads != need {
-    Result::Err { error: Base32Error { reason: "the padding should be " + need + " `=`, not " + d.pads, at: codes.length() } }
+    Result::Err(Base32Error { reason: "the padding should be " + need + " `=`, not " + d.pads, at: codes.length() })
   }
-  else if d.acc != 0 { Result::Err { error: Base32Error { reason: "the last character has bits left over", at: d.last } } }
-  else { Result::Ok { value: d.out.to_bytes() } }
+  else if d.acc != 0 { Result::Err(Base32Error { reason: "the last character has bits left over", at: d.last }) }
+  else { Result::Ok(d.out.to_bytes()) }
 }

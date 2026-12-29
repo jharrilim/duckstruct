@@ -4,8 +4,8 @@
 use file::{ read, write }
 
 f show(r) = match r {
-  Result::Ok { value } => "ok: " + value,
-  Result::Err { error } => match error {
+  Result::Ok(value) => "ok: " + value,
+  Result::Err(error) => match error {
     FileError::NotFound { path } => "no such file: " + path,
     FileError::Denied { path } => "not allowed: " + path,
     FileError::Exists { path } => "already there: " + path,
@@ -30,6 +30,6 @@ f shouted(path) = read(path).await?.to_uppercase()
 print(show(shouted("notes.txt").await))
 print(show(shouted("gone.txt").await))
 match shouted("gone.txt").await {
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
   _ => print("?"),
 }

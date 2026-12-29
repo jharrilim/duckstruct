@@ -100,7 +100,7 @@ To know before running it whether a program is there, and which file would be ru
 use os::{ which }
 
 match which("git") {
-  Option::Some { value } => print("using " + value),   // e.g. using /usr/bin/git
+  Option::Some(value) => print("using " + value),   // e.g. using /usr/bin/git
   Option::None => print("install git first"),
 }
 ```
@@ -125,8 +125,8 @@ use os::{ run }
 use time::{ within }
 
 match within(100, run("sleep", ["60"])).await {
-  Result::Ok { value } => print("done"),
-  Result::Err { error } => print(error.message()),   // took longer than 100 ms
+  Result::Ok(value) => print("done"),
+  Result::Err(error) => print(error.message()),   // took longer than 100 ms
 }
 ```
 
@@ -157,7 +157,7 @@ use os::{ spawn }
 
 with let child = spawn("sh", ["-c", "echo ready; sleep 60"])? {
   match child.read_line().await? {
-    Option::Some { value } => print(value),   // ready
+    Option::Some(value) => print(value),   // ready
     Option::None => print("it ended"),
   }
 }   // it's killed here
@@ -192,8 +192,8 @@ use time::{ within }
 with let child = spawn("sleep", ["60"])? {
   child.stop()
   match within(2000, child.wait()).await {
-    Result::Ok { value } => print("it stopped"),
-    Result::Err { error } => print("it's killed instead"),
+    Result::Ok(value) => print("it stopped"),
+    Result::Err(error) => print("it's killed instead"),
   }
 }
 ```

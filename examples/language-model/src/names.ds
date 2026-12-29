@@ -14,21 +14,21 @@ pub struct Names { all: [[i32]], longest: i32 }
 
 // The names in the file at `path`, a line for each.
 pub f read(path: string): Task<Result<Names, string>> = match file::read(path).await {
-  Result::Err { error } => Result::Err { error: error.message() },
-  Result::Ok { value } => of(value.trim().split("\n")),
+  Result::Err(error) => Result::Err(error.message()),
+  Result::Ok(value) => of(value.trim().split("\n")),
 }
 
 pub f of(names: [string]): Result<Names, string> {
   let all = for name in names { numbers(name) }
   match names.find(f(name) = !numbers(name).all(f(n) = n >= 1 && n <= 26)) {
-    Option::Some { value } => Result::Err { error: "\"${value}\" isn't all letters from a to z" },
+    Option::Some(value) => Result::Err("\"${value}\" isn't all letters from a to z"),
     Option::None => {
       let longest = for name in all |0| |most| if name.length() > most {
         name.length()
       } else {
         most
       }
-      Result::Ok { value: Names { all, longest } }
+      Result::Ok(Names { all, longest })
     },
   }
 }

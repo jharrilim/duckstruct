@@ -59,7 +59,7 @@ let patterns = [
 ]
 for p in patterns {
   match Regex::compile(p) {
-    Result::Ok { value } => print(p + ": ok"),
-    Result::Err { error } => print(p + ": " + error.message()),
+    Result::Ok(value) => print(p + ": ok"),
+    Result::Err(error) => print(p + ": " + error.message()),
   }
 }

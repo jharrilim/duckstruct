@@ -40,7 +40,7 @@ f logged(req: Request) {
 f signed_in(req: Request) =
   if !req.path.starts_with("/admin") { req }
   else match req.header("authorization") {
-    Option::Some { value } => req,
+    Option::Some(value) => req,
     Option::None => text(401, "sign in"),
   }
 
@@ -378,7 +378,7 @@ gaps. Each is its own branch, with its tests, before the module:
    closures to capture what's used only inside a `?`: the capture walk now covers every
    kind of expression.
 7. **A variant isn't accepted for its enum inside a function type.** A handler giving
-   only `Result::Ok { ... }` has type `f(string): Result::Ok<Res, _>`, which doesn't fit
+   only `Result::Ok(...)` has type `f(string): Result::Ok<Res, _>`, which doesn't fit
    `f(string): Result<Res, _>`, nor `Task<Result::Ok<...>>` a `Task<Result<...>>`.
    Values already widen this way; function types and tasks should too. **Done** in step
    3: function types already did; a task's rule compared its results the wrong way

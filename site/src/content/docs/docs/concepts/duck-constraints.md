@@ -202,8 +202,8 @@ struct User { name: string, city: string }
 f greeting(user) = "hello " + user.name + " of " + user.city
 
 match User::decode("{\"name\": \"Ada\", \"city\": \"Pond\"}") {
-  Result::Ok { value } => print(greeting(value)),
-  Result::Err { error } => print(error),
+  Result::Ok(value) => print(greeting(value)),
+  Result::Err(error) => print(error),
 }
 ```
 

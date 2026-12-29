@@ -92,7 +92,7 @@ f __vorbis(data: bytes, start: i32): Result<Sound, AudioError> = {
     else {
       match __vorbis_setup(packets[2], channels, rate as i32, [1 << short, 1 << long]) {
         Option::None => __bad("it's damaged"),
-        Option::Some { value: how } => {
+        Option::Some(how) => {
           let quiet: [[f64]] = []
           let (pcm, _, _) = for i in 3..packets.length() |(b"", quiet, 0)| |(pcm, before, was)| {
             let (now, size) = __vorbis_packet(how, packets[i])
@@ -101,7 +101,7 @@ f __vorbis(data: bytes, start: i32): Result<Sound, AudioError> = {
           // (The last page says where the sound ends in its last packet.)
           let size = (pcm.length() / (2 * channels)) as f64
           let pcm = if ogg.samples >= 0.0 && ogg.samples < size { pcm.slice(0, ogg.samples as i32 * 2 * channels) } else { pcm }
-          if pcm.length() == 0 { __bad("it has no samples") } else { Result::Ok { value: Sound { rate: rate as i32, channels, pcm } } }
+          if pcm.length() == 0 { __bad("it has no samples") } else { Result::Ok(Sound { rate: rate as i32, channels, pcm }) }
         },
       }
     }
@@ -128,7 +128,7 @@ f __vorbis_setup(data: bytes, channels: i32, rate: i32, sizes: [i32]): Option<Vo
         (VorbisMode { is_long: __low(data, p, 1) == 1, map }, if map >= maps.length() { -1 } else { p + 41 })
       })
     }
-    if p < 0 || p >= end { Option::None } else { Option::Some { value: Vorbis { rate, channels, sizes, waves: for n in sizes { __vorbis_waves(n) }, books, curves, rests, maps, modes } } }
+    if p < 0 || p >= end { Option::None } else { Option::Some(Vorbis { rate, channels, sizes, waves: for n in sizes { __vorbis_waves(n) }, books, curves, rests, maps, modes }) }
   }
 }
 
@@ -318,7 +318,7 @@ f __vorbis_packet(how: Vorbis, data: bytes): ([[f64]], i32) = {
     let (all, _) = for g in 0..map.rests.length() |(for _ in 0..channels { silent }, p)| |(all, p)| {
       let of = for c in 0..channels where map.groups[c] == g { c }
       let (made, p) = __vorbis_left(how.rests[map.rests[g]], books, data, p, end, half, for c in of { has[c] })
-      (for c in 0..channels { let k = of.position(f(o) = o == c); match k { Option::Some { value } => made[value], Option::None => all[c] } }, p)
+      (for c in 0..channels { let k = of.position(f(o) = o == c); match k { Option::Some(value) => made[value], Option::None => all[c] } }, p)
     }
     let all = for i in 0..map.pairs.length() |all| |all| {
       let (a, b) = map.pairs[map.pairs.length() - 1 - i]

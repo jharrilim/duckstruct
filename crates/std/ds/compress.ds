@@ -19,8 +19,8 @@ f __encoded(name: string, data: bytes, level: i32, format: i32): bytes = {
 f __decoded(name: string, data: bytes, format: i32, limit: i64): Result<bytes, CompressError> = {
   let out = __compress_inflate(data, format, limit)
   let why = __compress_failure()
-  if why.length() == 0 { Result::Ok { value: out } }
-  else { Result::Err { error: CompressError { reason: name + ": " + why } } }
+  if why.length() == 0 { Result::Ok(out) }
+  else { Result::Err(CompressError { reason: name + ": " + why }) }
 }
 
 // Raw DEFLATE (RFC 1951), with no header or check of its own: what zip files and some
@@ -143,16 +143,16 @@ struct __Directory { count: i64, size: i64, offset: i64 }
 
 f __directory(data: bytes, eocd: i64): Result<__Directory, ZipError> = {
   guard __u16_at(data, eocd + 4) == 0 && __u16_at(data, eocd + 6) == 0 else {
-    Result::Err { error: ZipError { reason: "zip: archives on more than one disk aren't supported" } }
+    Result::Err(ZipError { reason: "zip: archives on more than one disk aren't supported" })
   }
   let classic = __Directory { count: __u16_at(data, eocd + 10), size: __u32_at(data, eocd + 12), offset: __u32_at(data, eocd + 16) }
   let wide = classic.count == 65535 || classic.size == 4294967295 || classic.offset == 4294967295
   let locator = eocd - 20
-  if !wide || !__has(data, locator, 20) || __u32_at(data, locator) != 117853008 { Result::Ok { value: classic } }
+  if !wide || !__has(data, locator, 20) || __u32_at(data, locator) != 117853008 { Result::Ok(classic) }
   else {
     let at = __u64_at(data, locator + 8)
-    if !__has(data, at, 56) || __u32_at(data, at) != 101075792 { Result::Err { error: ZipError { reason: "zip: its zip64 end of central directory is missing" } } }
-    else { Result::Ok { value: __Directory { count: __u64_at(data, at + 32), size: __u64_at(data, at + 40), offset: __u64_at(data, at + 48) } } }
+    if !__has(data, at, 56) || __u32_at(data, at) != 101075792 { Result::Err(ZipError { reason: "zip: its zip64 end of central directory is missing" }) }
+    else { Result::Ok(__Directory { count: __u64_at(data, at + 32), size: __u64_at(data, at + 40), offset: __u64_at(data, at + 48) }) }
   }
 }
 
@@ -185,8 +185,8 @@ f __dos_time(date: i64, time: i64): DateTime = {
   let d = date as i32
   let t = time as i32
   match DateTime::of_utc(1980 + d / 512, (d / 32) % 16, d % 32, t / 2048, (t / 32) % 64, (t % 32) * 2) {
-    Result::Ok { value } => value,
-    Result::Err { error } => DateTime::utc(315532800000),
+    Result::Ok(value) => value,
+    Result::Err(error) => DateTime::utc(315532800000),
   }
 }
 
@@ -195,7 +195,7 @@ struct __Listed { entry: ZipEntry, next: i64 }
 
 f __entry(data: bytes, at: i64, end: i64): Result<__Listed, ZipError> = {
   guard __has(data, at, 46) && at + 46 <= end && __u32_at(data, at) == 33639248 else {
-    Result::Err { error: ZipError { reason: "zip: its central directory is broken" } }
+    Result::Err(ZipError { reason: "zip: its central directory is broken" })
   }
   let flags = __u16_at(data, at + 8)
   let name_length = __u16_at(data, at + 28)
@@ -203,12 +203,12 @@ f __entry(data: bytes, at: i64, end: i64): Result<__Listed, ZipError> = {
   let comment_length = __u16_at(data, at + 32)
   let name_at = at + 46
   let next = name_at + name_length + extra_length + comment_length
-  guard next <= end else { Result::Err { error: ZipError { reason: "zip: its central directory is broken" } } }
+  guard next <= end else { Result::Err(ZipError { reason: "zip: its central directory is broken" }) }
   let extra = __extra(data, name_at + name_length, name_at + name_length + extra_length,
     __Extra { size: __u32_at(data, at + 24), compressed_size: __u32_at(data, at + 20), offset: __u32_at(data, at + 42), unix: -1 })
   let name = data.slice(name_at as i32, (name_at + name_length) as i32).to_text_lossy()
   let modified = if extra.unix >= 0 { DateTime::utc((extra.unix as f64) * 1000.0) } else { __dos_time(__u16_at(data, at + 14), __u16_at(data, at + 12)) }
-  Result::Ok { value: __Listed {
+  Result::Ok(__Listed {
     entry: ZipEntry {
       name,
       size: extra.size,
@@ -222,23 +222,23 @@ f __entry(data: bytes, at: i64, end: i64): Result<__Listed, ZipError> = {
       encrypted: flags % 2 == 1,
     },
     next,
-  } }
+  })
 }
 
 impl Zip {
   // The archive in `data`, with the list of what it holds read from its central directory.
   f open(data: bytes): Result<Zip, ZipError> = {
     let eocd = __eocd(data)
-    guard eocd >= 0 else { Result::Err { error: ZipError { reason: "zip: it isn't a zip archive: there's no end of central directory" } }? }
+    guard eocd >= 0 else { Result::Err(ZipError { reason: "zip: it isn't a zip archive: there's no end of central directory" })? }
     let dir = __directory(data, eocd)?
-    guard __has(data, dir.offset, dir.size) else { Result::Err { error: ZipError { reason: "zip: its central directory is past the end of the data" } }? }
+    guard __has(data, dir.offset, dir.size) else { Result::Err(ZipError { reason: "zip: its central directory is past the end of the data" })? }
     let end = dir.offset + dir.size
-    let listed = for k in 0..(dir.count as i32) |Result::Ok { value: { at: dir.offset, list: [] } }| |r| match r {
-      Result::Ok { value } => match __entry(data, value.at, end) {
-        Result::Ok { value: one } => Result::Ok { value: { at: one.next, list: value.list.push(one.entry) } },
-        Result::Err { error } => break Result::Err { error },
+    let listed = for k in 0..(dir.count as i32) |Result::Ok({ at: dir.offset, list: [] })| |r| match r {
+      Result::Ok(value) => match __entry(data, value.at, end) {
+        Result::Ok(one) => Result::Ok({ at: one.next, list: value.list.push(one.entry) }),
+        Result::Err(error) => break Result::Err(error),
       },
-      Result::Err { error } => break Result::Err { error },
+      Result::Err(error) => break Result::Err(error),
     }
     Zip { data, list: listed?.list }
   }
@@ -253,10 +253,10 @@ impl Zip {
 
   // What the first entry named `name` holds: at most `limit` bytes, unless it's below 0.
   f read(self, name: string, limit: i64 = -1): Result<bytes, ZipError> = {
-    let found = for e in self.list |Option::None| |found| if e.name == name { break Option::Some { value: e } } else { found }
+    let found = for e in self.list |Option::None| |found| if e.name == name { break Option::Some(e) } else { found }
     match found {
-      Option::Some { value } => __read(self.data, value, limit),
-      Option::None => Result::Err { error: ZipError { reason: "zip: it has no entry named " + name } },
+      Option::Some(value) => __read(self.data, value, limit),
+      Option::None => Result::Err(ZipError { reason: "zip: it has no entry named " + name }),
     }
   }
 
@@ -266,26 +266,26 @@ impl Zip {
 
 f __read(data: bytes, e: ZipEntry, limit: i64): Result<bytes, ZipError> = {
   let at = e.offset
-  guard __has(data, at, 30) && __u32_at(data, at) == 67324752 else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": its local header is missing" } } }
-  guard !e.encrypted else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": it's encrypted, which isn't supported" } } }
+  guard __has(data, at, 30) && __u32_at(data, at) == 67324752 else { Result::Err(ZipError { reason: "zip: " + e.name + ": its local header is missing" }) }
+  guard !e.encrypted else { Result::Err(ZipError { reason: "zip: " + e.name + ": it's encrypted, which isn't supported" }) }
   let start = at + 30 + __u16_at(data, at + 26) + __u16_at(data, at + 28)
-  guard __has(data, start, e.compressed_size) else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": its data is past the end of the archive" } } }
-  guard limit < 0 || e.size <= limit else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": it holds " + e.size + " bytes, more than " + limit } } }
+  guard __has(data, start, e.compressed_size) else { Result::Err(ZipError { reason: "zip: " + e.name + ": its data is past the end of the archive" }) }
+  guard limit < 0 || e.size <= limit else { Result::Err(ZipError { reason: "zip: " + e.name + ": it holds " + e.size + " bytes, more than " + limit }) }
   let stored = data.slice(start as i32, (start + e.compressed_size) as i32)
-  let out = if e.method == 0 { Result::Ok { value: stored } }
+  let out = if e.method == 0 { Result::Ok(stored) }
     else if e.method == 8 {
       match Deflate::decompress(stored, limit = e.size) {
-        Result::Ok { value } => Result::Ok { value },
-        Result::Err { error } => Result::Err { error: ZipError { reason: "zip: " + e.name + ": " + error.reason } },
+        Result::Ok(value) => Result::Ok(value),
+        Result::Err(error) => Result::Err(ZipError { reason: "zip: " + e.name + ": " + error.reason }),
       }
     }
-    else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": its compression method, " + e.method + ", isn't supported" } } }
+    else { Result::Err(ZipError { reason: "zip: " + e.name + ": its compression method, " + e.method + ", isn't supported" }) }
   match out {
-    Result::Ok { value } =>
-      if (value.length() as i64) != e.size { Result::Err { error: ZipError { reason: "zip: " + e.name + ": it holds " + value.length() + " bytes, not the " + e.size + " its header says" } } }
-      else if crc32(value) != e.crc32 { Result::Err { error: ZipError { reason: "zip: " + e.name + ": its CRC-32 doesn't match" } } }
-      else { Result::Ok { value } },
-    Result::Err { error } => Result::Err { error },
+    Result::Ok(value) =>
+      if (value.length() as i64) != e.size { Result::Err(ZipError { reason: "zip: " + e.name + ": it holds " + value.length() + " bytes, not the " + e.size + " its header says" }) }
+      else if crc32(value) != e.crc32 { Result::Err(ZipError { reason: "zip: " + e.name + ": its CRC-32 doesn't match" }) }
+      else { Result::Ok(value) },
+    Result::Err(error) => Result::Err(error),
   }
 }
 
@@ -510,27 +510,27 @@ struct __Reading { at: i64, list: [TarEntry], pax: __Pax, long_name: string, lon
 f __tar_step(data: bytes, r: __Reading): Result<__Reading, TarError> = {
   let total = data.length() as i64
   guard r.at + 512 <= total else {
-    if r.at >= total { Result::Ok { value: __Reading { at: r.at, list: r.list, pax: r.pax, long_name: r.long_name, long_link: r.long_link, done: true } } }
-    else { Result::Err { error: __tar_error("it's cut short in a header") } }
+    if r.at >= total { Result::Ok(__Reading { at: r.at, list: r.list, pax: r.pax, long_name: r.long_name, long_link: r.long_link, done: true }) }
+    else { Result::Err(__tar_error("it's cut short in a header")) }
   }
-  guard !__zero_block(data, r.at) else { Result::Ok { value: __Reading { at: r.at, list: r.list, pax: r.pax, long_name: r.long_name, long_link: r.long_link, done: true } } }
-  guard __checks(data, r.at) else { Result::Err { error: __tar_error("the header at byte " + r.at + " doesn't match its checksum") } }
+  guard !__zero_block(data, r.at) else { Result::Ok(__Reading { at: r.at, list: r.list, pax: r.pax, long_name: r.long_name, long_link: r.long_link, done: true }) }
+  guard __checks(data, r.at) else { Result::Err(__tar_error("the header at byte " + r.at + " doesn't match its checksum")) }
   let flag = __field(data, r.at + 156, 1)
   let header_size = __number(data, r.at + 124, 12)
   let size = if r.pax.size != "" { __number_text(r.pax.size) } else { header_size }
-  guard size >= 0 else { Result::Err { error: __tar_error("the header at byte " + r.at + " has a size that isn't a number") } }
+  guard size >= 0 else { Result::Err(__tar_error("the header at byte " + r.at + " has a size that isn't a number")) }
   let start = r.at + 512
-  guard start + size <= total else { Result::Err { error: __tar_error("it's cut short in the data of " + __field(data, r.at, 100)) } }
+  guard start + size <= total else { Result::Err(__tar_error("it's cut short in the data of " + __field(data, r.at, 100))) }
   let body = data.slice(start as i32, (start + size) as i32)
   let next = start + __round_up(size)
   if flag == "x" {
-    Result::Ok { value: __Reading { at: next, list: r.list, pax: __pax(body, r.pax), long_name: r.long_name, long_link: r.long_link, done: false } }
+    Result::Ok(__Reading { at: next, list: r.list, pax: __pax(body, r.pax), long_name: r.long_name, long_link: r.long_link, done: false })
   } else if flag == "g" {
-    Result::Ok { value: __Reading { at: next, list: r.list, pax: r.pax, long_name: r.long_name, long_link: r.long_link, done: false } }
+    Result::Ok(__Reading { at: next, list: r.list, pax: r.pax, long_name: r.long_name, long_link: r.long_link, done: false })
   } else if flag == "L" {
-    Result::Ok { value: __Reading { at: next, list: r.list, pax: r.pax, long_name: __field(body, 0, size), long_link: r.long_link, done: false } }
+    Result::Ok(__Reading { at: next, list: r.list, pax: r.pax, long_name: __field(body, 0, size), long_link: r.long_link, done: false })
   } else if flag == "K" {
-    Result::Ok { value: __Reading { at: next, list: r.list, pax: r.pax, long_name: r.long_name, long_link: __field(body, 0, size), done: false } }
+    Result::Ok(__Reading { at: next, list: r.list, pax: r.pax, long_name: r.long_name, long_link: __field(body, 0, size), done: false })
   } else {
     let posix = __field(data, r.at + 257, 6) == "ustar"
     let prefix = if posix && data[(r.at as i32) + 262] == 0 { __field(data, r.at + 345, 155) } else { "" }
@@ -551,7 +551,7 @@ f __tar_step(data: bytes, r: __Reading): Result<__Reading, TarError> = {
       link,
       offset: start,
     }
-    Result::Ok { value: __Reading { at: next, list: r.list.push(entry), pax: __no_pax(), long_name: "", long_link: "", done: false } }
+    Result::Ok(__Reading { at: next, list: r.list.push(entry), pax: __no_pax(), long_name: "", long_link: "", done: false })
   }
 }
 
@@ -560,13 +560,13 @@ impl Tar {
   f open(data: bytes): Result<Tar, TarError> = {
     let blocks = (data.length() / 512) as i32 + 1
     let start = __Reading { at: 0, list: [], pax: __no_pax(), long_name: "", long_link: "", done: false }
-    let read = for k in 0..blocks |Result::Ok { value: start }| |r| match r {
-      Result::Ok { value } => if value.done { break Result::Ok { value } } else { __tar_step(data, value) },
-      Result::Err { error } => break Result::Err { error },
+    let read = for k in 0..blocks |Result::Ok(start)| |r| match r {
+      Result::Ok(value) => if value.done { break Result::Ok(value) } else { __tar_step(data, value) },
+      Result::Err(error) => break Result::Err(error),
     }
     match read {
-      Result::Ok { value } => Result::Ok { value: Tar { data, list: value.list } },
-      Result::Err { error } => Result::Err { error },
+      Result::Ok(value) => Result::Ok(Tar { data, list: value.list }),
+      Result::Err(error) => Result::Err(error),
     }
   }
 
@@ -582,16 +582,16 @@ impl Tar {
   // one, as when tar extracts them.
   f read(self, name: string): Result<bytes, TarError> = {
     let last = for i in 0..self.list.length() |-1| |at| if self.list[i].name == name { i } else { at }
-    if last < 0 { Result::Err { error: __tar_error("it has no entry named " + name) } }
+    if last < 0 { Result::Err(__tar_error("it has no entry named " + name)) }
     else { self.read_entry(self.list[last]) }
   }
 
   // What `entry` holds, as `entries` lists it: "" for all but a file.
   f read_entry(self, entry: TarEntry): Result<bytes, TarError> = match entry.kind {
     TarKind::File =>
-      if __has(self.data, entry.offset, entry.size) { Result::Ok { value: self.data.slice(entry.offset as i32, (entry.offset + entry.size) as i32) } }
-      else { Result::Err { error: __tar_error(entry.name + " is past the end of the archive") } },
-    _ => Result::Ok { value: "".to_bytes() },
+      if __has(self.data, entry.offset, entry.size) { Result::Ok(self.data.slice(entry.offset as i32, (entry.offset + entry.size) as i32)) }
+      else { Result::Err(__tar_error(entry.name + " is past the end of the archive")) },
+    _ => Result::Ok("".to_bytes()),
   }
 }
 

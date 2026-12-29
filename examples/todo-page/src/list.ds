@@ -42,7 +42,7 @@ pub f changed(list: List, change: Change): List = match change {
 
 // The item `id` just before the item `before`.
 f moved(list: List, id: i32, before: i32): List = match list.items.find(f(t) = t.id == id) {
-  Option::Some { value: own } where id != before => List {
+  Option::Some(own) where id != before => List {
     ...list,
     items: list.items.flat_map(f(t) = if t.id == before {
       [own, t]

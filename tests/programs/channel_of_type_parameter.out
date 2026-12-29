@@ -1,22 +1,22 @@
-Option::Some { value: [] }
-Option::Some { value: ["a"] }
-Option::Some { value: [:] }
-Option::Some { value: ["x": 1] }
-Option::Some { value: Option::None }
-Option::Some { value: Option::Some { value: 5 } }
-Option::Some { value: 1 }
-Option::Some { value: 200 }
-Option::Some { value: State::Idle }
-Option::Some { value: State::Busy { with: "eggs" } }
-Option::Some { value: [] }
-Option::Some { value: ["b"] }
-Option::Some { value: State::Idle }
-Option::Some { value: State::Busy { with: "ducks" } }
-Option::Some { value: [] }
-Option::Some { value: ["c"] }
-Option::Some { value: State::Busy { with: "x" } }
-Option::Some { value: State::Idle }
-Option::Some { value: [] }
-Option::Some { value: [1] }
-Option::Some { value: [] }
-Option::Some { value: ["d"] }
+Option::Some([])
+Option::Some(["a"])
+Option::Some([:])
+Option::Some(["x": 1])
+Option::Some(Option::None)
+Option::Some(Option::Some(5))
+Option::Some(1)
+Option::Some(200)
+Option::Some(State::Idle)
+Option::Some(State::Busy { with: "eggs" })
+Option::Some([])
+Option::Some(["b"])
+Option::Some(State::Idle)
+Option::Some(State::Busy { with: "ducks" })
+Option::Some([])
+Option::Some(["c"])
+Option::Some(State::Busy { with: "x" })
+Option::Some(State::Idle)
+Option::Some([])
+Option::Some([1])
+Option::Some([])
+Option::Some(["d"])

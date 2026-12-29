@@ -5,5 +5,5 @@ one
 1
 6
 false
-Option::Some { value: 9 }
+Option::Some(9)
 Option::None

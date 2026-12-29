@@ -1,27 +1,27 @@
 ("A mouse", 1133, [Usage { page: 1, id: 2 }], true, false)
-Result::Ok { value: [] }
+Result::Ok([])
 [true, true, true]
-Result::Ok { value: Report { id: 0, data: b"\x01\x02\xff" } }
-Result::Ok { value: [Report { id: 0, data: b"\x00\x00\x00" }, Report { id: 0, data: b"" }] }
-(Result::Ok { value: Report { id: 0, data: b"\x08" } }, Result::Ok { value: Report { id: 0, data: b"\x07" } }, Result::Ok { value: [Report { id: 0, data: b"\t" }] })
+Result::Ok(Report { id: 0, data: b"\x01\x02\xff" })
+Result::Ok([Report { id: 0, data: b"\x00\x00\x00" }, Report { id: 0, data: b"" }])
+(Result::Ok(Report { id: 0, data: b"\x08" }), Result::Ok(Report { id: 0, data: b"\x07" }), Result::Ok([Report { id: 0, data: b"\t" }]))
 nothing came
 0a
 [Usage { page: 1, id: 6 }, Usage { page: 65440, id: 1 }]
-Result::Ok { value: [Report { id: 1, data: b"\x04\x05" }, Report { id: 0, data: b"" }] }
-[Result::Ok { value: true }, Result::Ok { value: true }]
+Result::Ok([Report { id: 1, data: b"\x04\x05" }, Report { id: 0, data: b"" }])
+[Result::Ok(true), Result::Ok(true)]
 ([Report { id: 0, data: b"hello" }, Report { id: 255, data: b"" }], [])
-Result::Err { error: HidError::Failed { device: "A gadget", reason: "the device refused it" } }
-[Result::Ok { value: true }, Result::Ok { value: true }]
-Result::Ok { value: Report { id: 2, data: b"\x04" } }
+Result::Err(HidError::Failed { device: "A gadget", reason: "the device refused it" })
+[Result::Ok(true), Result::Ok(true)]
+Result::Ok(Report { id: 2, data: b"\x04" })
 (1024, b"\x06")
 [true, false, false]
-(Result::Ok { value: Report { id: 0, data: b"\x01\x02" } }, Result::Err { error: HidError::Gone { device: "A gadget" } })
-(Result::Ok { value: [Report { id: 0, data: b"\x01" }] }, Result::Err { error: HidError::Gone { device: "A mouse" } }, Result::Err { error: HidError::Gone { device: "A mouse" } })
+(Result::Ok(Report { id: 0, data: b"\x01\x02" }), Result::Err(HidError::Gone { device: "A gadget" }))
+(Result::Ok([Report { id: 0, data: b"\x01" }]), Result::Err(HidError::Gone { device: "A mouse" }), Result::Err(HidError::Gone { device: "A mouse" }))
 A gadget isn't connected
 A gadget isn't connected
-Result::Err { error: HidError::Gone { device: "A gadget" } }
+Result::Err(HidError::Gone { device: "A gadget" })
 [true, false, false]
-(Result::Err { error: HidError::Closed { device: "a hidden device" } }, Result::Err { error: HidError::Closed { device: "a hidden device" } }, [])
+(Result::Err(HidError::Closed { device: "a hidden device" }), Result::Err(HidError::Closed { device: "a hidden device" }), [])
 []
 []
 []

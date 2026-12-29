@@ -8,11 +8,11 @@ use thread::{ thread, Stop }
 
 // How much memory the program has, in kB, where the system says (Linux).
 f memory(): Task<number> = match read("/proc/self/status").await {
-  Result::Ok { value } => match value.split("VmRSS:")[1].split("kB")[0].trim().to_number() {
-    Option::Some { value: n } => n,
+  Result::Ok(value) => match value.split("VmRSS:")[1].split("kB")[0].trim().to_number() {
+    Option::Some(n) => n,
     Option::None => 0,
   },
-  Result::Err { error } => 0,
+  Result::Err(error) => 0,
 }
 
 f texts(i: i32): [string] = for j in 0..20 { "text ${i} ${j}" }
@@ -32,12 +32,12 @@ f answered(rounds: i32): Task<i32> {
   let asks: Channel<[string]> = channel()
   let answers: Channel<[string]> = channel()
   let worker = thread(f(stop: Stop) = while !stop.requested() |0| |n| match asks.recv().await {
-    Option::Some { value } => { let _ = answers.send(for v in value { v + "!" }); n + 1 },
+    Option::Some(value) => { let _ = answers.send(for v in value { v + "!" }); n + 1 },
     Option::None => { break n },
   })
   let n = for i in 0..rounds |0| |n| {
     let _ = asks.send(texts(i))
-    match answers.recv().await { Option::Some { value } => n + value.length(), Option::None => n }
+    match answers.recv().await { Option::Some(value) => n + value.length(), Option::None => n }
   }
   asks.close()
   n + worker.await

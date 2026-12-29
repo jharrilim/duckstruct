@@ -13,7 +13,7 @@ struct Tree { label: string, kids: [Tree] }
 f main() = {
   let t = Thing {
     name: "a \"b\"\n\t\\ é🦆", at: Point { y: 2, x: 1.5 }, tags: ["x", "y"], note: Option::None,
-    color: Color::Green, shape: Shape::Circle { r: 3 }, more: Option::Some { value: Point { x: 0, y: -1 } },
+    color: Color::Green, shape: Shape::Circle { r: 3 }, more: Option::Some(Point { x: 0, y: -1 }),
   }
   print(encode(t))
   print(encode(t) == Thing::encode(t))
@@ -37,7 +37,7 @@ f main() = {
   print(encode(empty))
   print(encode(Pair { first: "a", second: [1] }))
   print(encode(Tree { label: "r", kids: [Tree { label: "k", kids: [] }] }))
-  let r: Result<number, string> = Result::Err { error: "bad" }
+  let r: Result<number, string> = Result::Err("bad")
   print(encode(r))
   let mixed: [string | number] = ["a", 1]
   print(encode(mixed))
@@ -48,8 +48,8 @@ f main() = {
   print(encode(Json::Number { value: 1 }))
   print(encode({ data: Json::Object { fields: [Field { key: "k", value: Json::Array { items: [Json::Null, Json::Bool { value: true }, Json::String { value: "s" }] } }] } }))
   match parse("{\"b\":1,\"a\":[2,{\"c\":null}]}") {
-    Result::Ok { value } => print(encode({ v: value }) == "{\"v\":" + stringify(value) + "}"),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(encode({ v: value }) == "{\"v\":" + stringify(value) + "}"),
+    Result::Err(error) => print(error.message()),
   }
 
   // `to_json` gives the `Json`.
@@ -59,6 +59,6 @@ f main() = {
     Json::Object { fields } => for field in fields print(field.key),
     _ => print("not an object"),
   }
-  print(stringify(to_json(Option::Some { value: 3 })))
+  print(stringify(to_json(Option::Some(3))))
 }
 main()

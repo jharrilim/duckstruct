@@ -17,7 +17,7 @@ f button(note: Note): HTMLElement {
   button.id = "note-${note.at}"
   button.class_name = if is_black(note) { "black" } else { "white" }
   button.text_content = note.key
-  button.aria_label = Option::Some { value: note.name }
+  button.aria_label = Option::Some(note.name)
   button.add_event_listener("pointerdown", f() = down(note))
   for leaving in ["pointerup", "pointerleave"] {
     button.add_event_listener(leaving, f() = up(note))
@@ -30,11 +30,11 @@ for note in NOTES { keys.append(button(note)) }
 
 window.add_event_listener("keydown", f(e) {
   if !e.repeat && !e.ctrl_key && !e.meta_key {
-    match by_key(e.key) { Option::Some { value } => down(value), Option::None => {} }
+    match by_key(e.key) { Option::Some(value) => down(value), Option::None => {} }
   }
 })
 window.add_event_listener("keyup", f(e) = match by_key(e.key) {
-  Option::Some { value } => up(value),
+  Option::Some(value) => up(value),
   Option::None => {},
 })
 
@@ -44,13 +44,13 @@ let first = await events.recv()
 // A browser lets a page make sound only once someone has done something in it.
 let instrument = piano()
 match document.get_element_by_id("picture") {
-  Option::Some { value: HTMLCanvasElement canvas } => draw(canvas, instrument.looking),
+  Option::Some(HTMLCanvasElement canvas) => draw(canvas, instrument.looking),
   _ => print("the page has no #picture"),
 }
 
 f pressed(note: Note, held: boolean) {
   match document.get_element_by_id("note-${note.at}") {
-    Option::Some { value } => { let _ = value.class_list.toggle("down", held) },
+    Option::Some(value) => { let _ = value.class_list.toggle("down", held) },
     Option::None => {},
   }
 }
@@ -58,14 +58,14 @@ f pressed(note: Note, held: boolean) {
 // What's being played, by where its note is.
 while true |(none, first)| |(playing, event)| {
   let playing = match event {
-    Option::Some { value: Event::Down { note } } => if playing.has(note.at) {
+    Option::Some(Event::Down { note }) => if playing.has(note.at) {
       playing
     } else {
       pressed(note, true)
       playing.set(note.at, play(instrument, note))
     },
-    Option::Some { value: Event::Up { note } } => match playing.get(note.at) {
-      Option::Some { value } => {
+    Option::Some(Event::Up { note }) => match playing.get(note.at) {
+      Option::Some(value) => {
         pressed(note, false)
         let_go(instrument, value)
         playing.remove(note.at)

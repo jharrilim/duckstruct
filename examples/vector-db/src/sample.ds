@@ -13,7 +13,7 @@ pub f vector(sample: Sample, at: i32): [f32] {
   let numbers = for i in 0..dimensions {
     bell(seed + 1, cluster * dimensions + i) + spread * bell(seed + 2, at * dimensions + i)
   }
-  match scaled(numbers) { Option::Some { value } => value, Option::None => numbers }
+  match scaled(numbers) { Option::Some(value) => value, Option::None => numbers }
 }
 
 // A number that's most often near 0, and seldom beyond 2 or -2: four that are each as likely to be

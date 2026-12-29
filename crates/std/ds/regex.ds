@@ -361,12 +361,12 @@ f __compile(pattern: string): Result<Regex, RegexError> = {
   let fl = __flags(cs)
   let top = Frame { alts: [], seq: [], atom: [], can: false, group: 0, at: 0 }
   let p = while p.error == "" && p.i < cs.length() |Parse { stack: [], cur: top, groups: 0, i: fl.next, error: "", at: 0 }| |p| __step(cs, p, fl)
-  if p.error != "" { Result::Err { error: RegexError { reason: p.error, at: p.at } } }
-  else if p.stack.length() > 0 { Result::Err { error: RegexError { reason: "unclosed `(`", at: p.cur.at } } }
+  if p.error != "" { Result::Err(RegexError { reason: p.error, at: p.at }) }
+  else if p.stack.length() > 0 { Result::Err(RegexError { reason: "unclosed `(`", at: p.cur.at }) }
   else {
     let prog = __cat([__inst(5, 0, 0)], __finish(p.cur)).push(__inst(5, 1, 0)).push(__inst(7, 0, 0))
-    if prog.length() > __limit() { Result::Err { error: RegexError { reason: "the pattern is too large", at: 0 } } }
-    else { Result::Ok { value: Regex { pattern, prog, groups: p.groups, fold: fl.fold } } }
+    if prog.length() > __limit() { Result::Err(RegexError { reason: "the pattern is too large", at: 0 }) }
+    else { Result::Ok(Regex { pattern, prog, groups: p.groups, fold: fl.fold }) }
   }
 }
 
@@ -376,8 +376,8 @@ impl Regex {
 
 // A `re"..."` literal's pattern, already checked.
 pub f __literal(pattern: string): Regex = match __compile(pattern) {
-  Result::Ok { value } => value,
-  Result::Err { error } => Regex { pattern, prog: [Inst { op: 2, x: 0, y: 0, set: [] }], groups: 0, fold: false },
+  Result::Ok(value) => value,
+  Result::Err(error) => Regex { pattern, prog: [Inst { op: 2, x: 0, y: 0, set: [] }], groups: 0, fold: false },
 }
 
 // Matching.
@@ -485,7 +485,7 @@ f __match(t: Text, caps: [i32], groups: i32): Match = Match {
   start: caps[0],
   end: caps[1],
   text: __sub(t, caps[0], caps[1]),
-  groups: for g in 1..(groups + 1) if caps[g * 2] >= 0 { Option::Some { value: __sub(t, caps[g * 2], caps[g * 2 + 1]) } } else { Option::None },
+  groups: for g in 1..(groups + 1) if caps[g * 2] >= 0 { Option::Some(__sub(t, caps[g * 2], caps[g * 2 + 1])) } else { Option::None },
 }
 
 struct All { found: [[i32]], at: i32, last: i32 }
@@ -565,7 +565,7 @@ f __is_match(re: Regex, text: string): boolean = __search(re, __text(text, re.fo
 f __find(re: Regex, text: string): Option<Match> = {
   let t = __text(text, re.fold)
   let caps = __search(re, t, 0)
-  if caps.length() == 0 { Option::None } else { Option::Some { value: __match(t, caps, re.groups) } }
+  if caps.length() == 0 { Option::None } else { Option::Some(__match(t, caps, re.groups)) }
 }
 
 f __find_all(re: Regex, text: string): [Match] = {

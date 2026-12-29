@@ -16,6 +16,6 @@ impl Shown for Message {
 
 let m = Message { body: "hello".to_bytes(), title: "greeting" }
 print(m.heading())
-print(match m.text() { Result::Ok { value } => value, Result::Err { error } => "not text" })
+print(match m.text() { Result::Ok(value) => value, Result::Err(error) => "not text" })
 let bad = Message { body: [255].to_bytes(), title: "broken" }
-print(match bad.text() { Result::Ok { value } => value, Result::Err { error } => "not text" })
+print(match bad.text() { Result::Ok(value) => value, Result::Err(error) => "not text" })

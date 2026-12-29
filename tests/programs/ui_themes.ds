@@ -44,7 +44,7 @@ for dark in [false, true] {
   check(if dark { "high contrast, dark" } else { "high contrast" }, t, 7.0, 7.0)
   // There's nothing else to tell a button by, nor what's selected (3 is the most there can be, with text on it at 7 of the 21). And the
   // line around what has the keyboard isn't the edge's.
-  let line = match t.outline { Option::Some { value } => value, Option::None => t.button }
+  let line = match t.outline { Option::Some(value) => value, Option::None => t.button }
   print([ratio(line, t.background) >= 7.0, ratio(t.selection, t.field) >= 2.9, ratio(t.accent, t.border) >= 3.0])
 }
 print((Theme::light().outline == Option::None, Theme::high_contrast(20).size))

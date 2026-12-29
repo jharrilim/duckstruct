@@ -7,15 +7,15 @@ use http::{ Server, Client, gzip, text, send, stream, Request, Response, Pair, S
 use compress::{ Gzip }
 
 struct In { line: string }
-let input = match In::decode("{\"line\": \"quack quack, said the duck. \"}") { Result::Ok { value } => value, Result::Err { error } => In { line: "" } }
+let input = match In::decode("{\"line\": \"quack quack, said the duck. \"}") { Result::Ok(value) => value, Result::Err(error) => In { line: "" } }
 let long = input.line.repeat(100)
 
-f header_of(res: Response, name: string): string = match res.header(name) { Option::Some { value } => value, Option::None => "-" }
+f header_of(res: Response, name: string): string = match res.header(name) { Option::Some(value) => value, Option::None => "-" }
 
 f shown(r: Result<Response, HttpError>): string = match r {
-  Result::Ok { value } =>
+  Result::Ok(value) =>
     "${value.status} encoding=${header_of(value, "content-encoding")} vary=${value.header_values("vary").join(",")} length=${header_of(value, "content-length")} body=${value.body.length()} bytes, " + (if header_of(value, "content-encoding") == "gzip" { "gzipped" } else { "starts " + value.body.slice(0, 12).to_text_lossy() }),
-  Result::Err { error } => "error: ${error.message()}",
+  Result::Err(error) => "error: ${error.message()}",
 }
 
 let listener = listen("127.0.0.1:0").await?
@@ -27,7 +27,7 @@ let serving = Server {}
   .get("/png", f (req: Request) = send(200, long.to_bytes(), "image/png"))
   .get("/encoded", f (req: Request) = text(200, long).with_header("content-encoding", "br"))
   .get("/vary", f (req: Request) = text(200, long).with_header("vary", "cookie"))
-  .get("/accepts", f (req: Request) = text(200, match req.header("accept-encoding") { Option::Some { value } => value, Option::None => "nothing" }))
+  .get("/accepts", f (req: Request) = text(200, match req.header("accept-encoding") { Option::Some(value) => value, Option::None => "nothing" }))
   .after(gzip)
   .listen_on(listener)
 
@@ -41,15 +41,15 @@ print(shown(client.get("/short").await))
 print(shown(client.get("/png").await))
 print(shown(client.get("/vary").await))
 print(shown(client.get("/accepts").await))
-match client.get("/long").await { Result::Ok { value } => print(value.body.to_text_lossy() == long), Result::Err { error } => print(error.message()) }
+match client.get("/long").await { Result::Ok(value) => print(value.body.to_text_lossy() == long), Result::Err(error) => print(error.message()) }
 
 print("-- one that doesn't")
 print(shown(raw.get("/long").await))
 print(shown(raw.get("/accepts").await))
 print(shown(raw.with_header("accept-encoding", "gzip").get("/long").await))
 match raw.with_header("accept-encoding", "gzip").get("/long").await {
-  Result::Ok { value } => print(match Gzip::decompress(value.body) { Result::Ok { value: plain } => plain.to_text_lossy() == long, Result::Err { error } => false }),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(match Gzip::decompress(value.body) { Result::Ok(plain) => plain.to_text_lossy() == long, Result::Err(error) => false }),
+  Result::Err(error) => print(error.message()),
 }
 // The client's own `accept-encoding` is sent as it is, and what comes back left alone.
 print(shown(client.with_header("accept-encoding", "gzip").get("/long").await))
@@ -61,8 +61,8 @@ let handle = Server {}.get("/", f (req: Request) = text(200, long)).after(gzip).
 f encoding_for(accept: string): Task<string> = {
   let headers = if accept == "" { [] } else { [Pair { name: "accept-encoding", value: accept }] }
   match handle(Request { method: "GET", target: "/", path: "/", query: [], headers, body: b"", params: [], remote: "test" }).await {
-    Result::Ok { value } => "'" + accept + "': " + header_of(value, "content-encoding"),
-    Result::Err { error } => error.message(),
+    Result::Ok(value) => "'" + accept + "': " + header_of(value, "content-encoding"),
+    Result::Err(error) => error.message(),
   }
 }
 for accept in ["", "gzip", "GZIP", "deflate, gzip;q=0.5", "gzip;q=0", "gzip; q=0.0", "br", "*", "*;q=0", "x-gzip", "identity"] {
@@ -75,7 +75,7 @@ f reply_once(listener: Listener, body: bytes) {
   let conn = listener.accept().await?
   let asked = while true |""| |line| {
     match conn.read_line().await? {
-      Option::Some { value } => if value == "" { break line } else { value },
+      Option::Some(value) => if value == "" { break line } else { value },
       Option::None => break line,
     }
   }

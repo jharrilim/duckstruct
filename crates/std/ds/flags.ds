@@ -143,7 +143,7 @@ f __with(r: __Reading, at: i32, counts: Map<string, number>, texts: Map<string, 
   __Reading { at, counts, texts, numbers, lists, rest, only_rest, command: r.command, error: r.error }
 
 f __failed(r: __Reading, error: FlagError): __Reading =
-  __Reading { at: r.at, counts: r.counts, texts: r.texts, numbers: r.numbers, lists: r.lists, rest: r.rest, only_rest: r.only_rest, command: r.command, error: Option::Some { value: error } }
+  __Reading { at: r.at, counts: r.counts, texts: r.texts, numbers: r.numbers, lists: r.lists, rest: r.rest, only_rest: r.only_rest, command: r.command, error: Option::Some(error) }
 
 f __moved(r: __Reading, at: i32): __Reading =
   __with(r, at, r.counts, r.texts, r.numbers, r.lists, r.rest, r.only_rest)
@@ -163,12 +163,12 @@ f __parse(flags: Flags, args: [string]): Result<Parsed, FlagError> = {
   }
   let read = while r.at < n && (r.error is Option::None) && (r.command is Option::None) |start| |r| __step(flags, args, r)
   match read.error {
-    Option::Some { value } => Result::Err { error: value },
+    Option::Some(value) => Result::Err(value),
     Option::None =>
-      if flags.commands.length() > 0 && read.command is Option::None { Result::Err { error: FlagError::NoCommand {} } }
+      if flags.commands.length() > 0 && read.command is Option::None { Result::Err(FlagError::NoCommand {}) }
       else {
-        Result::Ok {
-          value: Parsed {
+        Result::Ok(
+          Parsed {
             specs: flags.specs,
             rest_name: flags.rest,
             counts: read.counts,
@@ -178,7 +178,7 @@ f __parse(flags: Flags, args: [string]): Result<Parsed, FlagError> = {
             rest: read.rest,
             command: read.command,
           },
-        }
+        )
       },
   }
 }
@@ -197,8 +197,8 @@ f __step(flags: Flags, args: [string], r: __Reading): __Reading = {
 f __positional(flags: Flags, args: [string], r: __Reading, a: string): __Reading =
   if flags.commands.length() > 0 && r.rest.length() == 0 {
     match flags.commands.find(f(c) = c.name == a) {
-      Option::Some { value } => match value.flags.parse(args.slice(r.at + 1, args.length())) {
-        Result::Ok { value: parsed } => __Reading {
+      Option::Some(value) => match value.flags.parse(args.slice(r.at + 1, args.length())) {
+        Result::Ok(parsed) => __Reading {
           at: args.length(),
           counts: r.counts,
           texts: r.texts,
@@ -206,10 +206,10 @@ f __positional(flags: Flags, args: [string], r: __Reading, a: string): __Reading
           lists: r.lists,
           rest: r.rest,
           only_rest: r.only_rest,
-          command: Option::Some { value: Command { name: a, flags: parsed } },
+          command: Option::Some(Command { name: a, flags: parsed }),
           error: r.error,
         },
-        Result::Err { error } => __failed(r, error),
+        Result::Err(error) => __failed(r, error),
       },
       Option::None => __failed(r, FlagError::Unexpected { arg: a }),
     }
@@ -226,7 +226,7 @@ f __long(flags: Flags, args: [string], r: __Reading, a: string): __Reading = {
     Option::None =>
       if name == "help" { __failed(r, FlagError::Help { text: __help(flags) }) }
       else { __failed(r, FlagError::Unknown { flag: "--" + name }) },
-    Option::Some { value } =>
+    Option::Some(value) =>
       if value.kind == 0 {
         if eq >= 0 { __failed(r, FlagError::NoValue { flag: "--" + name }) }
         else { __set(__moved(r, r.at + 1), value, "--" + name, "") }
@@ -251,7 +251,7 @@ f __shorts(flags: Flags, args: [string], r: __Reading, a: string): __Reading = {
         at: s.at + 1,
         done: true,
       },
-      Option::Some { value } =>
+      Option::Some(value) =>
         if value.kind == 0 { __Shorts { reading: __set(s.reading, value, "-" + c, ""), at: s.at + 1, done: false } }
         else if s.at + 1 < letters.length() {
           __Shorts { reading: __set(s.reading, value, "-" + c, letters.slice(s.at + 1, letters.length()).join("")), at: letters.length(), done: true }
@@ -271,7 +271,7 @@ f __set(r: __Reading, spec: __Spec, flag: string, value: string): __Reading =
   else if spec.kind == 1 { __with(r, r.at, r.counts, r.texts.set(spec.name, value), r.numbers, r.lists, r.rest, r.only_rest) }
   else if spec.kind == 2 {
     match value.to_number() {
-      Option::Some { value: number } => __with(r, r.at, r.counts, r.texts, r.numbers.set(spec.name, number), r.lists, r.rest, r.only_rest),
+      Option::Some(number) => __with(r, r.at, r.counts, r.texts, r.numbers.set(spec.name, number), r.lists, r.rest, r.only_rest),
       Option::None => __failed(r, FlagError::NotANumber { flag, value }),
     }
   }

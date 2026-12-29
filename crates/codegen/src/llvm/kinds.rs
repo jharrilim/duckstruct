@@ -788,7 +788,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       .iter()
       .map(|(n, t)| self.kind_from_ty(t).map(|k| (n.clone(), k)))
       .collect::<Option<Vec<_>>>()?;
-    fields.sort_by(|a, b| a.0.cmp(&b.0));
+    fields.sort_by(|a, b| field_order(&a.0, &b.0));
     Some(Kind::Object(self.intern_shape(Shape {
       name: Some(name.to_string()),
       fields,

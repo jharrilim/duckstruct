@@ -12,7 +12,7 @@ print(b[1])
 print(for x in b { match x { T::N { v } => "n" + v, T::P => "p", T::S { s } => s } })
 print([T::P, T::P].set(1, T::N { v: 1 }))
 print([(1, T::P)].push((n, T::N { v: n })))
-print([Option::None].push(Option::Some { value: n }))
+print([Option::None].push(Option::Some(n)))
 let m = ["a": T::P]
 print(m.set("b", T::N { v: 1 }))
 print(for i in 0..n + 1 |[T::P]| |acc| { acc.push(token(i + 1)) })

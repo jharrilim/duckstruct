@@ -11,7 +11,7 @@ let none = "x".slice(0, 0)
 // A standard library module's functions and types.
 print(url::decode("a%20b" + none))
 let parsed: Result<url::Url, url::UrlError> = url::parse("http://example.com/p" + none)
-print(match parsed { Result::Ok { value } => value.host, Result::Err { error } => error.message() })
+print(match parsed { Result::Ok(value) => value.host, Result::Err(error) => error.message() })
 print(url::encode_query([url::Pair { name: "q", value: "a b" + none }]))
 
 // Renamed: called by the name it has here.

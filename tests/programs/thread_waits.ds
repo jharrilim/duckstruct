@@ -12,10 +12,10 @@ struct Problem { why: string }
 
 f after(ms: number, name: string): Task<string> = { sleep(ms).await; name }
 f open_for(ms: number, name: string): Task<string> = with let d = (Door { name }) { after(ms, name).await }
-f fails(ms: number): Task<Result<string, Problem>> = { sleep(ms).await; Result::Err { error: Problem { why: "it broke" } } }
-f fine(ms: number, name: string): Task<Result<string, Problem>> = Result::Ok { value: open_for(ms, name).await }
+f fails(ms: number): Task<Result<string, Problem>> = { sleep(ms).await; Result::Err(Problem { why: "it broke" }) }
+f fine(ms: number, name: string): Task<Result<string, Problem>> = Result::Ok(open_for(ms, name).await)
 f next(from: Channel<string>): Task<string> = match from.recv().await {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "nothing",
 }
 // Waits as many times as it's deep.
@@ -34,8 +34,8 @@ f main() = {
   print("race, within and group")
   print(thread(f(stop) = race([open_for(30000, "slow"), after(5, "quick")]).await).await)
   print(thread(f(stop) = match within(20, open_for(30000, "late")).await {
-    Result::Ok { value } => value,
-    Result::Err { error } => error.message(),
+    Result::Ok(value) => value,
+    Result::Err(error) => error.message(),
   }).await)
   print(thread(f(stop) = group(f(g: Group<Problem>) {
     g.start(fine(30000, "beside it"))
@@ -57,12 +57,12 @@ f main() = {
   let silent: Channel<string> = channel()
   let waits = thread(f(stop) = with let d = (Door { name: "a channel" }) {
     begun.send("begun again")
-    match silent.recv().await { Option::Some { value } => value, Option::None => "never" }
+    match silent.recv().await { Option::Some(value) => value, Option::None => "never" }
   })
   print(next(begun).await)
   match within(20, waits).await {
-    Result::Ok { value } => print(value),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value),
+    Result::Err(error) => print(error.message()),
   }
 
   print("what's left is finished first")

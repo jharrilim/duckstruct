@@ -85,7 +85,7 @@ print((press.threshold.value, press.ratio.value, press.knee.value, press.reducti
 let late = ctx.create_delay(2)
 late.delay_time.value = 1
 let shape = ctx.create_wave_shaper()
-shape.curve = Option::Some { value: [-1.0, 0, 1] }
+shape.curve = Option::Some([-1.0, 0, 1])
 shape.oversample = "2x"
 print((late.delay_time.max_value, shape.curve, shape.oversample))
 let around = ctx.create_panner()
@@ -143,6 +143,6 @@ let file = (for i in 0..(hex.length() / 2) {
 let decoded = (await ctx.decode_audio_data(file))?
 print((decoded.length, loud(decoded.get_channel_data(0))))
 print(match await ctx.decode_audio_data("not a sound".to_bytes()) {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   _ => "a sound",
 })

@@ -11,11 +11,11 @@ print((
   here.get_configuration().bundle_policy,
 ))
 here.onicecandidate = f(e) = match e.candidate {
-  Option::Some { value } => { let _ = there.add_ice_candidate(value) },
+  Option::Some(value) => { let _ = there.add_ice_candidate(value) },
   Option::None => {},
 }
 there.onicecandidate = f(e) = match e.candidate {
-  Option::Some { value } => { let _ = here.add_ice_candidate(value) },
+  Option::Some(value) => { let _ = here.add_ice_candidate(value) },
   Option::None => {},
 }
 

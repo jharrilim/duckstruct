@@ -323,7 +323,7 @@ f __svg(c: Chart): string = {
   // The x axis: bands for labels, or numbers.
   let bands = if categories {
     match c.series.find(f(s) = s is Series::Bar) {
-      Option::Some { value } => match value { Series::Bar { name, labels, values } => labels, _ => [] },
+      Option::Some(value) => match value { Series::Bar { name, labels, values } => labels, _ => [] },
       Option::None => [],
     }
   } else { [] }
@@ -367,7 +367,7 @@ f __svg(c: Chart): string = {
     out + match s.1 {
       Series::Bar { name, labels, values } => {
         let at = (for t in bar_series.enumerate() where __name(t.1) == name { t.0 }).first()
-        let slot = match at { Option::Some { value } => value, Option::None => 0 }
+        let slot = match at { Option::Some(value) => value, Option::None => 0 }
         for v in values.enumerate() where v.1 == v.1 && v.0 < bands.length() |""| |acc| {
           let x = left + band * (v.0 as f64) + (band - group_width) / 2.0 + (slot as f64) * (bar_width + 2.0)
           acc + __bar(x, bar_width, baseline, y_at(v.1), colour, (if name == "" { "" } else { name + ", " }) + labels[v.0] + ": " + v.1)

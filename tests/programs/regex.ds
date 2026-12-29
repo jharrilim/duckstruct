@@ -4,14 +4,14 @@ use regex::{ Regex, Match }
 
 struct Input { log: string, words: string, dates: string, duck: string, pattern: string }
 let input = match Input::decode("{\"log\": \"ok\\nTODO fix\\nTODOS later\\nok TODO\", \"words\": \"the cat  sat\", \"dates\": \"from 2024-05-06 to 1999-12-31\", \"duck\": \"Ünïcödé 🦆 École école\", \"pattern\": \"(\\\\w+)@(\\\\w+)\\\\.com\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { log: "", words: "", dates: "", duck: "", pattern: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { log: "", words: "", dates: "", duck: "", pattern: "" },
 }
 
-f groups(m: Match) = (for g in m.groups match g { Option::Some { value } => "'" + value + "'", Option::None => "-" }).join(",")
+f groups(m: Match) = (for g in m.groups match g { Option::Some(value) => "'" + value + "'", Option::None => "-" }).join(",")
 
 f show(found: Option<Match>) = match found {
-  Option::Some { value } => print(value.start + ".." + value.end + " '" + value.text + "' [" + groups(value) + "]"),
+  Option::Some(value) => print(value.start + ".." + value.end + " '" + value.text + "' [" + groups(value) + "]"),
   Option::None => print("no match"),
 }
 
@@ -19,8 +19,8 @@ f all(ms: [Match]) = print((for m in ms m.start + ":" + m.text).join(" | "))
 
 // A compiled pattern, used for each line.
 match Regex::compile("\\bTODO\\b") {
-  Result::Ok { value } => for line in input.log.split("\n") where value.is_match(line) print("found: " + line),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => for line in input.log.split("\n") where value.is_match(line) print("found: " + line),
+  Result::Err(error) => print(error.message()),
 }
 
 // Groups: one that takes no part is `Option::None`; leftmost, then as the pattern prefers.
@@ -74,10 +74,10 @@ print(input.duck.slice(8, 9))
 
 // A pattern read as the program runs.
 match Regex::compile(input.pattern) {
-  Result::Ok { value } => print(value.replace_all("ada@duck.com, bo@pond.com", "$2:$1")),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.replace_all("ada@duck.com, bo@pond.com", "$2:$1")),
+  Result::Err(error) => print(error.message()),
 }
 match Regex::compile(input.pattern + "(") {
-  Result::Ok { value } => print("compiled?"),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print("compiled?"),
+  Result::Err(error) => print(error.message()),
 }

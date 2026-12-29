@@ -156,7 +156,7 @@ let style = document.create_element("style")
 style.text_content = "p { margin: 1px }"
 document.head.expect("one").append(style)
 match style.sheet.expect("one").css_rules.item(0) {
-  Option::Some { value: CSSStyleRule rule } => {
+  Option::Some(CSSStyleRule rule) => {
     rule.style_map.set("margin-top", CSS::px(7))
     print((rule.style.margin_top, rule.style_map.get_all("margin-top").length()))
   },

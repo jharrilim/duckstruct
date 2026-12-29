@@ -6,8 +6,8 @@ use with::{ var }
 // Read when the program runs, so the checker can't work the rest out.
 struct Input { n: number }
 let this = match Input::decode("{\"n\": 3}") {
-  Result::Ok { value } => value.n,
-  Result::Err { error } => 0,
+  Result::Ok(value) => value.n,
+  Result::Err(error) => 0,
 }
 print(this)
 

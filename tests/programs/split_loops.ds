@@ -86,10 +86,10 @@ print(until(input.text, "bc"))
 print(until(input.text, "none"))
 f sum(text: string) {
   let total = for p in text.split(",") |0.0| |acc| acc + p.to_number()?
-  Option::Some { value: "" + total }
+  Option::Some("" + total)
 }
 for text in ["1,2,3" + input.none, "1,two,3" + input.none] {
-  match sum(text) { Option::Some { value } => print(value), Option::None => print("not numbers") }
+  match sum(text) { Option::Some(value) => print(value), Option::None => print("not numbers") }
 }
 
 // Names at the top level: used once, by a function too, and more than once.

@@ -29,7 +29,7 @@ print(size_of(circle))
 // The top level waits, so the program runs inside an async function.
 f fetch(text: string | Task<string>) = parse(text.await)
 let text = match fetch("missing").await {
-  Result::Ok { value } => "parsed",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "parsed",
+  Result::Err(error) => error.message(),
 }
 print(text)

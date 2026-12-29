@@ -6,12 +6,12 @@ use birds::{ Bird, Book }
 // The birds, or why there are none. `so_far` is told how many bytes have come.
 pub f fetched(url: string, so_far: f(i32)): Task<Result<[Bird], string>> {
   match await window.fetch(url) {
-    Result::Ok { value } => if value.ok {
+    Result::Ok(value) => if value.ok {
       await read(value, so_far)
     } else {
-      Result::Err { error: "the server answered ${value.status}" }
+      Result::Err("the server answered ${value.status}")
     },
-    Result::Err { error } => Result::Err { error: error.message() },
+    Result::Err(error) => Result::Err(error.message()),
   }
 }
 
@@ -21,7 +21,7 @@ f read(answer: Response, so_far: f(i32)): Task<Result<[Bird], string>> {
   let decoder = TextDecoder::new()
   let (text, _) = while true |("", 0)| |(text, size)| {
     match await reader.read() {
-      Result::Ok { value: part } => match part.value {
+      Result::Ok(part) => match part.value {
         bytes some => {
           so_far(size + some.length())
           (text + decoder.decode(some, { stream: true }), size + some.length())
@@ -32,7 +32,7 @@ f read(answer: Response, so_far: f(i32)): Task<Result<[Bird], string>> {
     }
   }
   match Book::decode(text) {
-    Result::Ok { value } => Result::Ok { value: value.birds },
-    Result::Err { error } => Result::Err { error: error.message() },
+    Result::Ok(value) => Result::Ok(value.birds),
+    Result::Err(error) => Result::Err(error.message()),
   }
 }

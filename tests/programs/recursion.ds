@@ -12,8 +12,8 @@ print(fact(5))
 
 struct Input { five: number, ten: number }
 let { five, ten } = match Input::decode("{\"five\": 5, \"ten\": 10}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { five: 0, ten: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { five: 0, ten: 0 },
 }
 show(ten)
 print(fact(five))

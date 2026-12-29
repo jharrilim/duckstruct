@@ -363,7 +363,7 @@ doesn't start with `t`. It takes `t` off once.
 
 ```duckstruct
 f unquoted(s: string) = match s.strip_prefix("'") {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => s,
 }
 
@@ -411,7 +411,7 @@ numbers too), and an exponent or none (`e` or `E`, a sign or none, digits). Anyt
 
 ```duckstruct
 f add_one(s: string) = match s.to_number() {
-  Option::Some { value } => "" + (value + 1),
+  Option::Some(value) => "" + (value + 1),
   Option::None => s + " isn't a number",
 }
 

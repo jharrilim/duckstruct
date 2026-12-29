@@ -94,7 +94,7 @@ impl Rational {
   f from_decimal(n: Decimal): Rational = __ratio(__units(n), BigInt::of(10).pow(n.places()))
   // The number a float is written as, as `Decimal::from_f64` has it: 1/10 for `0.1`.
   f from_f64(x: f64): Option<Rational> = match Decimal::from_f64(x) {
-    Option::Some { value } => Option::Some { value: Rational::from_decimal(value) },
+    Option::Some(value) => Option::Some(Rational::from_decimal(value)),
     Option::None => Option::None,
   }
 
@@ -103,19 +103,19 @@ impl Rational {
     let bar = text.index_of("/")
     if bar < 0 {
       match Decimal::parse(text) {
-        Result::Ok { value } => Result::Ok { value: Rational::from_decimal(value) },
-        Result::Err { error } => Result::Err { error: RationalError { reason: error.reason, at: error.at } },
+        Result::Ok(value) => Result::Ok(Rational::from_decimal(value)),
+        Result::Err(error) => Result::Err(RationalError { reason: error.reason, at: error.at }),
       }
     }
     else {
       let signed = text.starts_with("-") || text.starts_with("+")
       let start = if signed { 1 } else { 0 }
       match (__whole(text.slice(start, bar), start), __whole(text.slice(bar + 1), bar + 1)) {
-        (Result::Err { error }, _) => Result::Err { error },
-        (_, Result::Err { error }) => Result::Err { error },
-        (Result::Ok { value: top }, Result::Ok { value: bottom }) =>
-          if bottom.sign() == 0 { Result::Err { error: RationalError { reason: "the denominator is 0", at: bar + 1 } } }
-          else { Result::Ok { value: __ratio(if text.starts_with("-") { -top } else { top }, bottom) } },
+        (Result::Err(error), _) => Result::Err(error),
+        (_, Result::Err(error)) => Result::Err(error),
+        (Result::Ok(top), Result::Ok(bottom)) =>
+          if bottom.sign() == 0 { Result::Err(RationalError { reason: "the denominator is 0", at: bar + 1 }) }
+          else { Result::Ok(__ratio(if text.starts_with("-") { -top } else { top }, bottom)) },
       }
     }
   }
@@ -146,7 +146,7 @@ impl Rational {
   }
 
   // The number itself, when it's a whole one.
-  f to_big(self): Option<BigInt> = if __is_one(self.bottom) { Option::Some { value: self.top } } else { Option::None }
+  f to_big(self): Option<BigInt> = if __is_one(self.bottom) { Option::Some(self.top) } else { Option::None }
   f to_i64(self): Option<i64> = if __is_one(self.bottom) { self.top.to_i64() } else { Option::None }
   // The nearest there is.
   f to_f64(self): f64 = {
@@ -167,16 +167,16 @@ impl Rational {
 }
 
 f __whole(text: string, at: i32): Result<BigInt, RationalError> =
-  if text.starts_with("-") { Result::Err { error: RationalError { reason: "`-` isn't a digit", at } } }
+  if text.starts_with("-") { Result::Err(RationalError { reason: "`-` isn't a digit", at }) }
   else {
     match BigInt::parse(text) {
-      Result::Ok { value } => Result::Ok { value },
-      Result::Err { error } => Result::Err {
-        error: RationalError {
-          reason: match text.chars().get(error.at) { Option::Some { value } => "`" + value + "` isn't a digit", Option::None => "a digit is missing" },
+      Result::Ok(value) => Result::Ok(value),
+      Result::Err(error) => Result::Err(
+        RationalError {
+          reason: match text.chars().get(error.at) { Option::Some(value) => "`" + value + "` isn't a digit", Option::None => "a digit is missing" },
           at: at + error.at,
         },
-      },
+      ),
     }
   }
 

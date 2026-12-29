@@ -27,7 +27,7 @@ let canvas = document.create_element("canvas")
 canvas.width = 2
 canvas.height = 1
 match canvas.get_context("2d") {
-  Option::Some { value: CanvasRenderingContext2D c } => {
+  Option::Some(CanvasRenderingContext2D c) => {
     c.put_image_data(pixels, 0, 0)
     print(c.get_image_data(1, 0, 1, 1).data.to_hex())
     c.fill_style = "lime"
@@ -68,8 +68,8 @@ print(URLSearchParams::new([("a", "1"), ("b", "2")]).to_string())
 // A reader's result may be text or bytes.
 let reader = FileReader::new()
 reader.onload = f(e) = match reader.result {
-  Option::Some { value: bytes b } => print(b.to_hex()),
-  Option::Some { value: string s } => print(s),
+  Option::Some(bytes b) => print(b.to_hex()),
+  Option::Some(string s) => print(s),
   _ => print("nothing"),
 }
 reader.read_as_array_buffer(Blob::new(["abc"]))

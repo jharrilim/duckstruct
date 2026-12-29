@@ -134,14 +134,14 @@ there's no garbage collector.
 
 ```duckstruct
 f parse(s: string): Result<number, string> = match s.to_number() {
-  Option::Some { value } => Result::Ok { value },
-  Option::None => Result::Err { error: "not a number: " + s },
+  Option::Some(value) => Result::Ok(value),
+  Option::None => Result::Err("not a number: " + s),
 }
 
 f area(w, h) = parse(w)? * parse(h)?
 
-print(area("3", "4"))      // Result::Ok { value: 12 }
-print(area("3", "tall"))   // Result::Err { error: "not a number: tall" }
+print(area("3", "4"))      // Result::Ok(12)
+print(area("3", "tall"))   // Result::Err("not a number: tall")
 ```
 
 `area` has no annotations: its result is a `Result` because it uses `?`, with whatever

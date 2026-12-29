@@ -526,7 +526,7 @@ impl TyCheck {
             declared.written(),
             body_ty.written()
           ));
-        // `f() { a()?; Result::Ok { value: 1 } }`: with a `?`, what comes last is wrapped.
+        // `f() { a()?; Result::Ok(1) }`: with a `?`, what comes last is wrapped.
         if self.ty_db.contains_try(&body_idx) {
           if let Some(part) = self.wrapped_twice(&body_ty, &declared, module_map) {
             d = d.with_help(format!(

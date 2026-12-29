@@ -2,8 +2,8 @@
 // from it, and call the type's other methods, whichever impl they're in.
 struct Input { n: i32 }
 let input = match Input::decode("{\"n\": 0}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 100 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 100 },
 }
 struct Item { id: i32, done: boolean }
 struct Bag { n: i32, xs: [Item] }

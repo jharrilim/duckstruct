@@ -535,7 +535,7 @@ test "it's white while the space bar is held" {
   win.send(Event::KeyDown { key: Key::Char { c: " " }, held: Modifiers::none(), repeat: false })
   frame(win)
   match win.shown() {
-    Option::Some { value } => assert(value.rgba[0] == 255),
+    Option::Some(value) => assert(value.rgba[0] == 255),
     Option::None => assert(false),
   }
 }
@@ -827,8 +827,8 @@ of either.
 use window::{ Window }
 
 match Window::open("Ducks", 640, 480) {
-  Result::Ok { value: win } => print(win.size()),
-  Result::Err { error } => print(error.message()),   // e.g. No available video device
+  Result::Ok(win) => print(win.size()),
+  Result::Err(error) => print(error.message()),   // e.g. No available video device
 }
 ```
 
@@ -944,7 +944,7 @@ for e in win.events() match e {
   Event::PadDisconnected => pause(),
   _ => {},
 }
-let push = match win.gamepads().first() { Option::Some { value } => value.left.x, Option::None => 0.0 }
+let push = match win.gamepads().first() { Option::Some(value) => value.left.x, Option::None => 0.0 }
 ```
 
 - **Its number** is the first, from 1, that no other had when it was connected. So one whose batteries are changed has the number it had, if no other came meanwhile, and a game for two can go by it.

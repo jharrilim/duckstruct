@@ -12,9 +12,9 @@ let n = with let d = open("a") {
 print(n)
 
 f tries(x: number): Result<number, string> = if x > 1 {
-  Result::Ok { value: x }
+  Result::Ok(x)
 } else {
-  Result::Err { error: "too small" }
+  Result::Err("too small")
 }
 f early(x: number) = with let d = open("b") {
   with let e = open("c") {
@@ -24,8 +24,8 @@ f early(x: number) = with let d = open("b") {
   }
 }
 f shown(r: Result<number, string>) = match r {
-  Result::Ok { value } => "ok ${value}",
-  Result::Err { error } => error,
+  Result::Ok(value) => "ok ${value}",
+  Result::Err(error) => error,
 }
 for x in [1, 5] { print(shown(early(x))) }
 

@@ -130,7 +130,7 @@ For a float that was worked out, such as 1.0 / 3.0, [`limit_denominator`](#ratio
 ```duckstruct
 use rational::{ Rational }
 
-print(Rational::from_f64(0.1))                                    // Option::Some { value: 1/10 }
+print(Rational::from_f64(0.1))                                    // Option::Some(1/10)
 print(Rational::parse("0.3333333333")?.limit_denominator(100))     // 1/3
 ```
 
@@ -287,7 +287,7 @@ Returns the number as a [`BigInt`](../big/#bigint), or `Option::None` when it is
 ```duckstruct
 use rational::{ Rational }
 
-print(Rational::of(6, 3).to_big())     // Option::Some { value: 2 }
+print(Rational::of(6, 3).to_big())     // Option::Some(2)
 print(Rational::of(1, 3).to_big())     // Option::None
 ```
 
@@ -336,7 +336,7 @@ Returns the number as an `i64`, or `Option::None` when it isn't whole or doesn't
 ```duckstruct
 use rational::{ Rational }
 
-print(Rational::of(6, 3).to_i64())     // Option::Some { value: 2 }
+print(Rational::of(6, 3).to_i64())     // Option::Some(2)
 print(Rational::of(1, 3).to_i64())     // Option::None
 ```
 
@@ -353,8 +353,8 @@ Says why text isn't a fraction. `reason` is what's wrong, and `at` is at which c
 use rational::{ Rational }
 
 match Rational::parse("1/0") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),     // the denominator is 0 at character 2
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),     // the denominator is 0 at character 2
 }
 ```
 

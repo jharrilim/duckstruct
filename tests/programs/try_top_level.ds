@@ -4,7 +4,7 @@ struct Missing { what: string }
 impl Error for Missing { f message(self) = "missing " + self.what }
 
 f find(key: string): Result<string, Missing> =
-  if key == "a" { Result::Ok { value: "found a" } } else { Result::Err { error: Missing { what: key } } }
+  if key == "a" { Result::Ok("found a") } else { Result::Err(Missing { what: key }) }
 
 print(find("a")?)
 print(find("b")?)

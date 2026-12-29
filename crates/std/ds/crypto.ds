@@ -76,7 +76,7 @@ pub f hash_password(password: string): Task<string> = {
 struct __Recipe { scrypt: boolean, a: i32, r: i32, p: i32, salt: bytes, hash: bytes }
 
 f __unreadable(why: string): Result<__Recipe, CryptoError> =
-  Result::Err { error: CryptoError { reason: "the stored password hash " + why } }
+  Result::Err(CryptoError { reason: "the stored password hash " + why })
 
 // The whole number `text` writes in at most `most` digits, or -1 when it writes something
 // else.
@@ -85,7 +85,7 @@ f __digits(text: string, most: i32): f64 = {
   if !digits { 0.0 - 1.0 }
   else {
     match text.to_number() {
-      Option::Some { value } => value as f64,
+      Option::Some(value) => value as f64,
       Option::None => 0.0 - 1.0,
     }
   }
@@ -102,8 +102,8 @@ f __whole(text: string): i32 = {
 // writes it; empty bytes when it isn't base64.
 f __base64(text: string): bytes =
   match __base64_decode(text.replace(".", "+")) {
-    Result::Ok { value } => value,
-    Result::Err { error } => b"",
+    Result::Ok(value) => value,
+    Result::Err(error) => b"",
   }
 
 // The bytes hex text writes, in either case; empty bytes when it isn't hex.
@@ -131,7 +131,7 @@ f __recipe(scrypt: boolean, a: i32, r: i32, p: i32, salt: bytes, hash: bytes): R
   else if scrypt && p > 16 { __unreadable("asks scrypt for a p above 16") }
   else if !scrypt && a < 1 { __unreadable("asks PBKDF2 for no iterations") }
   else if !scrypt && a > 10000000 { __unreadable("asks PBKDF2 for more than 10 million iterations") }
-  else { Result::Ok { value: __Recipe { scrypt, a, r, p, salt, hash } } }
+  else { Result::Ok(__Recipe { scrypt, a, r, p, salt, hash }) }
 
 // PHC's `$scrypt$ln=<log N>,r=<r>,p=<p>$<salt>$<hash>`, as passlib and `hash_password`
 // write it.
@@ -188,14 +188,14 @@ f __read_stored(stored: string): Result<__Recipe, CryptoError> = {
 // are compared with `equal`. Slow on purpose, as the hash it checks against was.
 pub f verify_password(password: string, stored: string): Task<Result<boolean, CryptoError>> = {
   match __read_stored(stored) {
-    Result::Err { error } => Result::Err { error },
-    Result::Ok { value } => {
+    Result::Err(error) => Result::Err(error),
+    Result::Ok(value) => {
       let got = if value.scrypt {
         await scrypt(password.to_bytes(), value.salt, Scrypt { log_n: value.a, r: value.r, p: value.p }, value.hash.length())
       } else {
         await pbkdf2_sha256(password.to_bytes(), value.salt, value.a, value.hash.length())
       }
-      Result::Ok { value: equal(got, value.hash) }
+      Result::Ok(equal(got, value.hash))
     },
   }
 }
@@ -225,7 +225,7 @@ pub f sign_token(payload: string, secret: bytes, purpose: string = ""): string =
   body + "." + __base64_encode(__token_mac(body, secret, purpose), url = true, padding = false)
 }
 
-f __bad_token(reason: string): Result<string, TokenError> = Result::Err { error: TokenError { reason } }
+f __bad_token(reason: string): Result<string, TokenError> = Result::Err(TokenError { reason })
 
 // The payload of a token `sign_token` made with `secret` and `purpose`, or `Err` when its
 // signature doesn't match, it isn't a token, or it was signed more than `max_age` seconds
@@ -234,20 +234,20 @@ pub f verify_token(token: string, secret: bytes, max_age: number = -1, purpose: 
   let parts = token.split(".")
   if parts.length() != 3 { __bad_token("not a signed token") }
   else {
-    let mac = match __base64_decode(parts[2], url = true) { Result::Ok { value } => value, Result::Err { error } => b"" }
+    let mac = match __base64_decode(parts[2], url = true) { Result::Ok(value) => value, Result::Err(error) => b"" }
     let seconds = __digits(parts[1], 15)
     if !equal(mac, __token_mac(parts[0] + "." + parts[1], secret, purpose)) { __bad_token("the token's signature doesn't match") }
     else if seconds < 0.0 { __bad_token("not a signed token") }
     else if max_age >= 0 && __now() / 1000.0 - seconds > max_age {
-      Result::Err { error: TokenError { reason: "the token is more than " + max_age + " seconds old", expired: true } }
+      Result::Err(TokenError { reason: "the token is more than " + max_age + " seconds old", expired: true })
     }
     else {
       match __base64_decode(parts[0], url = true) {
-        Result::Ok { value } => match value.to_text() {
-          Result::Ok { value } => Result::Ok { value },
-          Result::Err { error } => __bad_token("not a signed token"),
+        Result::Ok(value) => match value.to_text() {
+          Result::Ok(value) => Result::Ok(value),
+          Result::Err(error) => __bad_token("not a signed token"),
         },
-        Result::Err { error } => __bad_token("not a signed token"),
+        Result::Err(error) => __bad_token("not a signed token"),
       }
     }
   }

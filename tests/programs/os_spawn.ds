@@ -9,12 +9,12 @@ f how(e: Exit): string = match e {
   Exit::Signal { name } => name,
 }
 f line(r: Result<Option<string>, ProcessError>): string = match r {
-  Result::Ok { value } => match value { Option::Some { value } => "line: " + value, Option::None => "the end" },
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => match value { Option::Some(value) => "line: " + value, Option::None => "the end" },
+  Result::Err(error) => "error: " + error.message(),
 }
 f ended(r: Result<Exit, ProcessError>): string = match r {
-  Result::Ok { value } => how(value),
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => how(value),
+  Result::Err(error) => "error: " + error.message(),
 }
 
 print("-- lines as they come")
@@ -35,7 +35,7 @@ with let c = spawn("sh", ["-c", "while read line; do echo \"you said $line\"; do
   c.close_write().await?
   print(line(c.read_line().await))
   print(line(c.read_line().await))
-  print(match c.write_text("more").await { Result::Ok { value } => "written", Result::Err { error } => error.message() })
+  print(match c.write_text("more").await { Result::Ok(value) => "written", Result::Err(error) => error.message() })
   print(ended(c.wait().await))
 }
 
@@ -44,10 +44,10 @@ with let c = spawn("sh", ["-c", "echo out; echo err >&2; printf 'the rest' >&2"]
   print(line(c.stderr().read_line().await))
   print(c.stderr().read_to_end().await?.to_text_lossy())
   match c.read().await? {
-    Option::Some { value } => print(value.to_text_lossy().trim()),
+    Option::Some(value) => print(value.to_text_lossy().trim()),
     Option::None => print("nothing"),
   }
-  print(match c.read().await? { Option::Some { value } => "more", Option::None => "the end" })
+  print(match c.read().await? { Option::Some(value) => "more", Option::None => "the end" })
 }
 
 print("-- streams that aren't pipes")
@@ -55,7 +55,7 @@ with let c = spawn("sh", ["-c", "cat; echo to our own"], stdout=Stdio::Inherit)?
   print(ended(c.wait().await))
   print(line(c.read_line().await))
   print(line(c.stderr().read_line().await))
-  print(match c.write_text("a").await { Result::Ok { value } => "written", Result::Err { error } => error.message() })
+  print(match c.write_text("a").await { Result::Ok(value) => "written", Result::Err(error) => error.message() })
 }
 with let c = spawn("sh", ["-c", "echo nowhere; echo nowhere >&2"], stdout=Stdio::Null, stderr=Stdio::Null)? {
   print(ended(c.wait().await))
@@ -95,7 +95,7 @@ print(run("sh", ["-c", gone]).await?.text().trim())
 
 print("-- waiting no longer than")
 with let c = spawn("sh", ["-c", "sleep 0.5; echo late"])? {
-  print(match within(50, c.read_line()).await { Result::Ok { value } => line(value), Result::Err { error } => error.message() })
+  print(match within(50, c.read_line()).await { Result::Ok(value) => line(value), Result::Err(error) => error.message() })
   // What was cancelled took nothing.
   print(line(c.read_line().await))
 }
@@ -109,6 +109,6 @@ with let c = spawn("sh", ["-c", "cat; exit 6"], stdin=Stdio::Pipe)? {
 }
 
 match spawn("surely-not-there") {
-  Result::Ok { value } => print(value.close()),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.close()),
+  Result::Err(error) => print(error.message()),
 }

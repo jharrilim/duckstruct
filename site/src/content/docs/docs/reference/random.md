@@ -23,7 +23,7 @@ print(salt.to_hex())                   // e.g. 9f2c4e0b7a1d83f6c5e2b9a04d7f1e38
 print(uuid())                          // e.g. 3b241101-e2bb-4255-8caf-4136c566a962
 print(int(1, 7))                       // a die: e.g. 4
 print(float() < 0.1)                   // true one time in ten
-print(choice(["red", "green"]))        // e.g. Option::Some { value: "green" }
+print(choice(["red", "green"]))        // e.g. Option::Some("green")
 print(shuffle([1, 2, 3, 4]))           // e.g. [3, 1, 4, 2]
 ```
 

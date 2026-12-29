@@ -926,17 +926,16 @@ impl Database {
     }
     if let ast::Stmt::VariableDef(def) = &ast {
       if let Some((span, literal)) = def.case_pattern() {
-        // Reported; its names are still bound, to the parts they'd read, so their uses
-        // aren't reported too.
-        let bad = self.exprs.alloc(Expr::BadPattern {
-          span,
-          problem: if literal {
-            PatternProblem::ValueInLet
-          } else {
-            PatternProblem::CanFailInLet
-          },
-        });
+        // Reported (but a tuple struct's, `Meters(x)`, only if the value may not be one); its
+        // names are still bound, to the parts they'd read, so their uses aren't reported too.
+        let problem = if literal {
+          PatternProblem::ValueInLet
+        } else {
+          PatternProblem::CanFailInLet
+        };
+        let is_pub = def.is_pub();
         let def = def.as_let_else();
+        let positional = matches!(def.destructure(), Some(ast::Pat::Tuple(_)));
         let pattern = self.lower_case_pattern(
           def.literals(),
           def.ty().map(Some),
@@ -945,7 +944,20 @@ impl Database {
           span,
         );
         let value = self.lower_expr(def.value());
-        let mut stmts = vec![Stmt::Expr(bad)];
+        let known = match (&pattern.binding, pattern.ty) {
+          (Some(var), Some(ty)) if positional => Some(CaseStep::Is {
+            var: var.clone(),
+            ty,
+            span,
+            positional,
+          }),
+          _ => None,
+        };
+        let mut stmts = Vec::new();
+        if known.is_none() {
+          let bad = self.exprs.alloc(Expr::BadPattern { span, problem });
+          stmts.push(Stmt::Expr(bad));
+        }
         match pattern.binding {
           Some(name) => stmts.push(Stmt::VariableDef {
             name,
@@ -957,6 +969,17 @@ impl Database {
             self.discarded.insert(value);
             stmts.push(Stmt::Expr(value));
           }
+        }
+        if let Some(known) = known {
+          stmts.push(self.untested(known, problem));
+          for step in pattern.steps {
+            let mut stmt = self.untested(step, PatternProblem::ValueInLet);
+            if let Stmt::VariableDef { name, pub_vis, .. } = &mut stmt {
+              *pub_vis = is_pub && !name.starts_with("__ds_");
+            }
+            stmts.push(stmt);
+          }
+          return stmts;
         }
         stmts.extend(pattern.steps.into_iter().filter_map(|step| match step {
           CaseStep::Let(stmt) => Some(stmt),
@@ -1277,21 +1300,42 @@ impl Database {
     );
     // A `let` has no next case to go to, so it can't test the value.
     for step in steps {
-      let span = match step {
-        CaseStep::Let(stmt) => {
-          stmts.push(stmt);
-          continue;
-        }
-        CaseStep::Equals { read, .. } => self.exprs[read].span(),
-        CaseStep::Is { span, .. } => span,
-      };
-      let bad = self.exprs.alloc(Expr::BadPattern {
-        span,
-        problem: PatternProblem::ValueInLet,
-      });
-      stmts.push(Stmt::Expr(bad));
+      stmts.push(self.untested(step, PatternProblem::ValueInLet));
     }
     stmts
+  }
+
+  /// A pattern's `step` as a statement, where there's no next case for a value that doesn't
+  /// match: a test is the error `problem`, but a tuple struct's (`Meters(x)`), which the
+  /// checker finds to always hold, or not.
+  fn untested(&mut self, step: CaseStep, problem: PatternProblem) -> Stmt {
+    let expr = match step {
+      CaseStep::Let(stmt) => return stmt,
+      CaseStep::Equals { read, .. } => Expr::BadPattern {
+        span: self.exprs[read].span(),
+        problem,
+      },
+      CaseStep::Is {
+        var,
+        ty,
+        span,
+        positional: true,
+      } => {
+        let read = self.exprs.alloc(Expr::PatternRead {
+          temp: var,
+          steps: Vec::new(),
+          span,
+        });
+        Expr::KnownAs {
+          read,
+          ty,
+          problem,
+          span,
+        }
+      }
+      CaseStep::Is { span, .. } => Expr::BadPattern { span, problem },
+    };
+    Stmt::Expr(self.exprs.alloc(expr))
   }
 
   fn bind_pattern(
@@ -1416,6 +1460,7 @@ impl Database {
           var: var.clone(),
           ty: TypeExpr::lower(typed.ty()),
           span: typed.span(),
+          positional: matches!(typed.inner(), Some(ast::Pat::Tuple(_))),
         });
         if let Some(inner) = typed.inner() {
           self.bind_pattern(&var, Vec::new(), &inner, span, pub_vis, out);
@@ -1847,7 +1892,9 @@ impl Database {
       // the body each start with a `let` per name in the pattern, reading its part, as a
       // destructuring `let` does. They're checked as two copies, and a mistake in the
       // pattern is one error (diagnostics at one spot are reported once).
-      Some(pat @ (ast::Pat::Object(_) | ast::Pat::Array(_) | ast::Pat::Tuple(_))) => {
+      Some(
+        pat @ (ast::Pat::Object(_) | ast::Pat::Array(_) | ast::Pat::Tuple(_) | ast::Pat::Typed(_)),
+      ) => {
         let temp = format!("__ds_for{}", self.destructure_count);
         self.destructure_count += 1;
         let span = ast.binding_span();
@@ -1906,19 +1953,7 @@ impl Database {
     self.bind_pattern(temp, Vec::new(), pat, span, false, &mut steps);
     let mut stmts = Vec::new();
     for step in steps {
-      let span = match step {
-        CaseStep::Let(stmt) => {
-          stmts.push(stmt);
-          continue;
-        }
-        CaseStep::Equals { read, .. } => self.exprs[read].span(),
-        CaseStep::Is { span, .. } => span,
-      };
-      let bad = self.exprs.alloc(Expr::BadPattern {
-        span,
-        problem: test,
-      });
-      stmts.push(Stmt::Expr(bad));
+      stmts.push(self.untested(step, test));
     }
     let expr_span = self.exprs[expr].span();
     stmts.push(Stmt::Expr(expr));
@@ -2035,7 +2070,7 @@ impl Database {
 
   /// A `match` case's pattern: a literal (`0`), or a type (`written_ty`, `None` when there's
   /// no place for one, as in `let x = ... else`) with a name or a pattern taking the value
-  /// apart (`number n`, `Option::Some { value }`). `_` and a literal have no type to test.
+  /// apart (`number n`, `Option::Some(value)`). `_` and a literal have no type to test.
   fn lower_case_pattern(
     &mut self,
     literals: Vec<ast::Expr>,
@@ -2831,6 +2866,15 @@ impl Database {
         struct_name.text_range(),
         format!("C struct `{}` has type parameters, which C's don't", name),
         "C lays out one struct of each name",
+      );
+      return None;
+    }
+    if let Some(field) = def.fields().find(|f| f.is_positional()) {
+      problem(
+        self,
+        field.span(),
+        format!("C struct `{}` has a field without a name", name),
+        "C's fields have names: write it `name: Type`, in braces",
       );
       return None;
     }

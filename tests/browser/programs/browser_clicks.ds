@@ -15,7 +15,7 @@ print("clicks: ${while true |0| |count| {
   if count == 3 { break count }
   button.click()
   match await clicks.recv() {
-    Option::Some { value } => count + value,
+    Option::Some(value) => count + value,
     Option::None => break count,
   }
 }}")

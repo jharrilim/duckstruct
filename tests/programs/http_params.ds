@@ -11,7 +11,7 @@ let a = Server {}
   .get("/users/:id/posts/:post", f (req: Request) = text(200, "post " + req.param("post") + " by " + req.param("id")))
   .get("/files/*", f (req: Request) = text(200, "file [" + req.param("*") + "]"))
   .get("/search", f (req: Request) = {
-    let q = match req.query_value("q") { Option::Some { value } => value, Option::None => "(none)" }
+    let q = match req.query_value("q") { Option::Some(value) => value, Option::None => "(none)" }
     let all = for p in req.query |""| |acc, i| acc + " " + p.name + "=" + p.value
     text(200, "search " + q + " |" + all)
   })
@@ -25,8 +25,8 @@ f request(path: string, query: [Pair]): Request =
   Request { method: "GET", target: path, path, query, headers: [], body: b"", params: [], remote: "test" }
 
 f show(req: Request) = match handle(req).await {
-  Result::Ok { value } => print(req.path + " -> " + value.status + " " + value.body.to_text_lossy()),
-  Result::Err { error } => print(req.path + " -> error " + error.message()),
+  Result::Ok(value) => print(req.path + " -> " + value.status + " " + value.body.to_text_lossy()),
+  Result::Err(error) => print(req.path + " -> error " + error.message()),
 }
 
 show(request("/users/7", [])).await

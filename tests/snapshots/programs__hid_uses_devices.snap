@@ -14,15 +14,15 @@ expression: run(&class)
 (HidError::Gone { device: "The last" }, "The last isn't connected")
 device 046d:ffff isn't connected
 [Usage { page: 1, id: 6 }, Usage { page: 65440, id: 1 }]
-Result::Ok { value: true }
+Result::Ok(true)
 1 hello
 (true, 300)
-Result::Err { error: HidError::Failed { device: "Echo  gadget 🦆", reason: "the device refused it" } }
+Result::Err(HidError::Failed { device: "Echo  gadget 🦆", reason: "the device refused it" })
 asked for 7 bytes of feature 2
 asked for 2 bytes of feature 3
 ("2 abcdef", "3 !")
-Result::Err { error: TookTooLong { ms: 20 } }
-("1 twice", Result::Ok { value: [Report { id: 1, data: b"twice" }] }, Result::Ok { value: [] })
-("Echo  gadget 🦆 isn't connected", "Echo  gadget 🦆 isn't connected", Result::Err { error: HidError::Gone { device: "Echo  gadget 🦆" } })
+Result::Err(TookTooLong { ms: 20 })
+("1 twice", Result::Ok([Report { id: 1, data: b"twice" }]), Result::Ok([]))
+("Echo  gadget 🦆 isn't connected", "Echo  gadget 🦆 isn't connected", Result::Err(HidError::Gone { device: "Echo  gadget 🦆" }))
 [true, false]
-("Echo  gadget 🦆 was closed", Result::Err { error: HidError::Closed { device: "Echo  gadget 🦆" } })
+("Echo  gadget 🦆 was closed", Result::Err(HidError::Closed { device: "Echo  gadget 🦆" }))

@@ -25,7 +25,7 @@ use net::{ connect }
 
 with let conn = connect("example.com:80").await? {
   conn.write_text("HEAD / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n").await?
-  print(conn.read_line().await?)   // Option::Some { value: "HTTP/1.1 200 OK" }
+  print(conn.read_line().await?)   // Option::Some("HTTP/1.1 200 OK")
 }
 ```
 
@@ -128,8 +128,8 @@ f first_line(host: string) = with let conn = connect_tls(host + ":443").await? {
 }
 
 match first_line("example.com").await {
-  Result::Ok { value } => print(value),   // Option::Some { value: "HTTP/1.1 200 OK" }
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),   // Option::Some("HTTP/1.1 200 OK")
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -160,8 +160,8 @@ allow it, and `NetError::InvalidAddress` for a path that's empty or too long for
 use net::{ connect_unix }
 
 match connect_unix("/tmp/no-such.sock").await {
-  Result::Ok { value } => value.close(),
-  Result::Err { error } => print(error.message()),   // no such host: /tmp/no-such.sock
+  Result::Ok(value) => value.close(),
+  Result::Err(error) => print(error.message()),   // no such host: /tmp/no-such.sock
 }
 ```
 
@@ -255,7 +255,7 @@ let listener = listen_unix(path).await?
 let client = connect_unix(path).await?
 with let conn = listener.accept().await? {
   client.write_text("quack\n").await?
-  print(conn.read_line().await?)   // Option::Some { value: "quack" }
+  print(conn.read_line().await?)   // Option::Some("quack")
 }
 client.close()
 listener.close()
@@ -459,7 +459,7 @@ fd.close()
 server.read_exact(9).await?
 let passed = Connection::from_fd(server.take_fds()[0])?
 passed.write_text("hello\n").await?
-print(other_server.read_line().await?)   // Option::Some { value: "hello" }
+print(other_server.read_line().await?)   // Option::Some("hello")
 listener.close()
 ```
 

@@ -1,7 +1,7 @@
-Option::Some { value: "1" }
+Option::Some("1")
 Option::None
-Result::Ok { value: [1, 2] }
-Result::Ok { value: b"abc" }
+Result::Ok([1, 2])
+Result::Ok(b"abc")
 ["a=1", "b=2"]
 7
 click

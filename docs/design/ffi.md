@@ -58,7 +58,7 @@ f taken(p: Ptr<u8>): string = {
 }
 
 f failure(err: Option<Ptr<u8>>): MooError = match err {
-  Option::Some { value } => MooError { message: taken(value) },
+  Option::Some(value) => MooError { message: taken(value) },
   Option::None => MooError { message: "failed without saying why" },
 }
 
@@ -67,17 +67,17 @@ pub opaque struct Moo { c: Collection }
 pub f open(path: string): Result<Moo, MooError> = {
   let (c, err) = moofile_open(path, "{}")
   match c {
-    Option::Some { value } => Result::Ok { value: Moo { c: value } },
-    Option::None => Result::Err { error: failure(err) },
+    Option::Some(value) => Result::Ok(Moo { c: value }),
+    Option::None => Result::Err(failure(err)),
   }
 }
 
 impl Moo {
   // `with let m = open(path)? { ... }` calls this however the block ends.
   // Closing again does nothing, as `with let` expects of a `close()`.
-  f close(self): Result<i32, MooError> = if self.c.taken() { Result::Ok { value: 0 } } else {
+  f close(self): Result<i32, MooError> = if self.c.taken() { Result::Ok(0) } else {
     let (code, err) = moofile_close(self.c)
-    if code == 0 { Result::Ok { value: 0 } } else { Result::Err { error: failure(err) } }
+    if code == 0 { Result::Ok(0) } else { Result::Err(failure(err)) }
   }
 }
 ```

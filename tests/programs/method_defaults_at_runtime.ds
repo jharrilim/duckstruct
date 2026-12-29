@@ -3,7 +3,7 @@
 
 struct Box { n: number }
 struct Start { n: number }
-let start = match Start::decode("{\"n\": 2}") { Result::Ok { value } => value.n, Result::Err { error } => 0 }
+let start = match Start::decode("{\"n\": 2}") { Result::Ok(value) => value.n, Result::Err(error) => 0 }
 
 trait Grow { f grow(self, by: number, times: number = start * 2, name: string = "it"); }
 impl Grow for Box { f grow(self, by: number, times: number, name: string) = name + (self.n + by * times) }

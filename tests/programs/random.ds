@@ -5,8 +5,8 @@ use random::{ bytes, uuid, int, float, choice, shuffle }
 
 struct Input { n: i32, words: [string] }
 let input = match Input::decode("{\"n\": 60000, \"words\": [\"ant\", \"bee\", \"cat\", \"dog\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, words: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, words: [] },
 }
 
 // Bytes: as many as asked, and two draws of 16 differ.
@@ -46,7 +46,7 @@ print(mean > 0.49 && mean < 0.51)
 // `choice`: one of them, or `None`.
 let picked = for i in 0..200 |[:]| |m| {
   match choice(input.words) {
-    Option::Some { value } => m.set(value, true),
+    Option::Some(value) => m.set(value, true),
     Option::None => m,
   }
 }

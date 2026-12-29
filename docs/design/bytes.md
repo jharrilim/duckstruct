@@ -38,8 +38,8 @@ print(greeting.length())                     // 6
 print(greeting[1])                           // 195
 let header = [202, 254].to_bytes() + greeting.slice(0, 2)
 match header.slice(2).to_text() {
-  Result::Ok { value } => print(value),      // h + the first byte of é: an error
-  Result::Err { error } => print(error.message()),   // not UTF-8: byte 1 (195) starts a character that doesn't finish
+  Result::Ok(value) => print(value),      // h + the first byte of é: an error
+  Result::Err(error) => print(error.message()),   // not UTF-8: byte 1 (195) starts a character that doesn't finish
 }
 ```
 

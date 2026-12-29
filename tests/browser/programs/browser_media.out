@@ -7,22 +7,22 @@ CompileError
 true
 (6, 6)
 (2, 2, 3, null)
-(32, 16, 7, Option::Some { value: 40 }, 32)
+(32, 16, 7, Option::Some(40), 32)
 (7, 2048)
-(Option::Some { value: "RGBA" }, Option::Some { value: "bt709" }, Option::Some { value: true })
+(Option::Some("RGBA"), Option::Some("bt709"), Option::Some(true))
 Option::None
 (true, true)
 unconfigured
-("key", 7, Option::Some { value: 40 }, true)
+("key", 7, Option::Some(40), true)
 ("shown", 32, 7)
 ("configured", "configured", 0, 0)
 ("closed", true)
 ("delta", 3, Option::None)
-(Option::Some { value: "f32" }, 4, 500, 9, 16)
+(Option::Some("f32"), 4, 500, 9, 16)
 ("image/png", true, 1, true, 32)
 false
 ("captions", "Words", "en", "hidden", 1, 1)
-(0, 1.5, "<b>Quack</b>", -1, "start", "auto", Option::Some { value: "Quack" })
+(0, 1.5, "<b>Quack</b>", -1, "start", "auto", Option::Some("Quack"))
 (true, false, false, 0, 1, 0, true)
 (true, true, 0, Option::None)
 (0.5, true, 2, 1)

@@ -26,9 +26,9 @@ f complain(describe) {
 print(complain(z + 2))
 f search(self, keep, i) {
   let xs = [self, keep, i]
-  let found = match xs.find(f(x) = x > i) { Option::Some { value } => value, Option::None => 0 }
-  let second = match xs.get(i - 5) { Option::Some { value } => value, Option::None => 0 }
-  let read = match "${keep}".to_number() { Option::Some { value } => value, Option::None => 0 }
+  let found = match xs.find(f(x) = x > i) { Option::Some(value) => value, Option::None => 0 }
+  let second = match xs.get(i - 5) { Option::Some(value) => value, Option::None => 0 }
+  let read = match "${keep}".to_number() { Option::Some(value) => value, Option::None => 0 }
   found + second + read + (if xs.any(f(x) = x == i) { 100 } else { 0 })
 }
 print(search(z + 5, z + 7, z + 6))

@@ -1,7 +1,7 @@
 (9, 9, "get", false, 1)
 ("m", 2)
 ("Mallard", "Mallard", "text", 20, true, true)
-Option::Some { value: "Name" }
+Option::Some("Name")
 ("3", 3, "1", "2")
 9
 7
@@ -12,10 +12,10 @@ invalid: invalid
 (true, true, false)
 (true, "no teals", true)
 true
-(Option::Some { value: 0 }, Option::Some { value: 4 })
-(Option::Some { value: 1 }, Option::Some { value: 3 }, Option::Some { value: "backward" })
+(Option::Some(0), Option::Some(4))
+(Option::Some(1), Option::Some(3), Option::Some("backward"))
 T--l
-("Teal", Option::Some { value: 3 })
+("Teal", Option::Some(3))
 ("b", 1, 2, "select-one", false, 2)
 ["Second"]
 (0, "Second")
@@ -25,11 +25,11 @@ true
 ("Quacks", 6, 3, "Quacks", "textarea")
 ("9", "9", "3", "count")
 ["name=Teal", "count=5", "wet=yes", "size=m", "pond=a", "notes=Quacks"]
-(false, Option::Some { value: "Eider" }, ["m"], Option::None)
+(false, Option::Some("Eider"), ["m"], Option::None)
 ("duck.png", 3)
 ("submit", false)
-Option::Some { value: "1" }
-Option::Some { value: "Teal" }
+Option::Some("1")
+Option::Some("Teal")
 reset
 ("Mallard", false, "3", "3", "b")
 ("2024-02-29", 1709164800000)

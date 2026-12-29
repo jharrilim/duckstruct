@@ -352,7 +352,7 @@ impl Printer<'_> {
       TupleExpression | TuplePattern | TupleType => self.list(
         &parts(node),
         ListStyle {
-          always_comma: is_lone_item(node),
+          always_comma: is_lone_item(node) && !is_tuple_structs(node),
           ..BRACKETS
         },
       ),
@@ -412,8 +412,9 @@ impl Printer<'_> {
 
       // `a is T`, `await a`, `where a`, `Type name`, `: Type`
       IsExpression | CastExpression | AwaitExpression | SyncExpression | BreakExpression
-      | ForInExpression | ForWhereCondition | MatchGuard | MatchPattern | TypedPattern
-      | TypeAnnotation => self.joined(node, " "),
+      | ForInExpression | ForWhereCondition | MatchGuard | TypeAnnotation => self.joined(node, " "),
+      // `Type name`, `Type { x }`, and `Type(x)`
+      MatchPattern | TypedPattern => concat(self.head(&parts(node))),
       // `key: value`, `name: Type`, `T: Trait`
       ObjectField | MapEntry | ShapeTypeField | TypeParam => self.field(node),
       // `name: Type = default`, laid out as a `let`'s value is
@@ -542,6 +543,16 @@ impl Printer<'_> {
 
   /// `struct Name<T> { ... }`, `enum Name { ... }`, or an enum's `Variant { ... }`.
   fn declaration(&self, node: &SyntaxNode) -> Doc {
+    // `struct Meters(f64)`: its types in brackets, right after its name.
+    let parts = parts(node);
+    let bracket = parts
+      .iter()
+      .position(|p| p.kind() == SyntaxKind::LeftParenthesis);
+    if let Some(bracket) = bracket {
+      let mut docs = self.head(&parts[..bracket]);
+      docs.push(self.list(&parts[bracket..], BRACKETS));
+      return concat(docs);
+    }
     self.after_head(node, BRACES)
   }
 
@@ -566,7 +577,7 @@ impl Printer<'_> {
     for part in parts {
       let adjoins = matches!(
         part.kind(),
-        SyntaxKind::TypeParams | SyntaxKind::TypeAnnotation
+        SyntaxKind::TypeParams | SyntaxKind::TypeAnnotation | SyntaxKind::TuplePattern
       );
       if !docs.is_empty() && !adjoins {
         docs.push(text(" "));
@@ -1401,6 +1412,18 @@ fn is_only_a_string(arguments: &SyntaxNode) -> bool {
     }
     _ => false,
   }
+}
+
+/// Whether a tuple's pattern is what a tuple struct's has after its name: the `(x)` of
+/// `Meters(x)`.
+fn is_tuple_structs(pattern: &SyntaxNode) -> bool {
+  pattern.kind() == SyntaxKind::TuplePattern
+    && pattern.parent().is_some_and(|p| {
+      matches!(
+        p.kind(),
+        SyntaxKind::MatchPattern | SyntaxKind::TypedPattern
+      ) && p.children().next().as_ref() != Some(pattern)
+    })
 }
 
 /// Whether a tuple has one element: `(a,)`.
