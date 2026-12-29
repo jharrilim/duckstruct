@@ -900,6 +900,18 @@ impl Scope {
     at.is_some()
   }
 
+  /// Whether the body being checked, or where it was defined, has anything called `name`:
+  /// what a `let` or function in it would shadow. What only its callers have doesn't count,
+  /// as the body can't name it, so one check of it can stand for calls from any of them.
+  pub fn is_present_in_body(&self, name: &str) -> bool {
+    let base = self
+      .watch
+      .as_ref()
+      .map_or(0, |w| w.base)
+      .min(self.frames.len() - 1);
+    self.frames[base..].iter().any(|frame| frame.has(name))
+  }
+
   /// Whether `name` is anything around the current block where it's written, whatever the
   /// callers of the function it's in have.
   fn is_shadowed(&self, name: &str) -> bool {
@@ -1524,6 +1536,26 @@ mod tests {
     let mut with_other = caller.clone();
     with_other.define("taken".to_string(), two);
     assert!(!with_other.gives(&taken));
+  }
+
+  /// A `let` in a called body with the name of something only its caller has shadows
+  /// nothing, so the check doesn't depend on whether the caller has it.
+  #[test]
+  pub fn test_a_callers_names_are_not_shadowed_in_a_called_body() {
+    let mut ty_db = mock_ty_db();
+    let (top, callers) = (ty_db.mock_ty(), ty_db.mock_ty());
+    let mut closure = Scope::default();
+    closure.define("top".to_string(), top);
+    let mut caller = closure.clone();
+    caller.push_frame();
+    caller.define_let("local".to_string(), callers);
+
+    let (mut body, watch) = caller.called(&closure);
+    body.push_frame();
+    assert!(!body.is_present_in_body("local"));
+    assert!(body.is_present_in_body("top"));
+    let taken = caller.taken_by(&watch).expect("settled");
+    assert!(closure.gives(&taken));
   }
 
   /// What a body takes from outside the body it's called in, that one takes too.
