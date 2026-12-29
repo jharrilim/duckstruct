@@ -17,6 +17,12 @@
 //! (`DS_PROGRAMS=net_,http_`). Of the memory snapshot only their lines are then checked;
 //! the rest is checked as always.
 //!
+//! Every program is built the usual way on each backend. The other ways of building a native
+//! one (in parts, incrementally, unoptimized) are tried on the few in `BUILT_OTHER_WAYS`, as
+//! those differ in how the compiler cuts a program up, not in what its code does. With
+//! `DS_ALL_PROGRAMS=1` (`runt docker test --llvm --all`) they're tried on every program, as
+//! they should be before a release, and after a change to how any of them cuts it up.
+//!
 //! `DS_PROGRAMS_DEBUG=1` builds the native programs with full debug info (`ds build
 //! --debug`), which must not change what they do. Their memory snapshot can differ, as
 //! async functions' frames are larger, and a backtrace can say more: where each frame was,
@@ -28,7 +34,7 @@
 //!
 //! Each program must print something worked out when it runs, or start with a
 //! `// folds: reason` line saying it's about what the checker decides (see
-//! `programs_print_what_they_work_out_when_they_run`).
+//! `programs_javascript`).
 //!
 //! A program that ends with an error has a `name.err` too: what it must write to stderr,
 //! ending with status 1 (a `?` at the top level on an `Err`).
@@ -383,7 +389,71 @@ fn programs_for(backend: &str) -> Vec<Program> {
 /// Run each program with `run_one` (which returns its output), comparing against the
 /// expected output, and fail with every mismatch at once. Several run at a time.
 fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync) {
-  let programs = programs_for(backend);
+  check(backend, programs_for(backend), run_one);
+}
+
+/// The programs that each other way of building a native one is tried on (see the top).
+///
+/// The first nine are between them a smallest set that reaches every line of the compiler
+/// that all the programs reach, in `parts.rs`, `units.rs`, `pieces.rs`, `names.rs`,
+/// `backtrace.rs` and `module.rs` of `crates/codegen/src/llvm/`, when building in each of
+/// those ways (measured with `-C instrument-coverage`). The rest are for what that can't
+/// show: that the object files link into something that does the same.
+#[cfg(feature = "llvm")]
+const BUILT_OTHER_WAYS: &[&str] = &[
+  "built_ins_as_values",
+  "http_client",
+  "lambda_arity",
+  "map_missing_struct_key",
+  "plot_bars_and_lines",
+  "simd",
+  "simd_masks",
+  "thread_listeners",
+  "within_http",
+  // Modules, each with units of its own.
+  "module_failure",
+  "module_paths",
+  "modules",
+  "struct_update_modules",
+  // Backtraces, which need the object files linked in the right order.
+  "assert_fails",
+  "backtrace",
+  "recursion_overflow",
+  // What has globals, constants or functions that are reached in unusual ways.
+  "async_files",
+  "block_functions_mutual",
+  "closures",
+  "dataframe",
+  "enums_recursive",
+  "ffi_callbacks",
+  "generics",
+  "json_decode",
+  "sqlite_basic",
+  "thread_basics",
+  "thread_shared",
+  "trait_methods_in_blocks",
+];
+
+/// `check_all`, for another way of building a native program: only on `BUILT_OTHER_WAYS`,
+/// unless `DS_ALL_PROGRAMS` is set, or `DS_PROGRAMS` picks which.
+#[cfg(feature = "llvm")]
+fn check_built_another_way(run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync) {
+  let mut programs = programs_for("llvm");
+  let all = std::env::var_os("DS_ALL_PROGRAMS").is_some_and(|v| !v.is_empty() && v != "0");
+  if !all && picked().is_none() {
+    programs.retain(|p| BUILT_OTHER_WAYS.contains(&p.name.as_str()));
+    // (One that's renamed or removed mustn't just go untried.)
+    assert_eq!(programs.len(), BUILT_OTHER_WAYS.len());
+  }
+  check("llvm", programs, run_one);
+}
+
+/// Run each of `programs` with `run_one`, as `check_all` does.
+fn check(
+  backend: &str,
+  programs: Vec<Program>,
+  run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync,
+) {
   let failures = in_parallel(programs.len(), |i| {
     let program = &programs[i];
     let dir = tempfile::tempdir().expect("temp dir");
@@ -438,11 +508,41 @@ fn run_js(program: &Program, dir: &Path) -> Result<String, String> {
   )
 }
 
+/// Every program on JavaScript. It also checks that each works something out when it runs:
+/// the checker folds whatever it knows, so a program whose inputs are all literals compiles to
+/// nothing but `console.log(<constant>)`, and neither backend's code for what it tests runs.
+/// Every program must print something worked out when it runs (read its inputs with
+/// `Input::decode("{...}")`), unless it's about what the checker decides and says so with a
+/// leading `// folds: reason` line. A program that fails on purpose (a `.err`) does its
+/// failing when it runs, so it counts.
 #[test]
 fn programs_javascript() {
-  if has_node() {
-    check_all("js", run_js);
-  }
+  // Without `node` they're still compiled, to check that last part.
+  let node = has_node();
+  let constant = std::sync::Mutex::new(Vec::new());
+  check_all("js", |program, dir| {
+    let ran = match node {
+      true => run_js(program, dir),
+      false => compile_js(program, dir).map(|_| program.expected.clone()),
+    };
+    if program.failure.is_none() && leading_comment(program, "// folds:").is_none() {
+      // (There's none if it didn't compile, which `ran` says.)
+      let js = fs::read_to_string(dir.join("main.js")).unwrap_or_default();
+      if prints_only_constants(&js) {
+        constant.lock().unwrap().push(program.name.clone());
+      }
+    }
+    ran
+  });
+  let mut constant = constant.into_inner().unwrap();
+  constant.sort();
+  assert!(
+    constant.is_empty(),
+    "these programs compile to nothing but constant prints, so no backend runs what they \
+     test: decode their inputs when they run, or start them with `// folds: reason` if \
+     they're about what the checker decides:\n  {}",
+    constant.join("\n  ")
+  );
 }
 
 /// `time`'s local dates where clocks change, run with `TZ` set: `tests/time_zone/main.ds`,
@@ -728,45 +828,6 @@ fn javascript_builds_arrays_in_linear_time() {
 /// `0`, known only at run time, as `z` (the recursion is past the checker's inlining limit).
 const ZERO: &str =
   "f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }\nlet z = count(100) - 100\n";
-
-/// The checker folds whatever it knows, so a program whose inputs are all literals compiles
-/// to nothing but `console.log(<constant>)`, and neither backend's code for what it tests
-/// runs. Every program must print something worked out when it runs (read its inputs with
-/// `Input::decode("{...}")`), unless it's about what the checker decides and says so with a
-/// leading `// folds: reason` line. A program that fails on purpose (a `.err`) does its
-/// failing when it runs, so it counts.
-#[test]
-fn programs_print_what_they_work_out_when_they_run() {
-  let programs: Vec<Program> = programs()
-    .into_iter()
-    .filter(|program| {
-      program.failure.is_none()
-        && skip_reason(program, "js").is_none()
-        && leading_comment(program, "// folds:").is_none()
-    })
-    .collect();
-  let constant = in_parallel(programs.len(), |i| {
-    let program = &programs[i];
-    let dir = tempfile::tempdir().expect("temp dir");
-    let entry = dir.path().join("main.ds");
-    fs::write(&entry, &program.source).expect("write program");
-    write_modules(program, dir.path()).expect("write modules");
-    // A program that doesn't compile fails `programs_javascript`, which says why.
-    Compiler::new()
-      .compile_file(entry, None, TargetLang::Javascript)
-      .ok()?;
-    let js = fs::read_to_string(dir.path().join("main.js")).expect("read main.js");
-    prints_only_constants(&js).then(|| program.name.clone())
-  });
-  let constant: Vec<String> = constant.into_iter().flatten().collect();
-  assert!(
-    constant.is_empty(),
-    "these programs compile to nothing but constant prints, so no backend runs what they \
-     test: decode their inputs when they run, or start them with `// folds: reason` if \
-     they're about what the checker decides:\n  {}",
-    constant.join("\n  ")
-  );
-}
 
 /// Whether `js` prints something, and every `console.log` in it prints a literal.
 fn prints_only_constants(js: &str) -> bool {
@@ -2577,13 +2638,13 @@ print(down(args().length() as i32 + 1000000, xs, 0))
   assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
-/// Every program, with its object file made in several parts (`codegen::llvm::parts`), as only large
-/// ones are otherwise: it does the same, and so do its backtraces, which need the last part to stay
+/// Programs with their object files made in several parts (`codegen::llvm::parts`), as only large
+/// ones are otherwise: each does the same, and so do its backtraces, which need the last part to stay
 /// last.
 #[cfg(feature = "llvm")]
 #[test]
 fn programs_llvm_in_parts() {
-  check_all("llvm", |program, dir| {
+  check_built_another_way(|program, dir| {
     let exe = build_llvm(Compiler::new().with_part_size(50), program, dir)?;
     let left: Vec<_> = fs::read_dir(dir.join("output/llvm"))
       .map_err(|e| e.to_string())?
@@ -2597,14 +2658,14 @@ fn programs_llvm_in_parts() {
   });
 }
 
-/// Every program, optimized in units kept in a cache the programs share (`codegen::llvm::units`), as
+/// Programs optimized in units kept in a cache they share (`codegen::llvm::units`), as
 /// only large ones are with `--incremental` otherwise. Much of what a program links was made for another.
 /// Backtraces have other functions in them, as other ones are inlined.
 #[cfg(feature = "llvm")]
 #[test]
 fn programs_llvm_incremental() {
   let cache = tempfile::tempdir().expect("temp dir");
-  check_all("llvm", |program, dir| {
+  check_built_another_way(|program, dir| {
     let compiler = Compiler::new()
       .with_incremental_from(0)
       .reusing_builds_in(Some(cache.path().to_path_buf()));
@@ -2634,7 +2695,7 @@ fn programs_llvm_incremental() {
   });
 }
 
-/// Every program, built as `ds run` builds it: unoptimized, each function compiled on its
+/// Programs built as `ds run` builds them: unoptimized, each function compiled on its
 /// own and kept in a cache the programs share (`codegen::llvm::pieces`), so most of what
 /// a program links was compiled for another. What it prints is what the optimized build
 /// prints. A program that fails on purpose writes the same too, before its backtrace, which
@@ -2643,7 +2704,7 @@ fn programs_llvm_incremental() {
 #[test]
 fn programs_llvm_dev() {
   let cache = tempfile::tempdir().expect("temp dir");
-  check_all("llvm", |program, dir| {
+  check_built_another_way(|program, dir| {
     let compiler = Compiler::new()
       .with_profile(compile::manifest::Profile::Dev)
       .reusing_builds_in(Some(cache.path().to_path_buf()));

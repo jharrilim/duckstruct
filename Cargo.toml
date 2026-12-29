@@ -73,6 +73,9 @@ opt-level = 1
 [profile.dev.package.duckstruct-std]
 opt-level = 1
 
+[profile.dev.package.formatter]
+opt-level = 1
+
 [profile.dev.package.hir]
 opt-level = 1
 

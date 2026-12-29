@@ -6,6 +6,9 @@ print. `tests/programs.rs` runs every program through each backend and compares:
 - JavaScript: `cargo test --test programs` (needs `node`; skipped without it).
 - LLVM: `runt docker test --llvm` (LLVM tests only run in Docker).
 
+The other ways of building a native program (in parts, incrementally, unoptimized) are tried
+on a few of them, listed in `BUILT_OTHER_WAYS`, and on all with `runt docker test --llvm --all`.
+
 Both backends are checked against the same `.out`, so a program also checks that the
 backends agree.
 
