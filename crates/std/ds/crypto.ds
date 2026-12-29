@@ -3,11 +3,47 @@ use base64::{ encode as __base64_encode, decode as __base64_decode }
 use random::{ bytes as __random_bytes }
 use time::{ now as __now }
 
+// The SHA-1 digest of `data`: 20 bytes. It's broken: two different inputs with one digest can
+// be made. So it's for formats that name things by it, such as git's, and not for security.
+pub f sha1(data: bytes): bytes = __crypto_sha1(data)
+
 // The SHA-256 digest of `data`: 32 bytes. A string's is of its UTF-8, `text.to_bytes()`.
 pub f sha256(data: bytes): bytes = __crypto_sha256(data)
 
 // The SHA-512 digest of `data`: 64 bytes.
 pub f sha512(data: bytes): bytes = __crypto_sha512(data)
+
+// A hash of data given in parts, for more of it than there's memory for, or to put something
+// before it without copying it. It's a value like any other: `add` gives another, and leaves
+// this one as it was, so two hashes can go on from one.
+pub opaque struct Hasher { state: bytes }
+
+impl Hasher {
+  // A SHA-1 of nothing yet: not for security (see `sha1`).
+  f sha1(): Hasher = Hasher { state: __crypto_start(1) }
+
+  // A SHA-1 that also looks at what it's given for the marks of the known collision attacks,
+  // which `is_attack` tells of. The digest is the same. It takes about half as long again.
+  f sha1_checked(): Hasher = Hasher { state: __crypto_start_checked() }
+
+  // A SHA-256 of nothing yet.
+  f sha256(): Hasher = Hasher { state: __crypto_start(2) }
+
+  // A SHA-512 of nothing yet.
+  f sha512(): Hasher = Hasher { state: __crypto_start(3) }
+}
+
+impl Hasher {
+  // The hash with `data` after what it has had.
+  f add(self, data: bytes): Hasher = Hasher { state: __crypto_add(self.state, data) }
+
+  // The digest of all it has had: what `sha1`, `sha256` or `sha512` gives of the parts joined.
+  f digest(self): bytes = __crypto_end(self.state)
+
+  // Whether what a `sha1_checked` has had was made to have the SHA-1 of something else. Always
+  // false for other hashes, which don't look.
+  f is_attack(self): boolean = __crypto_attacked(self.state) == 1
+}
 
 // The HMAC-SHA-256 of `data` under `key`: 32 bytes.
 pub f hmac_sha256(key: bytes, data: bytes): bytes = __crypto_hmac_sha256(key, data)

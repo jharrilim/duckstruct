@@ -1,13 +1,13 @@
-// The `crypto` module's hashes in JavaScript (`Duckstruct.Lib.Crypto`): SHA-256, SHA-512 and
-// their HMACs, and comparing bytes in a time that doesn't depend on what they hold. Pure
+// The `crypto` module's hashes in JavaScript (`Duckstruct.Lib.Crypto`): SHA-1, SHA-256, SHA-512
+// and the last two's HMACs, hashing in parts, and comparing bytes in a time that doesn't depend on what they hold. Pure
 // JavaScript on `Uint8Array`s, as it must run in a browser, where Web Crypto's digests are
 // asynchronous and only in secure pages (see docs/design/crypto.md). Loaded only when a
 // program uses the module. All assignments are idempotent so the same file may be embedded
 // multiple times.
 //
-// SHA-256 works on 32-bit words, which `| 0` and `>>> 0` keep JavaScript's numbers to.
+// SHA-1 and SHA-256 work on 32-bit words, which `| 0` and `>>> 0` keep JavaScript's numbers to.
 // SHA-512's 64-bit words are each a pair of 32-bit ones, high and low, added with the carry
-// worked out by hand. Both follow FIPS 180-4; HMAC follows RFC 2104.
+// worked out by hand. All follow FIPS 180-4; HMAC follows RFC 2104.
 
 var Duckstruct = (typeof Duckstruct === "object" && Duckstruct) || {};
 Duckstruct.Lib = Duckstruct.Lib || {};
@@ -127,6 +127,52 @@ Duckstruct.Lib.Crypto =
       return out;
     }
 
+    var H1 = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+    var W1 = new Int32Array(80);
+    // The states before the steps `sha1dc.js` hashes a block's twin from.
+    var MIDDLE = { 58: new Int32Array(5), 65: new Int32Array(5) };
+
+    // SHA-1's state after `m`, whole blocks, from `h`, 5 words. With `each`, that's called after
+    // each block, with its 80 words and `h`.
+    function blocks1(h, m, each) {
+      var w = W1;
+      for (var off = 0; off < m.length; off += 64) {
+        for (var i = 0; i < 16; i++) w[i] = word(m, off + i * 4);
+        for (; i < 80; i++) {
+          var x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+          w[i] = (x << 1) | (x >>> 31);
+        }
+        var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+        for (i = 0; i < 80; i++) {
+          if (each && (i === 58 || i === 65)) MIDDLE[i].set([a, b, c, d, e]);
+          var f = i < 20
+            ? (d ^ (b & (c ^ d))) + 0x5a827999
+            : i < 40
+              ? (b ^ c ^ d) + 0x6ed9eba1
+              : i < 60
+                ? ((b & c) | (d & (b | c))) + 0x8f1bbcdc
+                : (b ^ c ^ d) + 0xca62c1d6;
+          var t = (((a << 5) | (a >>> 27)) + f + e + w[i]) | 0;
+          e = d;
+          d = c;
+          c = (b << 30) | (b >>> 2);
+          b = a;
+          a = t;
+        }
+        h[0] = (h[0] + a) | 0;
+        h[1] = (h[1] + b) | 0;
+        h[2] = (h[2] + c) | 0;
+        h[3] = (h[3] + d) | 0;
+        h[4] = (h[4] + e) | 0;
+        if (each) each(w, h);
+      }
+      return h;
+    }
+
+    function sha1(data) {
+      return bytes(blocks1(Int32Array.from(H1), padded(data, 64, 8)));
+    }
+
     // SHA-256's compression of one block into `h`, 8 words: `w`, 64 words, holds the block's
     // 16 in its first, and is used for the rest.
     function compress256(h, w) {
@@ -183,11 +229,16 @@ Duckstruct.Lib.Crypto =
     // below 32 take bits across from the other half; by 32 or more they swap the halves
     // first.
     function sha512(data) {
-      var m = padded(data, 128, 16);
+      return bytes(blocks512(Int32Array.from(H512), padded(data, 128, 16)));
+    }
+
+    // The 8 words of SHA-512's state, each its high half then its low, after `m`, whole blocks,
+    // from `h`.
+    function blocks512(h, m) {
       var hh = [], hl = [];
       for (var i = 0; i < 8; i++) {
-        hh[i] = H512[i * 2] | 0;
-        hl[i] = H512[i * 2 + 1] | 0;
+        hh[i] = h[i * 2];
+        hl[i] = h[i * 2 + 1];
       }
       var wh = new Int32Array(80);
       var wl = new Int32Array(80);
@@ -256,10 +307,83 @@ Duckstruct.Lib.Crypto =
         add(6, gh, gl);
         add(7, kh, kl);
       }
-      var out = [];
-      for (i = 0; i < 8; i++) out.push(hh[i], hl[i]);
-      return bytes(out);
+      for (i = 0; i < 8; i++) {
+        h[i * 2] = hh[i];
+        h[i * 2 + 1] = hl[i];
+      }
+      return h;
     }
+
+    // Hashing in parts: how far a hash has got, as the bytes a `Hasher` holds. They're its kind,
+    // 1 if a collision attack has been found, how many bytes it has had (a double, at 8), its
+    // state's words (at 16), and then those bytes that don't fill a block yet, in one of zeros.
+    var KINDS = {
+      1: { start: H1, block: 64, size: 8, blocks: blocks1 },
+      2: { start: H256, block: 64, size: 8, blocks: blocks256 },
+      3: { start: H512, block: 128, size: 16, blocks: blocks512 },
+      // SHA-1, looking for attacks.
+      4: { start: H1, block: 64, size: 8, blocks: blocks1 },
+    };
+    function Progress(kind) {
+      this.kind = kind;
+      this.of = KINDS[kind];
+      this.found = 0;
+      this.had = 0;
+      this.h = Int32Array.from(this.of.start);
+      this.rest = new Uint8Array(0);
+    }
+    Progress.prototype.store = function () {
+      var at = 16 + this.h.length * 4;
+      var state = new Uint8Array(at + this.of.block);
+      state[0] = this.kind;
+      state[1] = this.found;
+      new DataView(state.buffer).setFloat64(8, this.had);
+      state.set(bytes(this.h), 16);
+      state.set(this.rest, at);
+      return state;
+    };
+    function load(state) {
+      var p = new Progress(state[0]);
+      p.found = state[1];
+      p.had = new DataView(state.buffer, state.byteOffset).getFloat64(8);
+      for (var i = 0; i < p.h.length; i++) p.h[i] = word(state, 16 + i * 4);
+      var at = 16 + p.h.length * 4;
+      p.rest = state.subarray(at, at + (p.had % p.of.block));
+      return p;
+    }
+    Progress.prototype.whole = function (m) {
+      var p = this;
+      p.of.blocks(p.h, m, p.kind === 4 && function (w, h) {
+        if (!p.found && Duckstruct.Lib.Sha1dc.is_attack(w, MIDDLE, h)) p.found = 1;
+      });
+    };
+    Progress.prototype.add = function (data) {
+      var block = this.of.block;
+      var from = 0;
+      this.had += data.length;
+      if (this.rest.length > 0) {
+        from = Math.min(block - this.rest.length, data.length);
+        var one = new Uint8Array(this.rest.length + from);
+        one.set(this.rest);
+        one.set(data.subarray(0, from), this.rest.length);
+        this.rest = one;
+        if (one.length < block) return this;
+        this.whole(one);
+      }
+      var to = data.length - ((data.length - from) % block);
+      this.whole(data.subarray(from, to));
+      this.rest = data.subarray(to);
+      return this;
+    };
+    // With the padding: `padded`'s, but for how long it was in all.
+    Progress.prototype.end = function () {
+      var m = padded(this.rest, this.of.block, this.of.size);
+      var view = new DataView(m.buffer);
+      view.setUint32(m.length - 4, (this.had * 8) % 0x100000000);
+      view.setUint32(m.length - 8, Math.floor(this.had / 0x20000000));
+      this.whole(m);
+      return this;
+    };
 
     // RFC 2104: H((key ^ opad) || H((key ^ ipad) || data)), a key longer than a block
     // hashed first.
@@ -444,8 +568,24 @@ Duckstruct.Lib.Crypto =
           ? { ok: true, n: 0, data: data, text: "" }
           : { ok: false, n: 0, data: new Uint8Array(0), text: "ENOMEM" };
       },
+      sha1: sha1,
       sha256: sha256,
       sha512: sha512,
+      start: function (kind) {
+        return new Progress(kind).store();
+      },
+      start_checked: function () {
+        return new Progress(4).store();
+      },
+      add: function (state, data) {
+        return load(state).add(data).store();
+      },
+      end: function (state) {
+        return bytes(load(state).end().h);
+      },
+      attacked: function (state) {
+        return state[0] === 4 ? load(state).end().found : 0;
+      },
       hmac_sha256: function (key, data) {
         return hmac(sha256, 64, key, data);
       },

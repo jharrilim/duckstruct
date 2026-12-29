@@ -84,8 +84,24 @@ password comes from a form as one.
 - **`equal` compares in the same time whatever the bytes hold**: every byte is looked at, the
   differences ORed together, and only the lengths are let out. Natively that's C; in
   JavaScript it's as close as a JIT allows. `verify_password` uses it.
-- **No SHA-1, MD5, ciphers or signatures yet.** SHA-1 is in the WebSocket handshake already,
-  inside `net`. Encryption (AES-GCM, ChaCha20-Poly1305) and signatures (Ed25519) are for when
+- **SHA-1 is there for formats that name things by it,** git's first of all, and its docs say it
+  isn't for security. It was left out at first.
+- **Hashing in parts is a value, not a handle.** A `Hasher` holds how far a hash has got as bytes
+  (its state's words, how much it has had, and what doesn't fill a block yet), and `add` gives
+  another. So nothing is open, nothing leaks if it's dropped, and two hashes can go on from one
+  start. It costs a new block of 100 to 200 bytes for each `add`: 44 ns natively for ten bytes, and
+  nothing that can be measured for parts of a few kilobytes. Natively it's over Mbed TLS's
+  `mbedtls_sha1_context` and the others, which are plain structs, as `mbedtls_md_context_t` is a
+  pointer to more.
+- **Looking for SHA-1 collision attacks is its own start,** `Hasher::sha1_checked`, not a setting of
+  `sha1`: it's half as slow again, and only a program that takes others' objects wants it. Natively
+  it's `sha1collisiondetection`, unchanged, in `vendor/sha1dc`, linked only into programs that call
+  it. In JavaScript it's `js/sha1dc.js`: its `ubc_check` turned into JavaScript, checked against
+  the C on 200,000 blocks, and its table of 32 differences worked out from their K and b rather than
+  carried. Both find the attack in the files of the two published collisions (SHAttered's and
+  "SHA-1 is a Shambles"'). The digest is SHA-1's even then: the library can give another, but then
+  a program couldn't say which object it was.
+- **No MD5, ciphers or signatures yet.** Encryption (AES-GCM, ChaCha20-Poly1305) and signatures (Ed25519) are for when
   something needs them: mbedtls has the first two.
 
 ## Tests

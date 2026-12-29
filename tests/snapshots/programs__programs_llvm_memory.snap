@@ -64,6 +64,7 @@ compress_tar: live=0 allocations=92422 bytes=5167068
 compress_zip: live=0 allocations=3866 bytes=238655
 counters: live=0 allocations=32 bytes=1910
 crypto_digests: live=0 allocations=66 bytes=1007313
+crypto_hasher: live=0 allocations=55447 bytes=14644767
 crypto_kdfs: live=0 allocations=86 bytes=4913
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821

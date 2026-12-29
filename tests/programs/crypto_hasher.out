@@ -1,0 +1,22 @@
+-- sha1
+da39a3ee5e6b4b0d3255bfef95601890afd80709
+a9993e364706816aba3e25717850c26c9cd0d89d
+84983e441c3bd26ebaae4aa1f95129e5e54670f1
+34aa973cd4c4daa4f61eeb2bdbad27316534016f
+-- in parts
+sha1: true true true true true false
+sha1_checked: true true true true true false
+sha256: true true true true true false
+sha512: true true true true true false
+34aa973cd4c4daa4f61eeb2bdbad27316534016f
+34aa973cd4c4daa4f61eeb2bdbad27316534016f
+cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0
+f2ba8f84ab5c1bce84a7b441cb1959cfc7093b7f
+-- a collision
+[false, true, false]
+f92d74e3874587aaf443d1db961d4e26dde13e9c
+true true true true
+true true true true
+false
+false
+false

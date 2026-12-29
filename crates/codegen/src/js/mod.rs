@@ -46,6 +46,7 @@ const BASE64_RUNTIME_ID: &str = "base64";
 const COMPRESS_RUNTIME_ID: &str = "compress";
 const RANDOM_RUNTIME_ID: &str = "random";
 const CRYPTO_RUNTIME_ID: &str = "crypto";
+const SHA1DC_RUNTIME_ID: &str = "sha1dc";
 const BIG_RUNTIME_ID: &str = "big";
 const MATH_RUNTIME_ID: &str = "math";
 /// The runtime of tasks that can be cancelled, and the running one in an async function.
@@ -2448,6 +2449,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if let Some(leaf) = callee.strip_prefix("__crypto_") {
           // The `crypto` module's leaves.
           self.used_runtime_ids.borrow_mut().insert(CRYPTO_RUNTIME_ID);
+          if leaf == "start_checked" {
+            self.used_runtime_ids.borrow_mut().insert(SHA1DC_RUNTIME_ID);
+          }
           let call = format!("Duckstruct.Lib.Crypto.{}({})", leaf, args_str);
           // Password hashing gives a task, done at once (in a blocking version, its value).
           if leaf == "kdf" && !self.sync_mode.get() {

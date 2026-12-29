@@ -58,6 +58,16 @@ fn zlib_library() -> Library {
   }
 }
 
+/// `sha1collisiondetection`, as it comes, for the `crypto` module.
+fn sha1dc_library() -> Library {
+  Library {
+    name: "sha1collisiondetection",
+    files: crypto::SHA1DC.to_vec(),
+    includes: &[""],
+    flags: vec!["-O2", "-w", "-fPIC"],
+  }
+}
+
 /// Mbed TLS, each function in a section of its own, so that a link can leave out those a
 /// program doesn't use.
 fn mbedtls_library() -> Library {
@@ -328,6 +338,12 @@ pub(crate) fn link_executable(
     let built = compiled(&zlib_library(), compiler, &cache)?;
     parts.includes.push(built.dir);
     parts.objects.extend(built.objects);
+  }
+  if needs.crypto_checked {
+    let built = compiled(&sha1dc_library(), compiler, &cache)?;
+    parts.includes.push(built.dir);
+    parts.objects.extend(built.objects);
+    parts.defines.push("-DDS_SHA1DC");
   }
   if needs.tls || needs.crypto {
     let built = compiled(&mbedtls_library(), compiler, &cache)?;

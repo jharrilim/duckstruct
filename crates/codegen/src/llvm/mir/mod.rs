@@ -1539,15 +1539,27 @@ pub(crate) enum CryptoOp {
   HmacSha256,
   HmacSha512,
   Equal,
+  Sha1,
+  Start,
+  StartChecked,
+  Add,
+  End,
+  Attacked,
 }
 
 impl CryptoOp {
-  pub(crate) const ALL: [CryptoOp; 5] = [
+  pub(crate) const ALL: [CryptoOp; 11] = [
     CryptoOp::Sha256,
     CryptoOp::Sha512,
     CryptoOp::HmacSha256,
     CryptoOp::HmacSha512,
     CryptoOp::Equal,
+    CryptoOp::Sha1,
+    CryptoOp::Start,
+    CryptoOp::StartChecked,
+    CryptoOp::Add,
+    CryptoOp::End,
+    CryptoOp::Attacked,
   ];
 
   /// The leaf `name` is (`__crypto_sha256` is `Sha256`).
@@ -1564,21 +1576,33 @@ impl CryptoOp {
       CryptoOp::HmacSha256 => "hmac_sha256",
       CryptoOp::HmacSha512 => "hmac_sha512",
       CryptoOp::Equal => "equal",
+      CryptoOp::Sha1 => "sha1",
+      CryptoOp::Start => "start",
+      CryptoOp::StartChecked => "start_checked",
+      CryptoOp::Add => "add",
+      CryptoOp::End => "end",
+      CryptoOp::Attacked => "attacked",
     }
   }
 
   /// What it takes.
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
-      CryptoOp::Sha256 | CryptoOp::Sha512 => &[Kind::Bytes],
-      CryptoOp::HmacSha256 | CryptoOp::HmacSha512 | CryptoOp::Equal => &[Kind::Bytes, Kind::Bytes],
+      CryptoOp::Sha1 | CryptoOp::Sha256 | CryptoOp::Sha512 | CryptoOp::End | CryptoOp::Attacked => {
+        &[Kind::Bytes]
+      }
+      CryptoOp::HmacSha256 | CryptoOp::HmacSha512 | CryptoOp::Equal | CryptoOp::Add => {
+        &[Kind::Bytes, Kind::Bytes]
+      }
+      CryptoOp::Start => &[Kind::Number],
+      CryptoOp::StartChecked => &[],
     }
   }
 
-  /// What it gives: bytes, or for `equal` 1 or 0.
+  /// What it gives: bytes, or for `equal` and `attacked` 1 or 0.
   pub(crate) fn gives(self) -> Kind {
     match self {
-      CryptoOp::Equal => Kind::Number,
+      CryptoOp::Equal | CryptoOp::Attacked => Kind::Number,
       _ => Kind::Bytes,
     }
   }

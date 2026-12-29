@@ -1,4 +1,4 @@
-//! Standard library `crypto` module (`use crypto::{ sha256, sha512, hmac_sha256,
+//! Standard library `crypto` module (`use crypto::{ sha1, sha256, sha512, Hasher, hmac_sha256,
 //! hmac_sha512, equal, pbkdf2_sha256, scrypt, Scrypt, hash_password, verify_password,
 //! CryptoError, sign_token, verify_token, TokenError }`): hashes, on both backends (see docs/design/crypto.md).
 //!
@@ -7,6 +7,12 @@
 //! JavaScript so it runs in a browser. Nothing here is worked out when compiling.
 //!
 //! - `sha256` and `sha512` give the FIPS 180-4 digest of the bytes: 32 and 64 bytes.
+//! - `sha1` gives its 20 bytes: for formats that name things by it, and not for security.
+//! - A `Hasher` hashes data given in parts. How far it has got is bytes: `__crypto_start(kind)`
+//!   (1 for SHA-1, 2 for SHA-256, 3 for SHA-512) gives them, `__crypto_add(state, data)` gives
+//!   those after `data`, and `__crypto_end(state)` the digest. `__crypto_start_checked()` starts
+//!   a SHA-1 that looks for collision attacks, which `__crypto_attacked(state)` tells of. What
+//!   the bytes are is each backend's own business.
 //! - `hmac_sha256` and `hmac_sha512` give the RFC 2104 HMAC of `data` under `key`, any key
 //!   length (one longer than the hash's block is hashed first, an empty one is allowed).
 //! - `equal` is whether two bytes values hold the same bytes, in a time that depends only
@@ -21,6 +27,7 @@
 
 use tycheck::typed_hir::Ty;
 
+use crate::compress::{leaf, signature};
 use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
 const SOURCE: &str = include_str!("../ds/crypto.ds");
@@ -57,6 +64,16 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       backends: BackendSet::ALL,
       signature: equal_ty,
     },
+    ExternalDescriptor {
+      name: "__crypto_sha1",
+      backends: BackendSet::ALL,
+      signature: digest_ty,
+    },
+    leaf("__crypto_start", || signature("n", 'b')),
+    leaf("__crypto_start_checked", || signature("", 'b')),
+    leaf("__crypto_add", || signature("bb", 'b')),
+    leaf("__crypto_end", || signature("b", 'b')),
+    leaf("__crypto_attacked", || signature("b", 'n')),
     ExternalDescriptor {
       name: "__crypto_kdf",
       backends: BackendSet::ALL,
