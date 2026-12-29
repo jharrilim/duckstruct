@@ -199,7 +199,7 @@ pub fn check_linked(
     .collect();
   let mut tycheck = check_linked_module(program, label, imports, modules, backend, for_js, tests);
   // What's known of a test's values is the point of it, rather than a mistake. (Of a benchmark's
-  // it's for `ds bench` to say.)
+  // it's `bench::known`.)
   tycheck.diagnostics.bundle.items.retain(|d| {
     d.code != "type::unreachable_case" || !in_tests.iter().any(|t| t.contains_range(d.span))
   });
@@ -2264,6 +2264,45 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
     for value in ["hidden(Option::Some(3))", "hidden([Option::Some(3)])[0]"] {
       let (_, out) = check(&main(value), &[]);
       assert_eq!(out, "", "{value}");
+    }
+  }
+
+  /// A benchmark the compiler works out ahead of time has a warning, where its body is written.
+  #[test]
+  fn a_benchmark_of_known_work_is_warned_about() {
+    let warned = |body: &str| {
+      let main = format!(
+        "use bench::{{ case, group, hidden }}\nuse time::{{ sleep }}\nf fib(n) = if n < 2 {{ n }} else {{ fib(n - 1) + fib(n - 2) }}\nlet xs = [3, 1, 2]\nlet unknown = hidden(4)\ngroup(\"g\", f() {{ case(\"a\", {body}) }})\n"
+      );
+      let (t, out) = check(&main, &[]);
+      let codes: Vec<_> = t
+        .diagnostics
+        .bundle
+        .items
+        .iter()
+        .map(|d| d.code.as_str())
+        .collect();
+      assert!(codes.iter().all(|c| *c == "bench::known"), "{body}: {out}");
+      codes.len()
+    };
+    for body in [
+      "f() = 1",
+      "f() { [3, 1, 2].sort() }",
+      "f() = xs.sort()",
+      "f() { let n = 2\n n * 3 }",
+    ] {
+      assert_eq!(warned(body), 1, "{body}");
+    }
+    for body in [
+      "f() = hidden(xs).sort()",
+      "f() = unknown * 2",
+      "f() = (1, unknown)",
+      "f() { print(1) }",
+      "f() { print(1)\n 2 }",
+      "f() { sleep(1).await }",
+      "f() {}",
+    ] {
+      assert_eq!(warned(body), 0, "{body}");
     }
   }
 

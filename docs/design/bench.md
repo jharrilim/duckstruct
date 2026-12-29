@@ -1,7 +1,6 @@
 # Benchmarks: `ds bench`
 
-Status: steps 1 and 2 are built: the `bench` module, with `hidden`, and the syntax. There's no `ds bench` yet, so a
-benchmark is only checked, in an editor. The rest is designed.
+Status: steps 1 to 4 are built, so `ds bench` works. Its docs, and comparing, aren't.
 
 ## Goal
 
@@ -110,7 +109,8 @@ And the machine is noisy: one unchanged loop took 150 to 260 ns in three runs of
     xs.sort())` needs nothing written for LLVM's sake.
 16. **What's known to the checker still has to be hidden by hand,** as it's worked out before there's a loop: literals, and
     `let`s of them. So `ds bench` warns, `bench::known`, when what a body gives is a value that's already
-    known, and its help is to put `hidden(...)` around the inputs. A body with some parts known isn't warned about.
+    known, and its help is to put `hidden(...)` around the inputs. A body with some parts known isn't warned about,
+    nor one that does something, such as `print`, and then gives a known value.
 
 ## Timing
 
@@ -132,31 +132,33 @@ And the machine is noisy: one unchanged loop took 150 to 260 ns in three runs of
 24. **It builds with the release profile.** Dev builds aren't what anyone ships. `--dev` asks for one.
 25. **It builds a native program whatever the project is for,** as `ds debug` does, and needs a `ds` built with LLVM.
     See [targets.md](targets.md): JavaScript output is for a page, and times from Node would say little about one.
-26. **`--json`** writes one object, with each bench's file, name, rounds in a sample and samples.
+26. **`--json`** writes one object. Its `benchmarks` each have a `file`, a `name`, the `rounds` in a sample, and each
+    sample in `ns` a round. Those that failed are in `failed`, with what they wrote (`output`).
 27. **One at a time,** always, so that benches don't take the processor from each other.
 28. **Builds go in `output/bench-release`** (or `bench-dev`), beside `test-dev`.
 
 ## How it's built
 
 - **Parser to HIR.** A `BenchStatement` beside `TestStatement`, sharing its parsing and its type in the AST
-  (`Stmt::Bench`). HIR leaves it out but where it's checked (`lower_bench`). For `ds bench`, `Tests` in
-  `crates/hir/src/db.rs` is to say which of the two is run, and `RUN_TESTS` gets a counterpart. The build's fingerprint has
-  `output.tests` in its key, which has to tell all three apart too.
+  (`Stmt::Bench`). `Tests` in
+  `crates/hir/src/db.rs` says which of the two is run, checked or left out, and what a file that's run ends with
+  (`Tests::ending`). It's in the key of the build's fingerprint too, so the three builds are told apart.
 - **The runner** is `testing`'s: turns, groups, and starting again after a failure. A bench is a case whose
-  body is the timing loop, and which prints a line more, with its samples. A test added in a run of benches is an error that
-  says to use `bench::case`.
+  body is the timing loop (`__time` in `bench.ds`), and which prints a line for each sample
+  (`__test_sample`). A test added in a run of benches is an error that says to use `bench::case`, and
+  a bench added in a run of tests one that says `testing::case`.
 - **The command.** Finding files, following a program's lines, timeouts and going on after a failure move out of
-  `commands/test.rs`, for both commands to use. That's a change of its own, with nothing about `ds test`
-  different.
+  `commands/test.rs` to `commands/runner.rs`, for both commands to use.
 
 ## Steps
 
-1. **`hidden`,** with the module. Built: see below. Programs in `tests/programs` for each kind of value, on both backends, and tests that read
-   the LLVM IR: the work of each row in the table above is still there, inside the loop.
+1. **`hidden`,** with the module. Built: see below. Programs in `tests/programs` for each kind of value, on both backends, and tests
+   that read the LLVM IR: the work of each row in the table above is still there, inside the loop.
 2. **Syntax:** parser, AST, formatter, HIR, the editor's checking and highlighting. Built. The grammar in
    [tree-sitter-duckstruct](https://github.com/jharrilim/tree-sitter-duckstruct), a repository of its own, needs it too.
-3. **Sharing `ds test`'s runner,** with no change to what it does.
+3. **Sharing `ds test`'s runner,** with no change to what it does. Built.
 4. **`ds bench`,** the timing loop and `bench::known`. Tests check what's run and how it's reported, never a time.
+   Built: see below.
 5. **Docs:** a page beside Testing, one for the module, the CLI page and `ds skill`'s cheatsheet.
 6. **Comparing,** below.
 
@@ -179,8 +181,29 @@ With only `hidden(hidden(body)())` as the round, on the machine of the table abo
 - **The 50 steps are a third of the 97 before.** There each round started from the last one's result. Here
   none waits for another, so the processor starts on the next before it's done. That's how often it can be done, not how
   long one takes, and it's what a loop of a program would mostly see. The docs should say so.
-- **For step 4:** a `for` that's the last thing in a function gives an array of what each round gives, even of
-  nothing. The timing loop has to be one that doesn't.
+- **A `for` that's the last thing in a function** gives an array of what each round gives, even of nothing. So the timing
+  loop isn't the last thing in its own.
+
+## Step 4, as built
+
+What `ds bench` says on the same machine:
+
+```text
+  sort five                        12.9 ns   (min 12.7, ±8%)
+  sort five literals               6.93 ns   (min 6.86, ±0%)
+  split                            50.4 ns   (min 49.4, ±1%)
+  slow                             21.2 ms   (min 21.1, ±0%)
+```
+
+- **A bench's body is run once before it's timed,** to look at what it gives for a `?` that gave up. That's by what the
+  value is, as for a test: a body that gives a `Result::Err` or `Option::None` on purpose has to give something else, such as
+  `.is_none()` of it.
+- **A line is written as each bench is done,** so names are padded to a set width rather than to the longest.
+- **`--timeout` is how long a round may take,** not a bench: each sample's line starts it again.
+- **A top-level `let` that a body reads** isn't captured by it, but its work stays in the loop too, as `hidden` is said to
+  change any memory. Three divisions of one take the 3.7 ns that those of a captured number do.
+- **`bench::known` is for bodies written where they're added,** in `bench "name" { ... }` or a call of `case`. One passed by
+  a name isn't looked at.
 
 ## Comparing (step 6)
 

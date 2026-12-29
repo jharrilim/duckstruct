@@ -3,14 +3,15 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ast::stmt::Stmt;
-use compile::{manifest, workspace};
+use compile::manifest::{self, Backend};
+use compile::workspace;
 
-use super::run::{not_started, project_around, shown};
+use super::run::{command, not_started, project_around, shown};
 
 pub(super) const RED: &str = "31";
 pub(super) const GREEN: &str = "32";
@@ -92,7 +93,7 @@ pub(super) fn has(source: &str, word: &str, is: impl Fn(&Stmt) -> bool) -> bool 
 }
 
 /// A word nothing a program prints starts a line with.
-pub(super) fn made_up_word() -> String {
+fn made_up_word() -> String {
   let now = SystemTime::now()
     .duration_since(UNIX_EPOCH)
     .unwrap_or_default();
@@ -109,7 +110,7 @@ pub(super) struct Ran {
   pub passed: Vec<String>,
   pub failure: Option<Failure>,
   /// After a test that failed, where to go on from.
-  pub next: Option<usize>,
+  next: Option<usize>,
 }
 
 /// What a program has written so far.
@@ -119,8 +120,8 @@ struct Written {
   err: Vec<u8>,
   /// Where the line of `out` still being written starts.
   line: usize,
-  /// How many of its lines say which test it's at.
-  events: usize,
+  /// Those of its lines that say which test it's at, without the word.
+  events: Vec<String>,
 }
 
 impl Written {
@@ -128,7 +129,10 @@ impl Written {
     self.out.extend_from_slice(out);
     while let Some(end) = self.out[self.line..].iter().position(|b| *b == b'\n') {
       if self.out[self.line..].starts_with(word.as_bytes()) {
-        self.events += 1;
+        let event = &self.out[self.line + word.len()..self.line + end];
+        self
+          .events
+          .push(String::from_utf8_lossy(event).trim().to_string());
       }
       self.line += end + 1;
     }
@@ -136,8 +140,13 @@ impl Written {
 }
 
 /// Runs `test`, following which test it's at, until it ends or a test takes longer than
-/// `limit`.
-pub(super) fn watch(mut test: Command, word: &str, limit: Duration) -> Result<Ran, String> {
+/// `limit`. `event` is given each line that says so, as it comes.
+fn watch(
+  mut test: Command,
+  word: &str,
+  limit: Duration,
+  event: &mut dyn FnMut(&str),
+) -> Result<Ran, String> {
   let mut child = test.spawn().map_err(|e| not_started(&test, &e))?;
   let written = Arc::new(Mutex::new(Written::default()));
   let reader = |mut from: Box<dyn Read + Send>, to_err: bool| {
@@ -165,10 +174,11 @@ pub(super) fn watch(mut test: Command, word: &str, limit: Duration) -> Result<Ra
     if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
       break status;
     }
-    let now = written.lock().expect("no reader panics").events;
-    if now != events {
-      events = now;
+    let new = written.lock().expect("no reader panics").events[events..].to_vec();
+    if !new.is_empty() {
+      events += new.len();
       since = Instant::now();
+      new.iter().for_each(|line| event(line));
     }
     if since.elapsed() > limit {
       timed_out = true;
@@ -179,6 +189,7 @@ pub(super) fn watch(mut test: Command, word: &str, limit: Duration) -> Result<Ra
   };
   let _ = (out.join(), err.join());
   let written = written.lock().expect("no reader panics");
+  written.events[events..].iter().for_each(|line| event(line));
   let why = if timed_out {
     let seconds = limit.as_secs();
     let unit = if seconds == 1 { "second" } else { "seconds" };
@@ -198,6 +209,59 @@ pub(super) fn watch(mut test: Command, word: &str, limit: Duration) -> Result<Ra
     word,
     why,
   ))
+}
+
+/// Which of a program's tests, or benchmarks, to run and how.
+pub(super) struct Turns<'a> {
+  pub program: &'a Path,
+  pub backend: Backend,
+  pub benchmarks: bool,
+  /// Only those with this in their names.
+  pub only: Option<&'a str>,
+  /// How long one may take between the lines it says it's at, in seconds.
+  pub timeout: u64,
+}
+
+/// Runs the tests of a program, starting it again after one that fails. `event` is given what it
+/// says as it goes (see [`watch`]), and `ran` what came of each start.
+pub(super) fn go_through(
+  turns: &Turns,
+  mut event: impl FnMut(&str),
+  mut ran: impl FnMut(Ran),
+) -> Result<(), String> {
+  let word = made_up_word();
+  let mut from = 0;
+  loop {
+    let mut test = command(turns.program, turns.backend);
+    test
+      .env("DS_TEST_WORD", &word)
+      .env("DS_TEST_FROM", from.to_string())
+      .env("DS_TEST_ONLY", turns.only.unwrap_or(""))
+      .stdin(Stdio::null())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped());
+    match turns.benchmarks {
+      true => test.env("DS_TEST_BENCHMARKS", "1"),
+      false => test.env_remove("DS_TEST_BENCHMARKS"),
+    };
+    let limit = Duration::from_secs(turns.timeout);
+    let went = watch(test, &word, limit, &mut event)?;
+    // On from the one that failed, unless that was outside a test: it would fail again.
+    let next = went.next;
+    ran(went);
+    match next {
+      Some(next) => from = next,
+      None => return Ok(()),
+    }
+  }
+}
+
+/// Says that a test or benchmark failed.
+pub(super) fn say_failed(failure: &Failure) {
+  println!("  {}  {}", paint("FAIL", RED), failure.name);
+  for line in failure.output.lines() {
+    println!("        {}", line);
+  }
 }
 
 /// What happened, from what the program wrote. `why` is how it ended, if not well (empty when

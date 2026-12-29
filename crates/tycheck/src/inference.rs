@@ -1978,7 +1978,47 @@ impl TyCheck {
     if source_name.as_deref() == Some(crate::BENCH_HIDDEN) {
       self.hide(call, &args);
     }
+    if source_name.is_some_and(|name| crate::BENCH_CASES.contains(&name.as_str())) {
+      self.warn_known_benchmark(arg_hirs, &args);
+    }
     call
+  }
+
+  /// A benchmark's body, written there, that the checker has worked out already: the time would be
+  /// that of making what it gives.
+  fn warn_known_benchmark(&mut self, hirs: &[DatabaseIdx], args: &[TypedDatabaseIdx]) {
+    let ([_, hir], [_, typed]) = (hirs, args) else {
+      return;
+    };
+    let Expr::Function { body, .. } = self.hir_db.get_expr(hir) else {
+      return;
+    };
+    let gives = match self.hir_db.get_expr(body) {
+      Expr::Block { stmts, .. } => match stmts.last() {
+        Some(Stmt::Expr(last)) => last,
+        _ => return,
+      },
+      _ => body,
+    };
+    let span = self.hir_db.get_expr(gives).span();
+    let TypedExpr::FunctionDef(def) = self.ty_db.expr(typed) else {
+      return;
+    };
+    if !self.ty_db.expr(&def.body).ty().has_value() || !self.is_pure(&def.body) {
+      return;
+    }
+    self.diagnostics.push(
+      Diagnostic::warning(
+        "bench::known",
+        "what this benchmark gives is known before it runs, so there's no work to time".to_string(),
+        span,
+      )
+      .with_primary_label("worked out by the compiler".to_string())
+      .with_help(
+        "put what it starts from in `hidden(...)`, which `use bench::{ hidden }` gives: `hidden([3, 1, 2]).sort()`"
+          .to_string(),
+      ),
+    );
   }
 
   /// Has `call`, of the `bench` module's leaf, give its argument's type without what's known of

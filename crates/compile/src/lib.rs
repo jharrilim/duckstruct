@@ -313,8 +313,8 @@ struct Output {
   executable: Option<String>,
   /// Whether to leave out what it wrote: it's to be run here.
   quiet: bool,
-  /// Whether the program is the file's tests.
-  tests: bool,
+  /// Whether the program is the file's tests, or its benchmarks.
+  tests: hir::Tests,
   /// LLVM only: whether `executable` is a shared library C loads (`kind = "library"`),
   /// with a header beside it, named as the project is.
   #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
@@ -816,7 +816,7 @@ impl Compiler {
       path,
       executable: link.then(|| name.unwrap_or_else(|| "index".to_string())),
       quiet: false,
-      tests: false,
+      tests: hir::Tests::LeftOut,
       library,
       is_worker: None,
       user: None,
@@ -851,7 +851,7 @@ impl Compiler {
         path: folder.join(format!("{name}.js")),
         executable: None,
         quiet: user.is_some(),
-        tests: false,
+        tests: hir::Tests::LeftOut,
         library: None,
         is_worker,
         user: user.clone(),
@@ -950,7 +950,7 @@ impl Compiler {
     target: TargetLang,
     dir: &Path,
   ) -> Result<std::path::PathBuf, String> {
-    self.compile_in(entry_path, project_root, target, dir, false)
+    self.compile_in(entry_path, project_root, target, dir, hir::Tests::LeftOut)
   }
 
   /// [`Compiler::compile_to_run`], for a file's tests rather than the program it is.
@@ -961,7 +961,18 @@ impl Compiler {
     target: TargetLang,
     dir: &Path,
   ) -> Result<std::path::PathBuf, String> {
-    self.compile_in(entry_path, project_root, target, dir, true)
+    self.compile_in(entry_path, project_root, target, dir, hir::Tests::Run)
+  }
+
+  /// [`Compiler::compile_tests`], for its benchmarks.
+  pub fn compile_benchmarks(
+    &self,
+    entry_path: std::path::PathBuf,
+    project_root: Option<std::path::PathBuf>,
+    target: TargetLang,
+    dir: &Path,
+  ) -> Result<std::path::PathBuf, String> {
+    self.compile_in(entry_path, project_root, target, dir, hir::Tests::Benchmark)
   }
 
   fn compile_in(
@@ -970,10 +981,10 @@ impl Compiler {
     project_root: Option<std::path::PathBuf>,
     target: TargetLang,
     dir: &Path,
-    tests: bool,
+    tests: hir::Tests,
   ) -> Result<std::path::PathBuf, String> {
     // A library's tests are a program, but the library isn't one to run.
-    if let (false, Some(root)) = (tests, &project_root) {
+    if let (false, Some(root)) = (tests.is_run(), &project_root) {
       match manifest::load_manifest(root)?.kind()? {
         manifest::Kind::Program => {}
         manifest::Kind::Library => {
@@ -1217,13 +1228,11 @@ impl Compiler {
         &parsed.errors,
       ));
     }
-    let tests = if output.tests {
-      source.push_str(hir::RUN_TESTS);
+    let tests = output.tests;
+    if tests.is_run() {
+      source.push_str(tests.ending());
       parsed = parse(&source);
-      hir::Tests::Run
-    } else {
-      hir::Tests::LeftOut
-    };
+    }
     let ast = Root::cast(parsed.syntax())
       .ok_or_else(|| "Failed to generate AST from source".to_string())?;
 
@@ -1363,7 +1372,7 @@ impl Compiler {
     match target {
       TargetLang::Javascript => {
         let (mut js, needs_a_page) = js_program(&tycheck, &global_external_fns);
-        if needs_a_page && output.quiet && !output.tests && output.user.is_none() {
+        if needs_a_page && output.quiet && !output.tests.is_run() && output.user.is_none() {
           return Err(format!(
             "{} uses the page it's in, so only a page can run it. Build it with `ds build` (or `ds compile`, for a file on its own), and load the JavaScript in a page: <script type=\"module\" src=\"index.js\"></script>",
             entry_path.display()
@@ -1371,7 +1380,7 @@ impl Compiler {
         }
         // (What tests a program has are run without a page, and so without what's only for one.)
         let (mut read, mut written) = (Vec::new(), vec![output_path.clone()]);
-        if !output.tests {
+        if !output.tests.is_run() {
           let own = packages::named(&ast).into_iter().map(|(n, _)| n).collect();
           let named = named_by_package(
             own,

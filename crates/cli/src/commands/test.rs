@@ -6,15 +6,14 @@
 //! own, which start with a word made up for the run: see `testing.c` and `testing.js`.
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ast::stmt::Stmt;
 use compile::manifest::{self, Backend};
 use compile::{Compiler, TargetLang};
 
-use super::run::{backend_of, command, project_around};
-use super::runner::{self, files, made_up_word, paint, watch, GREEN, RED};
+use super::run::{backend_of, project_around};
+use super::runner::{self, files, go_through, paint, say_failed, Turns, GREEN, RED};
 
 pub struct Options {
   pub path: Option<PathBuf>,
@@ -161,35 +160,27 @@ fn run_file(
     true => println!("{} ({})", file.display(), backend.as_str()),
     false => println!("{}", file.display()),
   }
-  let word = made_up_word();
   let mut counts = Counts::default();
-  let mut from = 0;
-  loop {
-    let mut test = command(&program, backend);
-    test
-      .env("DS_TEST_WORD", &word)
-      .env("DS_TEST_FROM", from.to_string())
-      .env("DS_TEST_ONLY", options.only.as_deref().unwrap_or(""))
-      .stdin(Stdio::null())
-      .stdout(Stdio::piped())
-      .stderr(Stdio::piped());
-    let ran = watch(test, &word, Duration::from_secs(options.timeout))?;
-    for name in &ran.passed {
-      println!("  {}  {}", paint("ok", GREEN), name);
-    }
-    counts.passed += ran.passed.len();
-    let Some(failure) = ran.failure else {
-      return Ok(counts);
-    };
-    counts.failed += 1;
-    println!("  {}  {}", paint("FAIL", RED), failure.name);
-    for line in failure.output.lines() {
-      println!("        {}", line);
-    }
-    // On from the one that failed, unless that was outside a test: it would fail again.
-    match ran.next {
-      Some(next) => from = next,
-      None => return Ok(counts),
-    }
-  }
+  let turns = Turns {
+    program: &program,
+    backend,
+    benchmarks: false,
+    only: options.only.as_deref(),
+    timeout: options.timeout,
+  };
+  go_through(
+    &turns,
+    |_| {},
+    |ran| {
+      for name in &ran.passed {
+        println!("  {}  {}", paint("ok", GREEN), name);
+      }
+      counts.passed += ran.passed.len();
+      if let Some(failure) = &ran.failure {
+        counts.failed += 1;
+        say_failed(failure);
+      }
+    },
+  )?;
+  Ok(counts)
 }

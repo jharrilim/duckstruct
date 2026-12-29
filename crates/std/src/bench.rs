@@ -3,7 +3,8 @@
 //! On both backends, so that a file with a benchmark in it still compiles for a page.
 //! `hidden` is over one leaf, `__bench_hidden(value)`, which gives what it's given. The checker
 //! forgets its value (`TyCheck::hide`), and a native program has an operation that LLVM can't see
-//! through (`Op::Hidden`). In JavaScript it's the value itself.
+//! through (`Op::Hidden`). In JavaScript it's the value itself. The rest is written over the
+//! `testing` module, which gives each benchmark its turn.
 
 use tycheck::typed_hir::Ty;
 

@@ -508,11 +508,12 @@ pub(crate) enum NetOp {
   Take,
   /// The `time` module's: a timer, which the same runtime waits for.
   Sleep,
-  /// The `testing` module's: waiting for a test's turn, saying it's over, and going into or
-  /// out of a `with let` (`testing.c`).
+  /// The `testing` module's: waiting for a test's turn, saying it's over, going into or out of
+  /// a `with let`, and saying how long rounds of a benchmark took (`testing.c`).
   Turn,
   Turned,
   Within,
+  Sample,
   /// The `os` module's, about a child (`process.c`): starting it, why that failed, its
   /// stdin's, stdout's or stderr's handle, waiting for its end, asking it to, and ending it.
   Spawn,
@@ -560,7 +561,7 @@ impl NetOp {
   /// this one, if it's of that.
   pub(crate) fn main_threads(self) -> Option<&'static str> {
     match self {
-      NetOp::Turn | NetOp::Turned | NetOp::Within => Some("`testing`"),
+      NetOp::Turn | NetOp::Turned | NetOp::Within | NetOp::Sample => Some("`testing`"),
       NetOp::Spawn | NetOp::Problem | NetOp::Stream | NetOp::Ended | NetOp::Stop | NetOp::End => {
         Some("other programs")
       }
@@ -574,7 +575,7 @@ impl NetOp {
     }
   }
 
-  pub(crate) const ALL: [NetOp; 51] = [
+  pub(crate) const ALL: [NetOp; 52] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::ConnectUnix,
@@ -601,6 +602,7 @@ impl NetOp {
     NetOp::Turn,
     NetOp::Turned,
     NetOp::Within,
+    NetOp::Sample,
     NetOp::Spawn,
     NetOp::Problem,
     NetOp::Stream,
@@ -635,6 +637,7 @@ impl NetOp {
       "__test_turn" => return Some(NetOp::Turn),
       "__test_ended" => return Some(NetOp::Turned),
       "__test_within" => return Some(NetOp::Within),
+      "__test_sample" => return Some(NetOp::Sample),
       "__os_spawn" => return Some(NetOp::Spawn),
       "__os_problem" => return Some(NetOp::Problem),
       "__os_stream" => return Some(NetOp::Stream),
@@ -690,6 +693,7 @@ impl NetOp {
       NetOp::Turn => "turn",
       NetOp::Turned => "turned",
       NetOp::Within => "within",
+      NetOp::Sample => "sample",
       NetOp::Spawn => "spawn",
       NetOp::Problem => "problem",
       NetOp::Stream => "stream",
@@ -737,7 +741,7 @@ impl NetOp {
       | NetOp::SignalDone
       | NetOp::ExitBy
       | NetOp::FhClose => &[Kind::Number],
-      NetOp::SignalSet | NetOp::SignalChild => &[Kind::Number, Kind::Number],
+      NetOp::SignalSet | NetOp::SignalChild | NetOp::Sample => &[Kind::Number, Kind::Number],
       NetOp::Turn => &[Kind::Str, Kind::Number],
       NetOp::Turned | NetOp::Problem | NetOp::WsKey | NetOp::Stdin => &[],
       // The program, its arguments and how many, its environment and how many, its folder, and
@@ -825,6 +829,7 @@ impl NetOp {
         | NetOp::Take
         | NetOp::Turned
         | NetOp::Within
+        | NetOp::Sample
         | NetOp::Spawn
         | NetOp::Stream
         | NetOp::Stop

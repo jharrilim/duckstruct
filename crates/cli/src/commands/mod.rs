@@ -1,5 +1,6 @@
 //! CLI subcommands.
 
+pub mod bench;
 pub mod check;
 pub mod compile;
 pub mod debug;

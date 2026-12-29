@@ -13,9 +13,12 @@ Duckstruct.Lib.Testing =
     var word = env.DS_TEST_WORD || "";
     var from = Number(env.DS_TEST_FROM || 0);
     var only = env.DS_TEST_ONLY || "";
+    var benchmarks = !!env.DS_TEST_BENCHMARKS;
 
     var CASE = 0;
     var GROUP = 1;
+    var AFTER = 2;
+    var BENCHMARK = 3;
     // The groups around what's going on, innermost last. Each has the tests and groups added
     // to it, how many have had their turn, and what to do after them.
     var groups = [{ path: "", added: [], next: 0, after: [] }];
@@ -63,16 +66,30 @@ Duckstruct.Lib.Testing =
         name = name.replace(/\n/g, " ");
         if (!collecting) {
           Duckstruct.Lib.stop(
-            what === CASE || what === GROUP
-              ? "`" + name + "` is added by a test that's running: add it in its group"
-              : "`after` is called by a test that's running: call it in the test's group",
+            what === AFTER
+              ? "`after` is called by a test that's running: call it in the test's group"
+              : "`" + name + "` is added by a test that's running: add it in its group",
           );
         }
-        if (within > 0 && (what === CASE || what === GROUP)) {
+        if (within > 0 && what !== AFTER) {
           Duckstruct.Lib.stop(
             "`" +
               name +
               "` is added inside `with let`, which closes its value before the test runs: use `let`, and close it in `after`",
+          );
+        }
+        if (what === CASE && benchmarks) {
+          Duckstruct.Lib.stop(
+            "`" +
+              name +
+              "` is a test, which `ds bench` doesn't run: add a benchmark, with `bench::case`",
+          );
+        }
+        if (what === BENCHMARK && !benchmarks) {
+          Duckstruct.Lib.stop(
+            "`" +
+              name +
+              "` is a benchmark, which only `ds bench` runs: add a test, with `testing::case`",
           );
         }
         return new Promise(function (resolve) {
@@ -84,7 +101,7 @@ Duckstruct.Lib.Testing =
             },
           };
           var group = groups[groups.length - 1];
-          (what === CASE || what === GROUP ? group.added : group.after).push(it);
+          (what === AFTER ? group.after : group.added).push(it);
         });
       },
       ended: function () {
@@ -97,6 +114,10 @@ Duckstruct.Lib.Testing =
       within: function (change) {
         within += change;
         return within;
+      },
+      sample: function (rounds, ms) {
+        say("sample " + rounds + " " + ms);
+        return 0;
       },
     };
   })();

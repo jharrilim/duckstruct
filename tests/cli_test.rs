@@ -401,3 +401,39 @@ deep.ds
   );
   assert_eq!(code, 1);
 }
+
+/// `ds bench` runs benchmarks, and `ds test` tests: one that a function adds to the other's says
+/// so.
+#[test]
+fn a_benchmark_isnt_a_test() {
+  check(
+    &[(
+      "a.ds",
+      "use bench::{ case, group, hidden }\ntest group(\"g\", f() { case(\"adds\", f() = hidden(1) + 1) })\n",
+    )],
+    &["a.ds"],
+    r#"
+a.ds
+  FAIL  g (outside its tests)
+        `adds` is a benchmark, which only `ds bench` runs: add a test, with `testing::case`
+
+0 passed, 1 failed
+"#,
+    1,
+  );
+}
+
+/// Benchmarks are for native programs, which this `ds` can't make.
+#[cfg(not(feature = "llvm"))]
+#[test]
+fn benchmarks_need_llvm() {
+  let dir = dir(&[("a.ds", "bench \"adds\" { 1 + 1 }\n")]);
+  let out = Command::new(env!("CARGO_BIN_EXE_ds"))
+    .args(["bench", "a.ds"])
+    .current_dir(dir.path())
+    .output()
+    .unwrap();
+  let said = String::from_utf8_lossy(&out.stderr);
+  assert!(said.contains("needs a `ds` built with LLVM"), "{}", said);
+  assert_eq!(out.status.code(), Some(1));
+}

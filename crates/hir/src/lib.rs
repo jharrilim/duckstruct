@@ -26,7 +26,7 @@ pub mod ty;
 
 pub use link::{
   link, link_reached, link_standard_library, link_tests, module_of_item, own_name, qualified,
-  Conversion, Imports, LinkProblem, Location, Module, CHANNEL, MAP, RUN_TESTS,
+  Conversion, Imports, LinkProblem, Location, Module, CHANNEL, MAP,
 };
 pub use prelude::{
   FILE_PRELUDE, HIDDEN_PRELUDE, HTTP_PRELUDE, MODULE_PRELUDES, NET_PRELUDE, OS_PRELUDE, PRELUDE,
