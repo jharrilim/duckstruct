@@ -4373,7 +4373,12 @@ mod nested_coverage {
   fn a_value_without_a_name_asked_for_by_one_says_how_its_read() {
     let help = |code: &str| {
       let t = check(code);
-      let found: Vec<_> = t.diagnostics.items().iter().flat_map(|d| d.help.clone()).collect();
+      let found: Vec<_> = t
+        .diagnostics
+        .items()
+        .iter()
+        .flat_map(|d| d.help.clone())
+        .collect();
       found.join("; ")
     };
     let one = "its value has no name: read it as `.0`, or take it apart as `Option::Some(x)`";
@@ -5147,7 +5152,8 @@ mod guards {
 
   #[test]
   fn a_plain_let_cant_have_a_pattern_that_may_not_match() {
-    let t = check("f g(x) {\n  let Option::Some(value) = x\n  value\n}\nlet r = g(Option::Some(1))");
+    let t =
+      check("f g(x) {\n  let Option::Some(value) = x\n  value\n}\nlet r = g(Option::Some(1))");
     assert_eq!(
       messages(&t),
       ["a `let` pattern can't check the value's type"]
@@ -5310,7 +5316,8 @@ mod declared_arrays {
       1
     );
     assert_eq!(
-      errors("f add<T>(all: [Option<T>]) = all.push(Option::Some(\"a\"))\nadd([Option::Some(1)])").len(),
+      errors("f add<T>(all: [Option<T>]) = all.push(Option::Some(\"a\"))\nadd([Option::Some(1)])")
+        .len(),
       1
     );
   }
@@ -7064,11 +7071,7 @@ f g(c: boolean, n: i32, x: i64, d: f64, ns: [i32], xs: [i64]) = ";
       ("if c { [{ a: n }] } else { [{ a: x }] }", "i32", "i64"),
       ("[\"a\": n, \"b\": x]", "i32", "i64"),
       ("[n: 1, x: 2]", "i32", "i64"),
-      (
-        "[Option::Some(n), Option::Some(x)]",
-        "i32",
-        "i64",
-      ),
+      ("[Option::Some(n), Option::Some(x)]", "i32", "i64"),
       ("P { a: n, b: x }", "i32", "i64"),
       ("if c { n } else { x }", "i32", "i64"),
       ("if c { ns } else { xs }", "i32", "i64"),

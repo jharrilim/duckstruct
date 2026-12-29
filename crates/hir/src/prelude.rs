@@ -438,14 +438,8 @@ mod tests {
   fn any_other_hides_it() {
     for (program, usable) in [
       ("enum Option { Some(number), None }", true),
-      (
-        "enum Result<T> { Ok(T), Err(string) }",
-        true,
-      ),
-      (
-        "enum Result<T, E> { Ok(E), Err(T) }",
-        true,
-      ),
+      ("enum Result<T> { Ok(T), Err(string) }", true),
+      ("enum Result<T, E> { Ok(E), Err(T) }", true),
       ("enum Option<T> { Some(T), None, Maybe }", false),
       ("enum Option<T> { Some { it: T }, None }", false),
       ("struct Result { home: number, away: number }", false),

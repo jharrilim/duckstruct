@@ -2050,8 +2050,7 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
       out.contains("one function can't use `?` on two kinds of `Result`"),
       "{out}"
     );
-    let out =
-      case("f g(s: string) = match parse(s) { Result::Ok(value) => 1 }\nprint(g(\"1\"))");
+    let out = case("f g(s: string) = match parse(s) { Result::Ok(value) => 1 }\nprint(g(\"1\"))");
     assert!(
       out.contains("`match` doesn't cover `prelude::Result::Ok"),
       "{out}"

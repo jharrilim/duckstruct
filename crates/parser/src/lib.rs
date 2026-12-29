@@ -1878,10 +1878,7 @@ let { kind: b"a" } = v"#;
 
     #[test]
     fn a_for_pattern_other_than_a_name_object_or_array_is_an_error() {
-      for code in [
-        "for 1 in xs { 1 }",
-        "for Shape::Circle { r } in xs { r }",
-      ] {
+      for code in ["for 1 in xs { 1 }", "for Shape::Circle { r } in xs { r }"] {
         let errors = parse(code).errors;
         assert!(!errors.is_empty(), "{}", code);
         assert_eq!(errors[0].code(), "parse::expected", "{}", code);
