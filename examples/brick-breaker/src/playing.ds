@@ -1,7 +1,7 @@
-// The game in a window: what's done with the keyboard and mouse there, and the time that passes.
+// The game in a window: what's done with the keyboard, mouse and gamepads there, and the time that passes.
 
 use math::{ Math }
-use window::{ Window, Event, Key, Button, Size, Modifiers }
+use window::{ Window, Event, Key, Button, Size, Modifiers, PadButton, PadAxis }
 use audio::{ Speakers }
 use game::{ Game, Phase, new_game, launched, moved_to, step, STEP, WIDTH, HEIGHT, PADDLE_WIDTH }
 use drawing::{ picture }
@@ -24,12 +24,28 @@ pub f frame(win: Window, speakers: Speakers, was: Playing, ms: f64): Playing {
   let now = for event in win.events() |was| |now| after(win, now, event)
   let left = win.is_down(Key::Left) || win.is_down(Key::Char { c: "a" })
   let right = win.is_down(Key::Right) || win.is_down(Key::Char { c: "d" })
-  let push = if left == right { 0.0 } else if left { -1.0 } else { 1.0 }
+  let push = if left == right { stick(win) } else if left { -1.0 } else { 1.0 }
   let now = if now.paused { now } else { caught_up(now, ms, push) }
   if !now.muted { play(speakers, was.game, now.game) }
+  if now.game.lives < was.game.lives {
+    for pad in win.gamepads() { win.rumble(pad.id, 0.6, 0.6, 250) }
+  }
   // (A window made as small as can be still has a picture.)
   if win.is_open() { win.show(picture(now.game, now.paused, scale(win.pixels()).max(0.1))) }
   now
+}
+
+// How far a gamepad has the paddle go, from -1 to 1: any of them, by its left stick or the buttons beside it.
+f stick(win: Window): f64 = for pad in win.gamepads() |0.0| |push| {
+  if pad.is_down(PadButton::Left) {
+    -1.0
+  } else if pad.is_down(PadButton::Right) {
+    1.0
+  } else if pad.left.x != 0.0 {
+    pad.left.x
+  } else {
+    push
+  }
 }
 
 // However long a frame was, steps are all as long, so the game goes the same way at any speed.
@@ -54,15 +70,19 @@ f after(win: Window, now: Playing, event: Event): Playing = match event {
     Key::Esc => closed(win, now),
     Key::Char { c: " " } => pressed(now),
     Key::Enter => pressed(now),
-    Key::Char { c: "p" } => Playing {
-      ...now,
-      paused: !now.paused && now.game.phase == Phase::Playing,
-    },
+    Key::Char { c: "p" } => paused(now),
     Key::Char { c: "m" } => Playing { ...now, muted: !now.muted },
     _ => now,
   },
+  Event::PadDown { button: PadButton::South } => pressed(now),
+  Event::PadDown { button: PadButton::Start } => paused(now),
+  // (Its batteries are flat, say.)
+  Event::PadDisconnected => Playing { ...now, paused: now.game.phase == Phase::Playing },
   _ => now,
 }
+
+f paused(now: Playing): Playing =
+  Playing { ...now, paused: !now.paused && now.game.phase == Phase::Playing }
 
 f closed(win: Window, now: Playing): Playing {
   win.close()
@@ -101,6 +121,26 @@ test "the arrow keys move the paddle for as long as they're held" {
   assert((held.game.paddle - 212.0).abs() < 2.0)
   win.send(Event::KeyUp { key: Key::Right, held: Modifiers::none() })
   assert(frames(win, held, 12).game.paddle == held.game.paddle)
+}
+
+test "a gamepad moves the paddle, as fast as its stick is pushed" {
+  let win = Window::hidden(640, 480)
+  win.send(Event::PadConnected { pad: 1, name: "Pad" })
+  win.send(Event::PadMoved { pad: 1, axis: PadAxis::LeftX, to: 0.5 })
+  let half = frames(win, start(), 12)
+  assert((half.game.paddle - 186.0).abs() < 2.0)
+  win.send(Event::PadDown { pad: 1, button: PadButton::Left })
+  assert((frames(win, half, 12).game.paddle - 134.0).abs() < 2.0)
+}
+
+test "a gamepad launches the ball, and the game waits when it's gone" {
+  let win = Window::hidden(640, 480)
+  win.send(Event::PadConnected { pad: 1, name: "Pad" })
+  win.send(Event::PadDown { pad: 1, button: PadButton::South })
+  let launched = frames(win, start(), 2)
+  assert(launched.game.phase == Phase::Playing)
+  win.send(Event::PadDisconnected { pad: 1 })
+  assert(frames(win, launched, 1).paused)
 }
 
 test "the mouse moves the paddle, in a window of any shape" {

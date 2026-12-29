@@ -37,6 +37,7 @@ Preferences { dark: false, high_contrast: false, text_scale: 1 }
 ([Event::PreferencesChanged { preferences: Preferences { dark: true, high_contrast: false, text_scale: 1 } }], Preferences { dark: true, high_contrast: false, text_scale: 1 }, [], Preferences { dark: false, high_contrast: false, text_scale: 1 })
 --- SDL ---
 init 20
+init 2000
 window 7 one 🦆 640x480 2020
 renderer 7 any
 window 8 two 128x128 2000

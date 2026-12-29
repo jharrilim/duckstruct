@@ -1,0 +1,51 @@
+// Gamepads (docs/design/window.md) with none connected: what's sent to a hidden window comes back as what happened, and is how
+// they are from then on. (`window_calls_sdl`, in `tests/programs.rs`, has a stand-in for SDL's.)
+use window::{ Window, Event, PadButton, PadAxis }
+
+struct Input { width: i32, name: string }
+let input = Input::decode("{\"width\": 320, \"name\": \"Pad 🎮\"}")?
+let win = Window::hidden(input.width, 240)
+f report() = {
+  for e in win.events() { print(e) }
+  for pad in win.gamepads() { print(pad) }
+}
+
+print(win.gamepads())
+win.send(Event::PadConnected { pad: 1, name: input.name })
+print(win.gamepads())   // Not until `events()` has told of it.
+report()
+
+for button in [PadButton::South, PadButton::RightTrigger, PadButton::Other { n: 20 }] { win.send(Event::PadDown { pad: 1, button }) }
+win.send(Event::PadMoved { pad: 1, axis: PadAxis::LeftX, to: -0.5 })
+win.send(Event::PadMoved { pad: 1, axis: PadAxis::RightTrigger, to: 0.75 })
+win.send(Event::PadConnected { pad: 3, name: "" })
+win.send(Event::PadMoved { pad: 3, axis: PadAxis::RightY, to: 1 })
+report()
+for pad in win.gamepads() { print([pad.is_down(PadButton::South), pad.is_down(PadButton::North), pad.is_down(PadButton::Other { n: 20 })]) }
+
+// Every button and axis comes back as it was sent.
+let buttons = [
+  PadButton::South, PadButton::East, PadButton::West, PadButton::North, PadButton::Back, PadButton::Start, PadButton::Guide,
+  PadButton::Up, PadButton::Down, PadButton::Left, PadButton::Right, PadButton::LeftShoulder, PadButton::RightShoulder,
+  PadButton::LeftTrigger, PadButton::RightTrigger, PadButton::LeftStick, PadButton::RightStick, PadButton::Other { n: 15 },
+]
+let axes = [PadAxis::LeftX, PadAxis::LeftY, PadAxis::RightX, PadAxis::RightY, PadAxis::LeftTrigger, PadAxis::RightTrigger]
+let sent = (for button in buttons { Event::PadUp { pad: 1, button } }) + (for axis in axes { Event::PadMoved { pad: 1, axis, to: 0.25 } })
+for e in sent { win.send(e) }
+print(win.events() == sent)
+
+// Shaking, for as long as it's connected. Another that comes in its place starts afresh.
+print([win.rumble(1, 1, 0.5, 200), win.rumble(2, 1, 1, 200)])
+win.send(Event::PadDisconnected { pad: 1 })
+report()
+print([win.rumble(1, 1, 1, 200), win.rumble(3, 0, 0, 0)])
+win.send(Event::PadConnected { pad: 1, name: "another" })
+report()
+
+// What's of none that's connected changes nothing.
+for (pad, n) in [(2, 1), (0, 1), (-4, 1), (99, 1), (1, 77), (1, -1)] { win.send(Event::PadDown { pad, button: PadButton::Other { n } }) }
+let before = win.gamepads()
+print(win.events().length())
+print(win.gamepads() == before)
+win.close()
+print(win.gamepads())

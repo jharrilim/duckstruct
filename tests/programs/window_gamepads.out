@@ -1,0 +1,26 @@
+[]
+[]
+Event::PadConnected { pad: 1, name: "Pad 🎮" }
+Gamepad { id: 1, name: "Pad 🎮", held: [], left: Stick { x: 0, y: 0 }, right: Stick { x: 0, y: 0 }, left_trigger: 0, right_trigger: 0 }
+Event::PadDown { pad: 1, button: PadButton::South }
+Event::PadDown { pad: 1, button: PadButton::RightTrigger }
+Event::PadDown { pad: 1, button: PadButton::Other { n: 20 } }
+Event::PadMoved { pad: 1, axis: PadAxis::LeftX, to: -0.5 }
+Event::PadMoved { pad: 1, axis: PadAxis::RightTrigger, to: 0.75 }
+Event::PadConnected { pad: 3, name: "" }
+Event::PadMoved { pad: 3, axis: PadAxis::RightY, to: 1 }
+Gamepad { id: 1, name: "Pad 🎮", held: [PadButton::South, PadButton::Other { n: 20 }, PadButton::RightTrigger], left: Stick { x: -0.5, y: 0 }, right: Stick { x: 0, y: 0 }, left_trigger: 0, right_trigger: 0.75 }
+Gamepad { id: 3, name: "", held: [], left: Stick { x: 0, y: 0 }, right: Stick { x: 0, y: 1 }, left_trigger: 0, right_trigger: 0 }
+[true, false, true]
+[false, false, false]
+true
+[true, false]
+Event::PadDisconnected { pad: 1 }
+Gamepad { id: 3, name: "", held: [], left: Stick { x: 0, y: 0 }, right: Stick { x: 0, y: 1 }, left_trigger: 0, right_trigger: 0 }
+[false, true]
+Event::PadConnected { pad: 1, name: "another" }
+Gamepad { id: 1, name: "another", held: [], left: Stick { x: 0, y: 0 }, right: Stick { x: 0, y: 0 }, left_trigger: 0, right_trigger: 0 }
+Gamepad { id: 3, name: "", held: [], left: Stick { x: 0, y: 0 }, right: Stick { x: 0, y: 1 }, left_trigger: 0, right_trigger: 0 }
+6
+true
+[]

@@ -967,12 +967,15 @@ pub(crate) enum WindowOp {
   KeepDescribed,
   Descriptions,
   System,
+  Pad,
+  PadName,
+  Rumble,
   Wait,
   Frame,
 }
 
 impl WindowOp {
-  const ALL: [WindowOp; 34] = [
+  const ALL: [WindowOp; 37] = [
     WindowOp::Open,
     WindowOp::Hidden,
     WindowOp::Why,
@@ -1005,6 +1008,9 @@ impl WindowOp {
     WindowOp::KeepDescribed,
     WindowOp::Descriptions,
     WindowOp::System,
+    WindowOp::Pad,
+    WindowOp::PadName,
+    WindowOp::Rumble,
     WindowOp::Wait,
     WindowOp::Frame,
   ];
@@ -1050,6 +1056,9 @@ impl WindowOp {
       WindowOp::KeepDescribed => "keep_described",
       WindowOp::Descriptions => "descriptions",
       WindowOp::System => "system",
+      WindowOp::Pad => "pad",
+      WindowOp::PadName => "pad_name",
+      WindowOp::Rumble => "rumble",
       WindowOp::Wait => "wait",
       WindowOp::Frame => "frame",
     }
@@ -1066,7 +1075,14 @@ impl WindowOp {
         Kind::Number,
         Kind::Number,
       ],
-      WindowOp::Hidden => &[Kind::Number, Kind::Number, Kind::Number],
+      WindowOp::Hidden | WindowOp::Pad => &[Kind::Number, Kind::Number, Kind::Number],
+      WindowOp::Rumble => &[
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+      ],
       WindowOp::Field
       | WindowOp::Down
       | WindowOp::ShownSize
@@ -1075,6 +1091,7 @@ impl WindowOp {
       | WindowOp::Typing
       | WindowOp::SetCursor
       | WindowOp::System
+      | WindowOp::PadName
       | WindowOp::SetVisible => &[Kind::Number, Kind::Number],
       WindowOp::TypingAt => &[Kind::Number, Kind::Number, Kind::Number, Kind::Number],
       WindowOp::Why | WindowOp::Message => &[],
@@ -1117,7 +1134,7 @@ impl WindowOp {
   /// What it gives.
   pub(crate) fn gives(self) -> Kind {
     match self {
-      WindowOp::Message | WindowOp::Text | WindowOp::Described => Kind::Str,
+      WindowOp::Message | WindowOp::Text | WindowOp::Described | WindowOp::PadName => Kind::Str,
       WindowOp::Shown | WindowOp::Clipboard => Kind::Bytes,
       _ => Kind::Number,
     }

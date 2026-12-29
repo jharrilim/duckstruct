@@ -18,6 +18,8 @@
  *   once that's over, before the text it became. Keys pressed meanwhile are the input method's.
  * - The pointer has one shape, and each window its own: a window's is set as the pointer comes
  *   into it.
+ * - A gamepad is the program's, and not a window's. Each window is told of them all, and of what's done with them while it has the
+ *   keyboard: what SDL says of each is compared with what's in the window's queue already, once for each `gather`.
  * - SDL measures a window in units of its own: `per_unit` of them are one of the module's, and
  *   `scale` pixels are. A Mac's screen has 2 pixels to a unit of SDL's; on X11 one of SDL's is a
  *   pixel, and it's for programs to make what they show larger.
@@ -36,6 +38,7 @@ typedef struct SDL_Window SDL_Window;
 typedef struct SDL_Renderer SDL_Renderer;
 typedef struct SDL_Texture SDL_Texture;
 typedef struct SDL_Cursor SDL_Cursor;
+typedef struct SDL_Gamepad SDL_Gamepad;
 typedef struct { int x, y, w, h; } SDL_Rect;
 typedef struct { float x, y, w, h; } SDL_FRect;
 typedef struct {
@@ -78,6 +81,8 @@ typedef struct {
   uint32_t direction;
   float mouse_x, mouse_y;
 } wheel_event;
+/* A gamepad's have `which` where the others have the window. */
+typedef struct { OF_WINDOW; uint8_t button; bool down; } pad_event;
 typedef union {
   of_window of;
   window_event window;
@@ -87,6 +92,7 @@ typedef union {
   motion_event motion;
   button_event button;
   wheel_event wheel;
+  pad_event pad;
   uint8_t padding[128];
 } SDL_Event;
 
@@ -109,8 +115,13 @@ enum {
   SDL_EVENT_MOUSE_BUTTON_DOWN = 0x401,
   SDL_EVENT_MOUSE_BUTTON_UP = 0x402,
   SDL_EVENT_MOUSE_WHEEL = 0x403,
+  SDL_EVENT_GAMEPAD_BUTTON_DOWN = 0x651,
+  SDL_EVENT_GAMEPAD_BUTTON_UP = 0x652,
+  SDL_EVENT_GAMEPAD_ADDED = 0x653,
+  SDL_EVENT_GAMEPAD_REMOVED = 0x654,
 };
 #define SDL_INIT_VIDEO 0x20u
+#define SDL_INIT_GAMEPAD 0x2000u
 #define SDL_SYSTEM_THEME_DARK 2
 #define SDL_WINDOW_HIDDEN 0x8ull
 #define SDL_WINDOW_RESIZABLE 0x20ull
@@ -157,6 +168,13 @@ enum {
   X(bool, ShowWindow, (SDL_Window *window)) \
   X(bool, HideWindow, (SDL_Window *window)) \
   X(SDL_Window *, GetMouseFocus, (void)) \
+  X(SDL_Window *, GetKeyboardFocus, (void)) \
+  X(SDL_Gamepad *, OpenGamepad, (uint32_t id)) \
+  X(void, CloseGamepad, (SDL_Gamepad *pad)) \
+  X(const char *, GetGamepadName, (SDL_Gamepad *pad)) \
+  X(bool, GetGamepadButton, (SDL_Gamepad *pad, int button)) \
+  X(int16_t, GetGamepadAxis, (SDL_Gamepad *pad, int axis)) \
+  X(bool, RumbleGamepad, (SDL_Gamepad *pad, uint16_t strong, uint16_t weak, uint32_t ms)) \
   X(SDL_Cursor *, CreateSystemCursor, (int shape)) \
   X(bool, SetCursor, (SDL_Cursor *cursor)) \
   X(char *, GetClipboardText, (void)) \
@@ -201,6 +219,11 @@ enum kind {
   COMPOSING,      /* `text`; and where the caret is in it, or -1 for its end */
   ASKED,          /* what, and two numbers for it; `text` is the node's id, and a text for it (window.ds) */
   PREFERENCES_CHANGED, /* the fields of `preferences` */
+  PAD_CONNECTED,  /* which gamepad; `text` is its name */
+  PAD_DISCONNECTED, /* which */
+  PAD_DOWN,       /* which, button */
+  PAD_UP,         /* which, button */
+  PAD_MOVED,      /* which, axis, and to where */
 };
 /* The shapes the pointer can have: SDL's numbers for the first of its own. */
 #define CURSORS 12
@@ -212,6 +235,24 @@ typedef struct { double w, h, scale, pixels_w, pixels_h; } measures;
 /* How the user has the system set: whether dark, whether with more contrast, and how much larger text is. SDL only
  * knows the first, and preferences.c the others. */
 typedef struct { double dark, high_contrast, text_scale; } preferences;
+
+/* Gamepads are numbered from 1, each with the first number that's free. Its buttons are SDL's first ones, and its two triggers,
+ * which SDL only has as axes: they're down from half way, until they're a little less than that. */
+#define PADS 16
+#define SDL_BUTTONS 26
+#define LEFT_TRIGGER 28
+#define BUTTONS 30
+#define AXES 6
+#define TRIGGER_AXIS 4
+/* How far from its middle a stick can be at rest. */
+#define REST 0.15
+typedef struct {
+  uint32_t id;   /* SDL's for it, or 0 when there's none */
+  uint32_t held; /* a bit for each button */
+  double axes[AXES];
+  char *name;    /* malloc'd, or NULL; only of those as of the events taken out */
+  int64_t name_length;
+} gamepad;
 
 #define FIELDS 5
 typedef struct {
@@ -243,6 +284,7 @@ typedef struct {
   measures size;   /* as of the events taken out */
   measures latest; /* as of those put in */
   preferences preferred, latest_preferred; /* the same */
+  gamepad pads[PADS], latest_pads[PADS];
   event *queue; /* a ring */
   int64_t first, waiting, room;
   event now; /* what `next` took out last */
@@ -265,6 +307,10 @@ static PER_LOOP int exit_set;
 
 /* SDL's windows are for the program's first thread only, which macOS insists on. */
 static int started;
+/* Those that are connected, by their numbers, and whether SDL can tell. */
+static struct { SDL_Gamepad *pad; uint32_t id; } plugged[PADS];
+static int has_pads;
+
 static slot *find(double handle) {
   int64_t h = (int64_t)handle;
   int64_t i = h % MAX_SLOTS - 1;
@@ -284,6 +330,7 @@ static void release(slot *s) {
   free(s->shown);
   free(s->copied);
   free(s->described);
+  for (int i = 0; i < PADS; i++) free(s->pads[i].name);
   int64_t gen = s->gen + 1;
   memset(s, 0, sizeof(slot));
   s->gen = gen;
@@ -304,6 +351,8 @@ static void at_exit(void) {
   if (started && on_first_thread()) {
     /* (`audio.c` may still have SDL open.) */
     stop_wishing();
+    if (has_pads) sdl.QuitSubSystem(SDL_INIT_GAMEPAD);
+    has_pads = 0;
     sdl.QuitSubSystem(SDL_INIT_VIDEO);
     if (!sdl.WasInit(0)) sdl.Quit();
   }
@@ -388,6 +437,8 @@ static int start(void) {
     return 0;
   }
   started = 1;
+  /* (A program does without them where they can't be had.) */
+  has_pads = sdl.Init(SDL_INIT_GAMEPAD);
   return 1;
 }
 
@@ -557,12 +608,181 @@ static int use_cursor(slot *s) {
   return *cursor && sdl.SetCursor(*cursor);
 }
 
+/* ---- Gamepads ---- */
+
+static event *put_pad(slot *s, enum kind kind, int i) {
+  event *e = put(s, kind);
+  e->fields[0] = i + 1;
+  return e;
+}
+
+static void press_pad(slot *s, int i, int button, int down) {
+  gamepad *pad = &s->latest_pads[i];
+  uint32_t bit = 1u << button;
+  if (down == ((pad->held & bit) != 0)) return;
+  pad->held ^= bit;
+  put_pad(s, down ? PAD_DOWN : PAD_UP, i)->fields[1] = button;
+}
+
+/* What the window is to have been told of a gamepad: what's not as it was is put in its queue. */
+static void tell_pad(slot *s, int i, const gamepad *now) {
+  gamepad *was = &s->latest_pads[i];
+  for (int b = 0; b < BUTTONS; b++) press_pad(s, i, b, (now->held >> b) & 1);
+  for (int a = 0; a < AXES; a++) {
+    if (now->axes[a] == was->axes[a]) continue;
+    was->axes[a] = now->axes[a];
+    event *e = put_pad(s, PAD_MOVED, i);
+    e->fields[1] = a;
+    e->fields[2] = now->axes[a];
+  }
+}
+
+/* The window knows which gamepad has this number, or that none has. */
+static void meet_pad(slot *s, int i) {
+  gamepad *was = &s->latest_pads[i];
+  if (was->id == plugged[i].id) return;
+  if (was->id) {
+    tell_pad(s, i, &(gamepad){0});
+    put_pad(s, PAD_DISCONNECTED, i);
+  }
+  if ((was->id = plugged[i].id)) {
+    const char *name = sdl.GetGamepadName(plugged[i].pad);
+    if (!name) name = "";
+    set_text(put_pad(s, PAD_CONNECTED, i), name, (int64_t)strlen(name));
+  }
+}
+
+/* No stick comes back to just the middle: near it is the middle, and what's left goes from there to 1. */
+static void settle_stick(double *x, double *y) {
+  double far = __builtin_sqrt(*x * *x + *y * *y);
+  double to = far > REST ? (far - REST) / (1 - REST) : 0;
+  if (to > 1) to = 1;
+  *x = to > 0 ? *x * to / far : 0;
+  *y = to > 0 ? *y * to / far : 0;
+}
+
+static gamepad read_pad(int i, uint32_t held) {
+  SDL_Gamepad *pad = plugged[i].pad;
+  gamepad now = {0};
+  for (int b = 0; b < SDL_BUTTONS; b++)
+    if (sdl.GetGamepadButton(pad, b)) now.held |= 1u << b;
+  for (int a = 0; a < AXES; a++) {
+    double at = sdl.GetGamepadAxis(pad, a);
+    now.axes[a] = at < 0 ? at / 32768 : at / 32767;
+  }
+  settle_stick(&now.axes[0], &now.axes[1]);
+  settle_stick(&now.axes[2], &now.axes[3]);
+  for (int t = 0; t < 2; t++) {
+    uint32_t bit = 1u << (LEFT_TRIGGER + t);
+    if (now.axes[TRIGGER_AXIS + t] >= (held & bit ? 0.4 : 0.5)) now.held |= bit;
+  }
+  return now;
+}
+
+/* All that's happened with them, once SDL's events are taken. One without the keyboard has them at rest. */
+static void tell_pads(slot *s) {
+  int has_keys = sdl.GetKeyboardFocus() == s->window;
+  for (int i = 0; i < PADS; i++) {
+    meet_pad(s, i);
+    if (!plugged[i].id) continue;
+    gamepad now = {0};
+    if (has_keys) now = read_pad(i, s->latest_pads[i].held);
+    tell_pad(s, i, &now);
+  }
+}
+
+static void take_pad(const SDL_Event *from) {
+  uint32_t id = from->pad.window;
+  int i = 0;
+  if (from->of.type == SDL_EVENT_GAMEPAD_ADDED) {
+    for (int j = 0; j < PADS; j++)
+      if (plugged[j].id == id) return;
+    while (i < PADS && plugged[i].id) i++;
+    if (i == PADS || !(plugged[i].pad = sdl.OpenGamepad(id))) return;
+    plugged[i].id = id;
+    return;
+  }
+  while (i < PADS && plugged[i].id != id) i++;
+  if (i == PADS) return;
+  if (from->of.type == SDL_EVENT_GAMEPAD_REMOVED) {
+    sdl.CloseGamepad(plugged[i].pad);
+    plugged[i].pad = NULL;
+    plugged[i].id = 0;
+    return;
+  }
+  /* One pressed and let go of since the last time isn't held by now, so `tell_pads` alone would miss it. */
+  SDL_Window *window = sdl.GetKeyboardFocus();
+  slot *s = window ? of_id(sdl.GetWindowID(window)) : NULL;
+  if (!s || from->pad.button >= SDL_BUTTONS) return;
+  meet_pad(s, i);
+  press_pad(s, i, from->pad.button, from->pad.down);
+}
+
+/* Keeps `pads` as they are after `e`. */
+static void hold_pad(slot *s, const event *e) {
+  double which = e->fields[0], part = e->fields[1];
+  if (!(which >= 1 && which <= PADS)) return;
+  gamepad *pad = &s->pads[(int)which - 1];
+  if (e->kind == PAD_CONNECTED || e->kind == PAD_DISCONNECTED) {
+    free(pad->name);
+    *pad = (gamepad){0};
+    if (e->kind == PAD_DISCONNECTED) return;
+    pad->id = 1;
+    pad->name = must(malloc((size_t)e->text_length + 1));
+    memcpy(pad->name, e->text, (size_t)e->text_length);
+    pad->name_length = e->text_length;
+    return;
+  }
+  if (!pad->id || !(part >= 0)) return;
+  if (e->kind == PAD_MOVED) {
+    if (part < AXES) pad->axes[(int)part] = e->fields[2];
+  } else if (part < BUTTONS) {
+    uint32_t bit = 1u << (int)part;
+    pad->held = e->kind == PAD_DOWN ? pad->held | bit : pad->held & ~bit;
+  }
+}
+
+/* A gamepad the window has, as of the events taken out; or NULL. */
+static gamepad *pad_of(slot *s, double which) {
+  if (!s || !(which >= 1 && which <= PADS)) return NULL;
+  gamepad *pad = &s->pads[(int)which - 1];
+  return pad->id ? pad : NULL;
+}
+
+/* With `part` 0, whether there's one with that number; then what's held of it, as bits; and then its axes. */
+double ds_window_pad(double handle, double which, double part) {
+  gamepad *pad = pad_of(find(handle), which);
+  if (!pad) return 0;
+  int i = (int)part;
+  return i == 0 ? 1 : i == 1 ? pad->held : i >= 2 && i < 2 + AXES ? pad->axes[i - 2] : 0;
+}
+
+void *ds_window_pad_name(double handle, double which) {
+  gamepad *pad = pad_of(find(handle), which);
+  return pad ? ds_window_block(pad->name, pad->name_length) : ds_window_block("", 0);
+}
+
+static uint16_t strength(double of) { return of > 0 ? (uint16_t)((of < 1 ? of : 1) * 65535) : 0; }
+
+double ds_window_rumble(double handle, double which, double strong, double weak, double ms) {
+  slot *s = find(handle);
+  if (!pad_of(s, which)) return 0;
+  if (!s->window) return 1;
+  SDL_Gamepad *pad = plugged[(int)which - 1].pad;
+  uint32_t length = ms > 0 ? (uint32_t)(ms < 60000 ? ms : 60000) : 0;
+  return pad && sdl.RumbleGamepad(pad, strength(strong), strength(weak), length);
+}
+
 /* Puts one of SDL's events in its window's queue, if it's one the module tells of. */
 static void take(const SDL_Event *from) {
   if (from->of.type == SDL_EVENT_QUIT) {
     /* Cmd-Q, say, which is for all of them. */
     for (int64_t i = 0; i < slot_count; i++)
       if (slots[i].open && slots[i].window) put(&slots[i], CLOSE_REQUESTED);
+    return;
+  }
+  if (from->of.type >= SDL_EVENT_GAMEPAD_BUTTON_DOWN && from->of.type <= SDL_EVENT_GAMEPAD_REMOVED) {
+    take_pad(from);
     return;
   }
   if (from->of.type < SDL_EVENT_WINDOW_EXPOSED || from->of.type > SDL_EVENT_MOUSE_WHEEL) return;
@@ -633,6 +853,7 @@ double ds_window_gather(double handle) {
   if (s->window) {
     SDL_Event from;
     while (sdl.PollEvent(&from)) take(&from);
+    if (has_pads) tell_pads(s);
     preferences now = preferences_now(s);
     if (memcmp(&now, &s->latest_preferred, sizeof now)) {
       s->latest_preferred = now;
@@ -672,6 +893,7 @@ double ds_window_next(double handle) {
   event *e = &s->now;
   if (e->kind == KEY_DOWN || e->kind == KEY_UP) press(s, e);
   if (e->kind == FOCUS && !e->fields[0]) s->down_count = 0;
+  if (e->kind >= PAD_CONNECTED && e->kind <= PAD_MOVED) hold_pad(s, e);
   if (e->kind == PREFERENCES_CHANGED) memcpy(&s->preferred, e->fields, sizeof(preferences));
   if (e->size.scale > 0) s->size = e->size;
   else if (e->kind == RESIZED) s->size = sized(e->fields[0], e->fields[1], s->size.scale);
@@ -700,7 +922,7 @@ double ds_window_send(double handle, double kind, double a, double b, double c, 
   memcpy(sent->fields, fields, sizeof fields);
   /* None of the keyboard's own keys, which are numbered from 0. */
   sent->place = -1 - (int64_t)a;
-  if (sent->kind == TEXT || sent->kind == COMPOSING || sent->kind == ASKED) set_text(sent, text, length_of(text));
+  if (sent->kind == TEXT || sent->kind == COMPOSING || sent->kind == ASKED || sent->kind == PAD_CONNECTED) set_text(sent, text, length_of(text));
   return 1;
 }
 

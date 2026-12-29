@@ -43,6 +43,7 @@ static void say(const char *format, ...) {
 #define COMPOSED(what, start) \
   EVENT(0x302, 7); { const char *text = what; memcpy(event + 24, &text, sizeof text); } U32(32, (uint32_t)(start))
 
+static int windows[3];
 static uint16_t mods;
 /* The window the pointer is in, by its number. */
 static int pointed;
@@ -104,18 +105,74 @@ static bool nth(int n, uint8_t *event) {
   }
 }
 
+/* Gamepads, with `SDL_PADS`, instead of all that. The number 40 is what's used, and 43 can't be opened. */
+static int focused = 7;
+static uint32_t held;
+static int16_t axes[6];
+#define PAD(type, id) EVENT(type, id)
+#define PAD_BUTTON(down, id, b) \
+  EVENT(down ? 0x651 : 0x652, id); U8(20, b); U8(21, down); if (id == 40) held = down ? held | 1u << b : held & ~(1u << b)
+static bool nth_of_pads(int n, uint8_t *event) {
+  EVENT(0x650, 40); /* an axis, which is asked for */
+  if (getenv("SDL_NO_PADS")) return false;
+  switch (n) {
+    case 0: PAD(0x653, 40); return true;
+    case 1: PAD(0x653, 40); return true; /* told of twice */
+    case 2: PAD(0x653, 43); return true;
+    case 3: return false;
+    case 4: PAD_BUTTON(1, 40, 0); return true;
+    case 5: axes[0] = 3000; axes[1] = 2000; axes[2] = -32768; return true; /* the first is at rest */
+    case 6: PAD_BUTTON(1, 99, 0); return true; /* none's */
+    case 7: return false;
+    /* One pressed and let go of at once, and one that has no name. */
+    case 8: PAD_BUTTON(1, 40, 1); return true;
+    case 9: PAD_BUTTON(0, 40, 1); return true;
+    case 10: PAD_BUTTON(1, 40, 20); return true;
+    case 11: axes[5] = 15000; return true; /* nearly half way */
+    case 12: return false;
+    case 13: axes[5] = 32767; return true;
+    case 14: return false;
+    case 15: axes[5] = 15000; return true; /* still held */
+    case 16: return false;
+    case 17: axes[5] = 0; return true;
+    case 18: return false;
+    case 19: PAD(0x653, 41); return true;
+    case 20: focused = 0; EVENT(0x20f, 7); return true;
+    case 21: return false;
+    /* Another in its place. */
+    case 22: focused = 7; PAD(0x654, 40); return true;
+    case 23: PAD(0x653, 42); return true;
+    default: return false;
+  }
+}
+
 bool SDL_PollEvent(void *event) {
   static int n;
-  return nth(n++, event);
+  return getenv("SDL_PADS") ? nth_of_pads(n++, event) : nth(n++, event);
+}
+
+void *SDL_OpenGamepad(uint32_t id) {
+  static uint32_t pads[4];
+  say("open gamepad %u", id);
+  if (id == 43) return NULL;
+  pads[id - 40] = id;
+  return &pads[id - 40];
+}
+void SDL_CloseGamepad(uint32_t *pad) { say("close gamepad %u", *pad); }
+const char *SDL_GetGamepadName(uint32_t *pad) { return *pad == 40 ? "Pad 🎮" : *pad == 41 ? "Two" : NULL; }
+bool SDL_GetGamepadButton(uint32_t *pad, int button) { return *pad == 40 && held >> button & 1; }
+int16_t SDL_GetGamepadAxis(uint32_t *pad, int axis) { return *pad == 40 ? axes[axis] : 0; }
+bool SDL_RumbleGamepad(uint32_t *pad, uint16_t strong, uint16_t weak, uint32_t ms) {
+  say("rumble %u %u %u %u", *pad, strong, weak, ms);
+  return *pad == 40;
 }
 
 const char *SDL_GetError(void) { return "the stand-in's error"; }
 bool SDL_SetHint(const char *name, const char *value) { say("hint %s=%s", name, value); return true; }
-bool SDL_Init(uint32_t flags) { say("init %x", flags); return !getenv("SDL_NO_SCREEN"); }
+bool SDL_Init(uint32_t flags) { say("init %x", flags); return !getenv(flags == 0x20 ? "SDL_NO_SCREEN" : "SDL_NO_PADS"); }
 void SDL_Quit(void) { say("quit"); }
 void SDL_QuitSubSystem(uint32_t flags) { say("quit %x", flags); }
 uint32_t SDL_WasInit(uint32_t flags) { (void)flags; return 0; }
-static int windows[3];
 void *SDL_CreateWindow(const char *title, int w, int h, uint64_t flags) {
   static int made;
   say("window %d %s %dx%d %llx", made + 7, title, w, h, (unsigned long long)flags);
@@ -162,6 +219,7 @@ bool SDL_SetTextInputArea(int *w, const SDL_Rect *at, int cursor) {
   say("typing %d at %d,%d %dx%d %d", *w, at->x, at->y, at->w, at->h, cursor);
   return true;
 }
+void *SDL_GetKeyboardFocus(void) { return focused ? &windows[focused - 7] : NULL; }
 bool SDL_ShowWindow(int *w) { say("show %d", *w); return true; }
 bool SDL_HideWindow(int *w) { say("hide %d", *w); return true; }
 void *SDL_GetMouseFocus(void) { return pointed ? &windows[pointed - 7] : NULL; }
