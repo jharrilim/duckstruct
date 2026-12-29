@@ -1,0 +1,27 @@
+// Positions and counts that are `i64`s, which JavaScript keeps as `BigInt`s: not known while
+// compiling.
+struct In { n: i64, text: string }
+let input = match In::decode("{\"n\": 2, \"text\": \"añcdéf\"}") {
+  Result::Ok(value) => value,
+  Result::Err(error) => In { n: 0, text: "" },
+}
+let n = input.n
+let s = input.text
+let b = s.to_bytes()
+let xs = for c in s.split("") { c }
+
+print(b.slice(n).to_hex())
+print(b.slice(0, n).to_hex())
+print(b.slice(n, n + 1).to_hex())
+print(b.slice(n - 5, n * 100).length())
+print(b[n])
+print(s.slice(n))
+print(s.slice(0, n))
+print(s.repeat(n))
+print(s.repeat(n - 2) + "|")
+print(s.split("", n))
+print(s.index_of("d", n))
+print(s.truncate(n))
+print(xs.slice(n))
+print(xs[n])
+print(2.71828.to_fixed(n))

@@ -13,7 +13,8 @@ Duckstruct.Lib.Primitive.Bytes =
     function position(x, len) {
       if (!(x > 0)) return 0;
       if (x >= len) return len;
-      return Math.floor(x);
+      // (An `i64` is a `BigInt`, which `Math.floor` doesn't take.)
+      return Math.floor(Number(x));
     }
     // Where `t` first starts in `b` at or after `from`, or -1.
     function find(b, t, from) {
