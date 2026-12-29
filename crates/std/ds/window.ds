@@ -1,6 +1,6 @@
 use gfx::{ Image }
 
-// A window on the screen: what's done with the keyboard and the mouse in it, and images shown
+// A window on the screen: what's done with the keyboard, the mouse and gamepads in it, and images shown
 // in it (docs/design/window.md). Natively it's over SDL 3, which is loaded when a program opens its
 // first window, and in a page it's a canvas. A hidden window needs neither, nor a screen, for tests.
 
@@ -92,6 +92,54 @@ pub enum Event {
   // Something other than the keyboard and the mouse asks for `what` to be done with the node `id`, of those that `describe` was
   // given: a screen reader, say.
   Asked { id: string, what: Ask },
+  // The gamepad number `pad` can be used now, or no longer can. The first is 1.
+  PadConnected { pad: i32, name: string },
+  PadDisconnected { pad: i32 },
+  PadDown { pad: i32, button: PadButton },
+  PadUp { pad: i32, button: PadButton },
+  // A stick or a trigger is at `to` now: from -1 to 1 for a stick, and from 0 to 1 for a trigger.
+  PadMoved { pad: i32, axis: PadAxis, to: f64 },
+}
+
+// A button of a gamepad, by where it is: what's written on it differs from one to another.
+pub enum PadButton {
+  // The four on the right. South is A on an Xbox's, Cross on a PlayStation's and B on a Nintendo's.
+  South, East, West, North,
+  // The two in the middle, with the maker's own between them.
+  Back, Start, Guide,
+  // The four on the left.
+  Up, Down, Left, Right,
+  LeftShoulder, RightShoulder,
+  // Pulled half way, or more.
+  LeftTrigger, RightTrigger,
+  // The stick itself, pressed in.
+  LeftStick, RightStick,
+  // Any other, by SDL's number for it.
+  Other { n: i32 },
+}
+
+// Something on a gamepad that can be anywhere from one end to the other.
+pub enum PadAxis { LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger }
+
+// Where a stick is: -1 is left, or up, and 1 is right, or down. In the middle it's just 0, 0.
+pub struct Stick { x: f64, y: f64 }
+
+// How a gamepad is.
+pub struct Gamepad {
+  // Its number, from 1: the first that no other had when it was connected.
+  id: i32,
+  name: string,
+  held: [PadButton],
+  left: Stick,
+  right: Stick,
+  // From 0 to 1.
+  left_trigger: f64,
+  right_trigger: f64,
+}
+
+impl Gamepad {
+  // Whether `button` is held down.
+  f is_down(self, button: PadButton): boolean = self.held.any(f(b) = b == button)
 }
 
 // How the user has their system set, or their browser, for what programs look like.
@@ -188,6 +236,17 @@ let __cursors = [
   (6, Cursor::ResizeNesw), (7, Cursor::ResizeEw), (8, Cursor::ResizeNs), (9, Cursor::Move), (10, Cursor::NotAllowed), (11, Cursor::Hand),
 ]
 
+// (By SDL's numbers for them, but for the triggers, which are only axes to it.)
+let __pad_buttons: [(i32, PadButton)] = [
+  (0, PadButton::South), (1, PadButton::East), (2, PadButton::West), (3, PadButton::North), (4, PadButton::Back), (5, PadButton::Guide),
+  (6, PadButton::Start), (7, PadButton::LeftStick), (8, PadButton::RightStick), (9, PadButton::LeftShoulder), (10, PadButton::RightShoulder),
+  (11, PadButton::Up), (12, PadButton::Down), (13, PadButton::Left), (14, PadButton::Right),
+  (28, PadButton::LeftTrigger), (29, PadButton::RightTrigger),
+]
+let __pad_axes: [(i32, PadAxis)] = [
+  (0, PadAxis::LeftX), (1, PadAxis::LeftY), (2, PadAxis::RightX), (3, PadAxis::RightY), (4, PadAxis::LeftTrigger), (5, PadAxis::RightTrigger),
+]
+
 f __check_size(what: string, width: i32, height: i32) {
   if width < 1 || height < 1 { __stop("window: ${what} is at least 1 by 1, not ${width} by ${height}") }
 }
@@ -229,6 +288,23 @@ impl Window {
 
   // Whether `key` is held down, as of the last `events()`.
   f is_down(self, key: Key): boolean = __window_down(self.handle, __key_code(key)) == 1
+
+  // The gamepads that are connected, as of the last `events()`, in the order of their numbers.
+  f gamepads(self): [Gamepad] = for id in 1..=16 where __window_pad(self.handle, id, 0) == 1 {
+    let part = f(i: number): f64 = __window_pad(self.handle, id, i) as f64
+    let bits = part(1) as i32
+    Gamepad {
+      id, name: __window_pad_name(self.handle, id),
+      held: if bits == 0 { [] } else { for n in 0..30 where bits & (1 << n) != 0 { __pad_button(n) } },
+      left: Stick { x: part(2), y: part(3) }, right: Stick { x: part(4), y: part(5) },
+      left_trigger: part(6), right_trigger: part(7),
+    }
+  }
+
+  // Has the gamepad number `pad` shake for `ms` milliseconds: `strong` and `weak`, from 0 to 1, are how hard its large
+  // motor and its small one go. It takes the place of what it was doing. Whether it can.
+  f rumble(self, pad: i32, strong: number, weak: number, ms: number): boolean =
+    __window_rumble(self.handle, pad, strong as f64, weak as f64, ms as f64) == 1
 
   // Shows `image` as large as fits in the window with its shape kept, in the middle, with black
   // around it. Its pixels are made larger as squares, or with `smooth` blended into each other.
@@ -383,6 +459,14 @@ f __event(w: number, kind: number): Option<Event> = {
     Option::Some { value: Event::Asked { id: text.slice(0, end), what: ask } }
   }
   else if kind == 15 { Option::Some { value: Event::PreferencesChanged { preferences: __preferences(at(0), at(1), at(2)) } } }
+  else if kind == 16 { Option::Some { value: Event::PadConnected { pad: at(0) as i32, name: __window_text(w) } } }
+  else if kind == 17 { Option::Some { value: Event::PadDisconnected { pad: at(0) as i32 } } }
+  else if kind == 18 { Option::Some { value: Event::PadDown { pad: at(0) as i32, button: __pad_button(at(1) as i32) } } }
+  else if kind == 19 { Option::Some { value: Event::PadUp { pad: at(0) as i32, button: __pad_button(at(1) as i32) } } }
+  else if kind == 20 {
+    let axis = match __pad_axes.find(f(a) = a.0 == at(1) as i32) { Option::Some { value } => value.1, Option::None => PadAxis::LeftX }
+    Option::Some { value: Event::PadMoved { pad: at(0) as i32, axis, to: at(2) } }
+  }
   else { Option::None }
 }
 
@@ -403,6 +487,14 @@ f __send(w: number, event: Event): number = {
     Event::PointerLeft => put(11, 0, 0, 0, 0, 0),
     Event::Rescaled { scale } => put(12, scale, 0, 0, 0, 0),
     Event::PreferencesChanged { preferences } => put(15, __number(preferences.dark), __number(preferences.high_contrast), preferences.text_scale, 0, 0),
+    Event::PadConnected { pad, name } => __window_send(w, 16, pad, 0, 0, 0, 0, name),
+    Event::PadDisconnected { pad } => put(17, pad, 0, 0, 0, 0),
+    Event::PadDown { pad, button } => put(18, pad, __pad_code(button), 0, 0, 0),
+    Event::PadUp { pad, button } => put(19, pad, __pad_code(button), 0, 0, 0),
+    Event::PadMoved { pad, axis, to } => {
+      let n = match __pad_axes.find(f(a) = a.1 == axis) { Option::Some { value } => value.0, Option::None => 0 }
+      put(20, pad, n, to, 0, 0)
+    },
     Event::Asked { id, what } => {
       let ask = f(what: number, a: f64, b: f64, text: string): number = __window_send(w, 14, what, a, b, 0, 0, __plain(id) + __between() + text)
       match what {
@@ -430,6 +522,13 @@ f __button_code(button: Button): number = match button {
   Button::Middle => 2,
   Button::Right => 3,
   Button::Other { n } => n as f64,
+}
+
+f __pad_button(n: i32): PadButton =
+  match __pad_buttons.find(f(b) = b.0 == n) { Option::Some { value } => value.1, Option::None => PadButton::Other { n } }
+f __pad_code(button: PadButton): i32 = match button {
+  PadButton::Other { n } => n,
+  _ => match __pad_buttons.find(f(b) = b.1 == button) { Option::Some { value } => value.0, Option::None => 0 },
 }
 
 // ---- What's in the picture, as the runtimes have it: the node with the keyboard, and then each, as its parts ----

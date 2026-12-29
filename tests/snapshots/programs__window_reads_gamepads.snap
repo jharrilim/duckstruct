@@ -1,0 +1,59 @@
+---
+source: tests/programs.rs
+expression: "run(\"SDL_PADS\")"
+---
+-- 1
+Event::PadConnected { pad: 1, name: "Pad 🎮" }
+(1, [], Stick { x: 0, y: 0 }, Stick { x: 0, y: 0 }, 0)
+-- 2
+Event::PadDown { pad: 1, button: PadButton::South }
+Event::PadMoved { pad: 1, axis: PadAxis::RightX, to: -1 }
+(1, [PadButton::South], Stick { x: 0, y: 0 }, Stick { x: -1, y: 0 }, 0)
+[true, true, false]
+-- 3
+Event::PadDown { pad: 1, button: PadButton::East }
+Event::PadUp { pad: 1, button: PadButton::East }
+Event::PadDown { pad: 1, button: PadButton::Other { n: 20 } }
+Event::PadMoved { pad: 1, axis: PadAxis::RightTrigger, to: 0.45777764213995786 }
+(1, [PadButton::South, PadButton::Other { n: 20 }], Stick { x: 0, y: 0 }, Stick { x: -1, y: 0 }, 0.45777764213995786)
+-- 4
+Event::PadDown { pad: 1, button: PadButton::RightTrigger }
+Event::PadMoved { pad: 1, axis: PadAxis::RightTrigger, to: 1 }
+(1, [PadButton::South, PadButton::Other { n: 20 }, PadButton::RightTrigger], Stick { x: 0, y: 0 }, Stick { x: -1, y: 0 }, 1)
+-- 5
+Event::PadMoved { pad: 1, axis: PadAxis::RightTrigger, to: 0.45777764213995786 }
+(1, [PadButton::South, PadButton::Other { n: 20 }, PadButton::RightTrigger], Stick { x: 0, y: 0 }, Stick { x: -1, y: 0 }, 0.45777764213995786)
+-- 6
+Event::PadUp { pad: 1, button: PadButton::RightTrigger }
+Event::PadMoved { pad: 1, axis: PadAxis::RightTrigger, to: 0 }
+(1, [PadButton::South, PadButton::Other { n: 20 }], Stick { x: 0, y: 0 }, Stick { x: -1, y: 0 }, 0)
+-- 7
+Event::Focus { focused: false }
+Event::PadUp { pad: 1, button: PadButton::South }
+Event::PadUp { pad: 1, button: PadButton::Other { n: 20 } }
+Event::PadMoved { pad: 1, axis: PadAxis::RightX, to: 0 }
+Event::PadConnected { pad: 2, name: "Two" }
+(1, [], Stick { x: 0, y: 0 }, Stick { x: 0, y: 0 }, 0)
+(2, [], Stick { x: 0, y: 0 }, Stick { x: 0, y: 0 }, 0)
+-- 8
+Event::PadDisconnected { pad: 1 }
+Event::PadConnected { pad: 1, name: "" }
+(1, [], Stick { x: 0, y: 0 }, Stick { x: 0, y: 0 }, 0)
+(2, [], Stick { x: 0, y: 0 }, Stick { x: 0, y: 0 }, 0)
+-- the other
+Event::PadConnected { pad: 1, name: "" }
+Event::PadConnected { pad: 2, name: "Two" }
+["", "Two"]
+--- SDL ---
+init 20
+init 2000
+open gamepad 40
+open gamepad 43
+rumble 40 65535 32767 250
+rumble 40 65535 0 0
+open gamepad 41
+close gamepad 40
+open gamepad 42
+quit 2000
+quit 20
+quit

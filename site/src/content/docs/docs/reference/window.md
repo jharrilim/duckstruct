@@ -1,12 +1,12 @@
 ---
 title: window
-description: A window on the screen or in a page - showing images in it, and what's done with the keyboard and mouse there.
+description: A window on the screen or in a page - showing images in it, and what's done with the keyboard, mouse and gamepads there.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
 A window on the screen, or in a web page, for games and other programs that draw what they show: opening one,
-showing [`gfx`](../gfx/) images in it, and what's done with the keyboard and the mouse there.
+showing [`gfx`](../gfx/) images in it, and what's done with the keyboard, the mouse and gamepads there.
 
 ```duckstruct nocheck
 use window::{ Window, Event, Key }
@@ -54,12 +54,16 @@ play(win).await
 | [`Button`](#button) | A button of the mouse. |
 | [`Cursor`](#cursor) | A shape of the pointer. |
 | [`Event`](#event) | Something that happened in a window. |
+| [`Gamepad`](#gamepad) | A gamepad that's connected, and how it is. |
 | [`Key`](#key) | A key of the keyboard. |
 | [`Modifiers`](#modifiers) | Which of Shift, Ctrl, Alt and the system's key were held. |
 | [`Node`](#node) | Something in the picture that a window shows, for those who can't see it. |
+| [`PadAxis`](#padaxis) | Something on a gamepad that can be anywhere from one end to the other. |
+| [`PadButton`](#padbutton) | A button of a gamepad, by where it is. |
 | [`Preferences`](#preferences) | How the user has their system set, for what programs look like. |
 | [`Role`](#role) | What a node is, and how it is. |
 | [`Size`](#size) | How big a window is, without the title bar and the border around it. |
+| [`Stick`](#stick) | Where a gamepad's stick is. |
 | [`SystemWindow`](#systemwindow) | A window as its system has it. |
 | [`Window`](#window) | An open window. |
 | [`WindowError`](#windowerror) | Why a window couldn't be opened. |
@@ -127,6 +131,11 @@ pub enum Event {
   Focus { focused: boolean },
   CloseRequested,
   Asked { id: string, what: Ask },
+  PadConnected { pad: i32, name: string },
+  PadDisconnected { pad: i32 },
+  PadDown { pad: i32, button: PadButton },
+  PadUp { pad: i32, button: PadButton },
+  PadMoved { pad: i32, axis: PadAxis, to: f64 },
 }
 ```
 
@@ -150,6 +159,11 @@ are from the top left corner, in the units of the window's [`Size`](#size).
 | `Focus` | The window starts getting the keyboard's keys, or stops. |
 | `CloseRequested` | Someone asks to close the window, with its close button say. It stays open until the program [closes](#windowclose) it. |
 | `Asked` | Something other than the keyboard and the mouse asks for [`what`](#ask) to be done with the [node](#node) `id`, of those that [`describe`](#windowdescribe) was given. |
+| `PadConnected` | The [gamepad](#gamepad) number `pad` can be used: for each there is as the window opens, and when another is connected. |
+| `PadDisconnected` | It no longer can. What was held of it is let go of first. |
+| `PadDown` | A [button](#padbutton) of a gamepad is pressed. |
+| `PadUp` | A button of a gamepad is let go of, or the window stops getting the keyboard's keys while it's held. |
+| `PadMoved` | A gamepad's stick or trigger is somewhere else: `to` is where that [axis](#padaxis) is now. |
 
 A pattern can leave out the fields it doesn't need:
 
@@ -167,6 +181,30 @@ for e in win.events() {
   })
 }   // save
 ```
+
+### `Gamepad`
+
+```duckstruct nocheck
+pub struct Gamepad {
+  id: i32,              // its number, from 1
+  name: string,
+  held: [PadButton],    // the buttons that are held down
+  left: Stick,
+  right: Stick,
+  left_trigger: f64,    // from 0 to 1, pulled all the way
+  right_trigger: f64,
+}
+```
+
+A gamepad that's connected, and how it is. [`Window.gamepads`](#windowgamepads) returns them. See [Gamepads](#gamepads).
+
+#### `Gamepad.is_down`
+
+```duckstruct nocheck
+f is_down(self, button: PadButton): boolean
+```
+
+Returns whether `button` is held down.
 
 ### `Key`
 
@@ -228,6 +266,42 @@ Something in the picture that a window shows, for those who can't see it. [`desc
 A screen reader says the `name`, and then what it is and how it is. One that keeps its `id` stays the same thing to it, whatever else of it changes. One with
 no size is out of sight, scrolled past say, and can be gone to all the same.
 
+### `PadAxis`
+
+```duckstruct nocheck
+pub enum PadAxis { LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger }
+```
+
+Something on a gamepad that can be anywhere from one end to the other. The first four are its [sticks'](#stick), from -1 to 1, and a trigger goes from 0 to 1.
+
+### `PadButton`
+
+```duckstruct nocheck
+pub enum PadButton {
+  South, East, West, North,       // the four on the right
+  Back, Start, Guide,             // those in the middle
+  Up, Down, Left, Right,          // the four on the left
+  LeftShoulder, RightShoulder,
+  LeftTrigger, RightTrigger,      // pulled half way, or more
+  LeftStick, RightStick,          // the stick itself, pressed in
+  Other { n: i32 },               // any other, by SDL's number for it
+}
+```
+
+A button of a gamepad, by where it is. What's written on it differs from one to another:
+
+| | Xbox | PlayStation | Nintendo |
+| --- | --- | --- | --- |
+| `South` | A | Cross | B |
+| `East` | B | Circle | A |
+| `West` | X | Square | Y |
+| `North` | Y | Triangle | X |
+| `Back` | View | Create, or Share | - |
+| `Start` | Menu | Options | + |
+| `Guide` | Xbox | PS | Home |
+
+The system may keep `Guide` for itself. `Other` is a paddle at the back or a touchpad pressed in, say.
+
 ### `Preferences`
 
 ```duckstruct nocheck
@@ -275,6 +349,14 @@ pub struct Size { width: i32, height: i32 }
 
 How big a window is, without the title bar and the border around it. On a screen that shows
 everything enlarged, a unit is larger than a pixel: see [Sizes](#sizes).
+
+### `Stick`
+
+```duckstruct nocheck
+pub struct Stick { x: f64, y: f64 }
+```
+
+Where a gamepad's stick is. `x` goes from -1, all the way left, to 1, and `y` from -1, all the way up, to 1, as places in a window do. [Let go of](#gamepads), it's just 0, 0.
 
 ### `SystemWindow`
 
@@ -397,6 +479,29 @@ is that nothing has.
 
 Call it for every frame, even to do nothing with what it returns. That's when a program answers
 the system, which says that one that doesn't has stopped responding.
+
+#### `Window.gamepads`
+
+```duckstruct nocheck
+f gamepads(self): [Gamepad]
+```
+
+Returns the [gamepads](#gamepads) that are connected, as of the last [`events`](#windowevents), in the order of their numbers.
+
+```duckstruct
+use window::{ Window, Event, PadButton, PadAxis }
+
+let win = Window::hidden(320, 240)
+win.send(Event::PadConnected { pad: 1, name: "A gamepad" })
+win.send(Event::PadMoved { pad: 1, axis: PadAxis::LeftX, to: -0.5 })
+win.send(Event::PadDown { pad: 1, button: PadButton::South })
+let _ = win.events()
+
+for pad in win.gamepads() {
+  print("${pad.id}: ${pad.left.x}")        // 1: -0.5
+  print(pad.is_down(PadButton::South))     // true
+}
+```
 
 #### `Window::hidden`
 
@@ -546,6 +651,17 @@ print(win.preferences())        // Preferences { dark: true, high_contrast: fals
 
 [`ui`](../ui/#themepreferred) has a theme for them.
 
+#### `Window.rumble`
+
+```duckstruct nocheck
+f rumble(self, pad: i32, strong: number, weak: number, ms: number): boolean
+```
+
+Has the gamepad number `pad` shake for `ms` milliseconds, and returns whether it can. `strong` is how hard its large motor goes, which is felt as a thud, and `weak` its small one, a buzz: each from 0 to 1. It takes the
+place of what the gamepad was doing, so with 0 for both it stops.
+
+It can't when there's no such gamepad, or it has no motors, or the browser doesn't do it. In a page it's for 5 seconds at most, and a minute natively. In a [hidden window](#windowhidden) every gamepad can.
+
 #### `Window.scale`
 
 ```duckstruct nocheck
@@ -564,8 +680,8 @@ f send(self, event: Event): boolean
 ```
 
 Puts `event` with what has happened in the window, as if it had. The next
-[`events`](#windowevents) returns it, and [`is_down`](#windowis_down) and [`size`](#windowsize)
-then agree with it. It returns `false` if the window is closed.
+[`events`](#windowevents) returns it, and [`is_down`](#windowis_down), [`size`](#windowsize) and
+[`gamepads`](#windowgamepads) then agree with it. It returns `false` if the window is closed.
 
 #### `Window.set_clipboard`
 
@@ -817,6 +933,26 @@ The keys that the input method takes don't come as `KeyDown`. On Linux without W
 locale is a UTF-8 one, as nearly all are. The input method shows what's composed by itself in others. [`ui`](../ui/) does
 all of this in its text widgets.
 
+### Gamepads
+
+Any gamepad that the system knows works, with a cable or without. A program finds out about them in two ways, as with keys: [`events`](#windowevents) for something done once for each press, and
+[`gamepads`](#windowgamepads) for how they are now, to move something for as long as a stick is pushed.
+
+```duckstruct nocheck
+for e in win.events() match e {
+  Event::PadDown { button: PadButton::South } => jump(),
+  Event::PadDisconnected => pause(),
+  _ => {},
+}
+let push = match win.gamepads().first() { Option::Some { value } => value.left.x, Option::None => 0.0 }
+```
+
+- **Its number** is the first, from 1, that no other had when it was connected. So one whose batteries are changed has the number it had, if no other came meanwhile, and a game for two can go by it.
+- **A stick that's let go of** is just 0, 0, though no real one comes back to exactly the middle: the first 15% of the way counts as none, and it goes smoothly from there to 1.
+- **A trigger is a button too,** which is down from half way, until it's back to 40%.
+- **What's done with one** is for the window that has the keyboard. Any other has them all as let go of.
+- **In a page,** a browser only tells of a gamepad once a button of it has been pressed while the page is seen. One that the browser doesn't know the buttons of isn't told of.
+
 ### In a page
 
 Compiled to JavaScript, a window is a `<canvas>`. The same program does for both: `ds compile --target js` builds one
@@ -874,7 +1010,8 @@ pub f update(win: Window, seen: i32): i32 = {
 ### What it doesn't do yet
 
 - Knowing how large the user wants text on macOS.
-- Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, full screen and gamepads.
+- Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, and full screen.
+- A gamepad's lights, its touchpad and how it's tilted, and what's written on its buttons.
 
 ## See also
 

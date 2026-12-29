@@ -2799,6 +2799,73 @@ print(win.preferences())
   }
 }
 
+/// What `window` makes of SDL's gamepads, by the same stand-in as `window_calls_sdl`: one that's used, in a window with the
+/// keyboard and one without, and others that come and go. And that a program does without them where SDL can't have them.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn window_reads_gamepads() {
+  let program = Program {
+    name: "window_reads_gamepads".to_string(),
+    modules: Vec::new(),
+    source: r#"use window::{ Window }
+
+let win = Window::open("one", 320, 240)?
+let other = Window::open("two", 64, 64)?
+let _ = for n in 1..=8 {
+  print("-- ${n}")
+  for e in win.events() { print(e) }
+  for pad in win.gamepads() { print((pad.id, pad.held, pad.left, pad.right, pad.right_trigger)) }
+  if n == 2 { print([win.rumble(1, 1, 0.5, 250), win.rumble(1, 7, -1, -1), win.rumble(2, 1, 1, 1)]) }
+}
+print("-- the other")
+for e in other.events() { print(e) }
+print(for pad in other.gamepads() { pad.name })
+"#
+    .to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let built = Command::new("cc")
+    .args(["-shared", "-fPIC", "-o"])
+    .arg(dir.path().join("libSDL3.so.0"))
+    .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sdl/sdl3.c"))
+    .status()
+    .expect("run cc");
+  assert!(built.success(), "sdl3.c doesn't compile");
+  let log = dir.path().join("log.txt");
+  let run = |env: &str| {
+    let _ = fs::remove_file(&log);
+    let out = Command::new(&exe)
+      .env("LD_LIBRARY_PATH", dir.path())
+      .env("SDL_LOG", &log)
+      .env("SDL_PADS", "1")
+      .env(env, "1")
+      .env_remove("DBUS_SESSION_BUS_ADDRESS")
+      .env_remove("XDG_RUNTIME_DIR")
+      .output()
+      .expect("run the program");
+    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    let log = fs::read_to_string(&log).unwrap_or_default();
+    let of_pads = |l: &&str| {
+      ["gamepad", "rumble", "init", "quit"]
+        .iter()
+        .any(|w| l.contains(w))
+    };
+    let log: Vec<_> = log.lines().filter(of_pads).collect();
+    format!("{}--- SDL ---\n{}", said, log.join("\n"))
+  };
+  insta::assert_snapshot!("window_reads_gamepads", run("SDL_PADS"));
+  let none = run("SDL_NO_PADS");
+  assert!(
+    !none.contains("Pad") && none.contains("-- the other\n[]\n"),
+    "{}",
+    none
+  );
+}
+
 /// `window` with a stand-in for SDL (`tests/sdl/sdl3.c`), which a program loads as it would the
 /// real one: what it's asked for to open windows and show images in them, and what its events
 /// become. Then what the program says with no screen, with an SDL that has too little, and on a
@@ -2928,7 +2995,7 @@ if args().length() > 0 { print(on_a_thread().await) } else {
     first
       .lines()
       .filter(shown)
-      .take(46)
+      .take(47)
       .collect::<Vec<_>>()
       .join("\n")
   };

@@ -1,0 +1,26 @@
+(gamepads [{ id: 'Odd', axes: [1], mapping: '' }, { id: 'Pad 🎮', axes: [0.1, -0.05, 0, 0] }, null])
+Event::PadConnected { pad: 2, name: "Pad 🎮" }
+(2, "Pad 🎮", [], Stick { x: 0, y: 0 }, 0)
+(gamepads [null, { id: 'Pad 🎮', axes: [0, 1, 0, 0], down: { 0: 1, 6: 0.75, 9: 1, 14: 1, 16: 1 } }])
+Event::PadDown { pad: 2, button: PadButton::South }
+Event::PadDown { pad: 2, button: PadButton::Guide }
+Event::PadDown { pad: 2, button: PadButton::Start }
+Event::PadDown { pad: 2, button: PadButton::Left }
+Event::PadDown { pad: 2, button: PadButton::LeftTrigger }
+Event::PadMoved { pad: 2, axis: PadAxis::LeftY, to: 1 }
+Event::PadMoved { pad: 2, axis: PadAxis::LeftTrigger, to: 0.75 }
+(2, "Pad 🎮", [PadButton::South, PadButton::Guide, PadButton::Start, PadButton::Left, PadButton::LeftTrigger], Stick { x: 0, y: 1 }, 0.75)
+(gamepads [null, { id: 'Pad 🎮', axes: [0, 0, 0, 0], down: { 6: 0.4375 } }])
+Event::PadUp { pad: 2, button: PadButton::South }
+Event::PadUp { pad: 2, button: PadButton::Guide }
+Event::PadUp { pad: 2, button: PadButton::Start }
+Event::PadUp { pad: 2, button: PadButton::Left }
+Event::PadMoved { pad: 2, axis: PadAxis::LeftY, to: 0 }
+Event::PadMoved { pad: 2, axis: PadAxis::LeftTrigger, to: 0.4375 }
+(2, "Pad 🎮", [PadButton::LeftTrigger], Stick { x: 0, y: 0 }, 0.4375)
+dual-rumble {"startDelay":0,"duration":200,"strongMagnitude":1,"weakMagnitude":0.5}
+[true, false]
+(gamepads [])
+Event::PadUp { pad: 2, button: PadButton::LeftTrigger }
+Event::PadMoved { pad: 2, axis: PadAxis::LeftTrigger, to: 0 }
+Event::PadDisconnected { pad: 2 }

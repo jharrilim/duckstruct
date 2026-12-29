@@ -26,9 +26,9 @@ It's at `http://localhost:8000`.
 
 | | |
 | --- | --- |
-| Move the paddle | The mouse, the arrow keys, or A and D |
-| Launch the ball, and go on | Space, Enter, or a click |
-| Pause | P, or going to another window |
+| Move the paddle | The mouse, the arrow keys, A and D, or a gamepad's left stick |
+| Launch the ball, and go on | Space, Enter, a click, or a gamepad's lower button (A, or Cross) |
+| Pause | P, a gamepad's Start, or going to another window |
 | Mute | M |
 | Quit | Esc |
 
@@ -49,7 +49,7 @@ or `libSDL3.0.dylib` on a Mac), it runs on a machine that has neither Duckstruct
 - **`drawing.ds`** makes a picture of a game, as large as fits in the window.
 - **`letters.ds`** has the letters it's written with, made of squares.
 - **`sounds.ds`** makes the sounds, from waves, and says which is heard as one game becomes the next.
-- **`playing.ds`** is one frame: it reads the keys and the mouse, takes as many steps as time has passed for, plays
+- **`playing.ds`** is one frame: it reads the keys, the mouse and gamepads, takes as many steps as time has passed for, plays
   what's heard of them, and shows the picture. So the game goes at the same speed on any screen.
 - **`main.ds`** opens the window and goes round.
 - **`public/index.html`** is the page it's in, on the web. The program is the same one.
