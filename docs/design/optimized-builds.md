@@ -408,8 +408,9 @@ the 338 that were compared the same JavaScript.
 
 - `own_check_tests` in `modules.rs`: modules with mistakes, one that doesn't parse after one with mistakes, one that's missing, a mistake in a
   module of a module, and warnings. Each comes to the same with 0, 1, 2 and 5 other threads as checking one after another.
-- In debug builds, `Scope::flatten` does it frame by frame too, and stops if any name differs, or the order they're in. So every
-  program the tests check tests it.
+- In debug builds with `DS_CHECK_SCOPES=1`, `Scope::flatten` does it frame by frame too, and stops if any name differs, or the order
+  they're in. `tests/tycheck.rs` sets it, as does `runt docker test --llvm --all` for every program. It's off otherwise, as it was most
+  of what a debug build took to check a large program.
 - `scope.rs`: a closure made after a function its scope names is defined, and one made in a function that's checked ahead of being
   reached. No program of `tests/programs` depends on either.
 
@@ -482,7 +483,7 @@ The `index.ll` a dev build writes is now as it was before LLVM's passes, as an i
 
 One thing changes with the third part: a name left alone keeps its place in the order of names, which "did you mean" goes by when two are as near.
 None of the mistakes above came out differently. In debug builds, `Scope::flatten` also lays every name over
-again, and stops if any means something else, so every program the tests check tests it.
+again, and stops if any means something else.
 
 ### Not worth it
 

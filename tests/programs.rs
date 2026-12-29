@@ -23,6 +23,10 @@
 //! `DS_ALL_PROGRAMS=1` (`runt docker test --llvm --all`) they're tried on every program, as
 //! they should be before a release, and after a change to how any of them cuts it up.
 //!
+//! `DS_CHECK_SCOPES=1` (which `--all` sets too) has the type checker check, each time a closure
+//! captures its scope, that it flattened it right: most of what checking a large program takes in
+//! a debug build, so it's off otherwise.
+//!
 //! `DS_PROGRAMS_DEBUG=1` builds the native programs with full debug info (`ds build
 //! --debug`), which must not change what they do. Their memory snapshot can differ, as
 //! async functions' frames are larger, and a backtrace can say more: where each frame was,
