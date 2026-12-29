@@ -31,3 +31,4 @@ error: bad response from http://HOST/: its gzipped body can't be read: Gzip: inc
 error: bad response from http://HOST/: its gzipped body can't be read: Gzip: the data ends before the compressed stream does
 error: the response is too large: http://HOST/
 200 encoding=- vary= length=- body=1000 bytes, starts 000000000000
+[false, false]

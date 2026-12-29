@@ -99,4 +99,7 @@ print(told(small, Gzip::compress(long.to_bytes()).slice(0, 40)).await?)
 // Small, but more than `max_body` decompressed.
 print(told(small, Gzip::compress("0".repeat(100000).to_bytes())).await?)
 print(told(small, Gzip::compress("0".repeat(1000).to_bytes())).await?)
+// A client made from one with a header more, or another, is as that one was in the rest.
+let plain = Client { decompress: false }
+print([plain.with_header("a", "b").decompress, plain.set_header("a", "b").decompress])
 listener.close()

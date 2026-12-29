@@ -1330,10 +1330,10 @@ trait Requests {
 impl Requests for Client {
   // The client sending one more header.
   f with_header(self, name: string, value: string): Client =
-    Client { base: self.base, headers: self.headers.push(Pair { name, value }), timeout: self.timeout, max_body: self.max_body, follow_redirects: self.follow_redirects }
+    Client { ...self, headers: self.headers.push(Pair { name, value }) }
   // The client sending this header in place of any of that name.
   f set_header(self, name: string, value: string): Client =
-    Client { base: self.base, headers: __replaced(self.headers, name, value), timeout: self.timeout, max_body: self.max_body, follow_redirects: self.follow_redirects }
+    Client { ...self, headers: __replaced(self.headers, name, value) }
   f get(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "GET", url, body)
   f delete(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "DELETE", url, body)
   // `body` is sent as JSON.
