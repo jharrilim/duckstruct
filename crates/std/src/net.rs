@@ -49,6 +49,11 @@ fn connect_ty() -> Ty {
   )
 }
 
+/// `__net_start_tls(handle, host)`: TLS with the server `host` on a connection there is.
+fn start_tls_ty() -> Ty {
+  leaf(vec![Ty::number(), Ty::String(None)], outcome())
+}
+
 fn listen_ty() -> Ty {
   leaf(vec![Ty::String(None), Ty::String(None)], outcome())
 }
@@ -176,6 +181,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   externals: &[
     external("__net_connect", connect_ty),
     external("__net_connect_tls", connect_ty),
+    external("__net_start_tls", start_tls_ty),
     external("__net_lookup", lookup_ty),
     external("__net_connect_unix", connect_unix_ty),
     external("__net_listen_unix", lookup_ty),

@@ -549,6 +549,26 @@ Handlers are also tested without a socket, through `s.handler()`.
    `site/src/content/docs/guide/json-api.md`, a notes service kept in a file, whose
    program is checked with the docs' examples and gives the same answers on LLVM.
 
+## Proxies
+
+- **The environment's by default,** as curl, git, Go and Python's `requests` do. Where a network needs
+  a proxy, whoever runs a program has set these for all the others, and it would otherwise fail in a
+  way that says nothing of why. It changed what programs already built with `ds` do, but only where
+  someone had set a proxy.
+- **Which is said the way most agree on:** the lowercase name first (curl), an empty one as unset (Go), names
+  in `NO_PROXY` with those under them, with a dot before or not (curl), ranges of addresses (Go), and
+  never for this machine (Go), which a proxy would take for itself. Programs that serve and
+  ask in one, as tests do, then work with a proxy set.
+- **`HTTP_PROXY` isn't read under CGI** (`REQUEST_METHOD` is set), as in Go: it's the request's `Proxy` header
+  there (CVE-2016-5385 and its like).
+- **Another kind of proxy is an error.** Going straight to the server instead would tell it, and anyone on the way,
+  what whoever set the proxy may have meant to hide.
+- **A tunnel's connection is an ordinary one** once it's made: `net`'s `__start_tls` starts TLS on a connection
+  there is, within the time its reads have. Anything that has come before TLS starts is refused, as
+  anyone on the way could have put it there. It's kept to be used again by the server, the proxy
+  and the credentials together.
+- **An error has the proxy's URL without its password.**
+
 ## Request bodies and forms
 
 Built after the steps above, for uploads and HTML forms (#28):

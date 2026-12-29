@@ -120,7 +120,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 };
 
 /// `__env_get(name)`: the environment variable's value, or "" (as `os` has it), for `$TMPDIR`.
-fn env_get_ty() -> Ty {
+pub(crate) fn env_get_ty() -> Ty {
   Ty::Function {
     params: vec![Ty::String(None)],
     ret: Some(Box::new(Ty::String(None))),

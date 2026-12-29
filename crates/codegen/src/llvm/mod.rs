@@ -703,9 +703,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       own_objects,
       debug_info: self.debug_info.is_some(),
       sanitizer: self.sanitizer().map(|s| s.name),
-      tls: [mir::NetOp::ConnectTls, mir::NetOp::Secure]
-        .iter()
-        .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
+      tls: [
+        mir::NetOp::ConnectTls,
+        mir::NetOp::StartTls,
+        mir::NetOp::Secure,
+      ]
+      .iter()
+      .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
       crypto: crypto::functions().any(|f| module::uses(module, &f)),
       compress: compress::functions().any(|f| module::uses(module, &f)),
       sqlite: sqlite::is_used(module),

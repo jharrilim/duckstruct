@@ -483,6 +483,7 @@ impl Block {
 pub(crate) enum NetOp {
   Connect,
   ConnectTls,
+  StartTls,
   /// Connects to, or listens on, a Unix socket's path.
   ConnectUnix,
   ListenUnix,
@@ -574,9 +575,10 @@ impl NetOp {
     }
   }
 
-  pub(crate) const ALL: [NetOp; 51] = [
+  pub(crate) const ALL: [NetOp; 52] = [
     NetOp::Connect,
     NetOp::ConnectTls,
+    NetOp::StartTls,
     NetOp::ConnectUnix,
     NetOp::ListenUnix,
     NetOp::WriteFds,
@@ -666,6 +668,7 @@ impl NetOp {
     match self {
       NetOp::Connect => "connect",
       NetOp::ConnectTls => "connect_tls",
+      NetOp::StartTls => "start_tls",
       NetOp::ConnectUnix => "connect_unix",
       NetOp::ListenUnix => "listen_unix",
       NetOp::WriteFds => "write_fds",
@@ -722,6 +725,7 @@ impl NetOp {
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
       NetOp::Connect | NetOp::ConnectTls => &[Kind::Str, Kind::Str, Kind::Number],
+      NetOp::StartTls => &[Kind::Number, Kind::Str],
       NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
       NetOp::Lookup | NetOp::Log | NetOp::WsAnswer => &[Kind::Str],
       NetOp::Accept
