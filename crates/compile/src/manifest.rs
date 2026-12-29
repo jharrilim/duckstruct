@@ -135,7 +135,9 @@ pub const MIN_FMT_WIDTH: usize = 20;
 /// Optional `[target]` section with `backend = "js"` or `backend = "llvm"` (default: "js").
 #[derive(Debug, serde::Deserialize)]
 pub struct Manifest {
-  /// Entry point path relative to the directory containing the manifest.
+  /// Entry point path relative to the directory containing the manifest. Empty when there's no
+  /// project here, only a list of them ([`Manifest::lists_only`]).
+  #[serde(default)]
   pub entrypoint: String,
   /// Project name; when linking an LLVM executable, this is the output binary name (default: "index").
   #[serde(default)]
@@ -177,6 +179,39 @@ pub struct Manifest {
 }
 
 impl Manifest {
+  /// Whether this is only a `[workspace]`: the top of a repository of projects, without being
+  /// one.
+  pub fn lists_only(&self) -> bool {
+    self.entrypoint.is_empty() && self.workspace.is_some()
+  }
+
+  /// What's wrong with a manifest that has no `entrypoint`: it must have a `[workspace]`, and
+  /// nothing that's about a project.
+  fn check_entrypoint(&self) -> Result<(), String> {
+    if !self.entrypoint.is_empty() {
+      return Ok(());
+    }
+    if self.workspace.is_none() {
+      return Err("missing field `entrypoint`".to_string());
+    }
+    let of_a_project = [
+      ("name", self.name.is_some()),
+      ("output", self.output.is_some()),
+      ("public", self.public.is_some()),
+      ("[target]", self.target.is_some()),
+      ("[dependencies]", self.dependencies.is_some()),
+      ("[libraries]", self.libraries.is_some()),
+      ("[packages]", self.packages.is_some()),
+      ("[workers]", self.workers.is_some()),
+    ];
+    match of_a_project.iter().find(|(_, given)| *given) {
+      Some((key, _)) => Err(format!(
+        "{key} is for a project, and without an `entrypoint` this only lists them: put it in a member's duckstruct.toml"
+      )),
+      None => Ok(()),
+    }
+  }
+
   /// Resolved backend from [target] backend field. Defaults to Js when missing or invalid.
   pub fn backend(&self) -> Backend {
     let s = self
@@ -323,7 +358,31 @@ pub fn load_manifest(manifest_dir: &Path) -> Result<Manifest, String> {
   let path = manifest_dir.join(MANIFEST_FILENAME);
   let contents = std::fs::read_to_string(&path)
     .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
-  toml::from_str(&contents).map_err(|e| format!("Invalid manifest: {}", e))
+  let manifest: Manifest =
+    toml::from_str(&contents).map_err(|e| format!("Invalid manifest: {}", e))?;
+  manifest
+    .check_entrypoint()
+    .map_err(|e| format!("Invalid manifest: {e}"))?;
+  Ok(manifest)
+}
+
+/// The entry file of the project in `root`, which has one unless it only lists projects.
+pub fn entry_path(root: &Path) -> Result<PathBuf, String> {
+  let manifest = load_manifest(root)?;
+  if manifest.lists_only() {
+    let members = crate::workspace::projects(root)?;
+    let root = crate::deps::absolute(root);
+    let members: Vec<String> = members
+      .iter()
+      .map(|m| m.strip_prefix(&root).unwrap_or(m).display().to_string())
+      .collect();
+    return Err(format!(
+      "{} only lists projects: name one of them ({})",
+      root.join(MANIFEST_FILENAME).display(),
+      members.join(", ")
+    ));
+  }
+  Ok(root.join(&manifest.entrypoint))
 }
 
 /// Maximum number of parent directories to traverse when searching for the manifest.

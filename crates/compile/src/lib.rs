@@ -453,8 +453,7 @@ pub fn resolve_entry_and_project_root(
   if path.is_dir() {
     let root = manifest::find_manifest_dir(path)
       .map_err(|e| format!("{}. When compiling a directory, a manifest is required.", e))?;
-    let m = manifest::load_manifest(&root)?;
-    let entry = root.join(&m.entrypoint);
+    let entry = manifest::entry_path(&root)?;
     Ok((entry, Some(root)))
   } else {
     let root = manifest::find_manifest_dir(path).ok();

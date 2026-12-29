@@ -158,7 +158,14 @@ fn files(path: Option<&Path>, workspace: bool) -> Result<Vec<PathBuf>, String> {
     None => manifest::find_manifest_dir(&here).unwrap_or_else(|_| here.clone()),
   };
   let mut found = Vec::new();
-  files_in(&root, &mut found)?;
+  match super::members_listed_in(&root)? {
+    Some(members) => {
+      for project in members {
+        files_in(&project, &mut found)?;
+      }
+    }
+    None => files_in(&root, &mut found)?,
+  }
   Ok(found.iter().map(|f| shown(f, &here)).collect())
 }
 
