@@ -656,6 +656,12 @@ fn walk(
       continue;
     }
     let manifest = manifest::load_manifest(&package_root).map_err(|e| format!("{label}: {e}"))?;
+    if manifest.lists_only() && !projects.contains(&package_root) {
+      return Err(format!(
+        "{label}: {} only lists projects: depend on one of them, with `dir` for a `git` dependency, or its folder in `path`",
+        package_root.join(manifest::MANIFEST_FILENAME).display()
+      ));
+    }
     let deps = dependencies(&manifest).map_err(|e| format!("{label}: {e}"))?;
     let mut named = HashMap::new();
     let mut artifacts = HashSet::new();
@@ -753,10 +759,12 @@ fn walk(
                   reference = l.reference();
                   l.commit.clone()
                 }
-                None if is_commit(&reference) => match &reference {
+                None if is_commit(&reference) && !(fetching && starts_sha256(url, &reference)?) => {
+                  match &reference {
                   Reference::Rev(r) => r.to_lowercase(),
-                  _ => unreachable!(),
-                },
+                    _ => unreachable!(),
+                  }
+                }
                 None if fetching => {
                   let (resolved, commit) = git_resolve(url, &reference, unlocked)
                     .map_err(|e| format!("{label}: dependency `{}`: {e}", dep.name))?;
@@ -811,7 +819,8 @@ fn walk(
       if dep.artifact {
         let built = manifest::load_manifest(&dep_root)
           .map_err(|e| format!("dependency `{}`: {e}", dep.name))?;
-        let is_page = built.backend() == manifest::Backend::Js
+        let is_page = !built.lists_only()
+          && built.backend() == manifest::Backend::Js
           && built.kind().is_ok_and(|k| k == manifest::Kind::Program);
         if !is_page {
           return Err(format!(
@@ -853,7 +862,30 @@ fn version_of(reference: &Reference) -> Option<(u64, u64, u64)> {
 
 /// Whether `reference` is a whole commit hash, which needs no asking.
 fn is_commit(reference: &Reference) -> bool {
-  matches!(reference, Reference::Rev(r) if r.len() == 40 && r.chars().all(|c| c.is_ascii_hexdigit()))
+  matches!(reference, Reference::Rev(r) if matches!(r.len(), SHA1_DIGITS | SHA256_DIGITS) && r.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// How many hex digits a commit's whole hash has, in a repository of each object format.
+const SHA1_DIGITS: usize = 40;
+const SHA256_DIGITS: usize = 64;
+
+/// Whether `reference`, which [`is_commit`], is only the start of a hash: as long as a whole
+/// SHA-1 one, in a SHA-256 repository. Only the repository can tell, so it's asked, unless
+/// the commit is checked out already.
+fn starts_sha256(url: &str, reference: &Reference) -> Result<bool, String> {
+  let Reference::Rev(r) = reference else {
+    return Ok(false);
+  };
+  if r.len() != SHA1_DIGITS || checkout_dir(url, &r.to_lowercase())?.is_dir() {
+    return Ok(false);
+  }
+  // A repository that can't be listed fails when it's fetched, which says why.
+  let listed = git(&["ls-remote", url], None).unwrap_or_default();
+  Ok(
+    listed
+      .split_once('\t')
+      .is_some_and(|(hash, _)| hash.len() == SHA256_DIGITS),
+  )
 }
 
 /// Where the repository at `url` is checked out at `commit`.
@@ -1023,7 +1055,13 @@ fn git_checkout(url: &str, commit: &str, dest: &Path) -> Result<(), String> {
   let tmp = tempdir()?;
   let work = tmp.join("checkout");
   let result = (|| {
-    git(&["init", "-q", &work.to_string_lossy()], None)?;
+    // A repository only fetches from one with the same hashes, so it's made for the commit's,
+    // whatever git's own default is (`GIT_DEFAULT_HASH`).
+    let format = match commit.len() {
+      SHA256_DIGITS => "--object-format=sha256",
+      _ => "--object-format=sha1",
+    };
+    git(&["init", "-q", format, &work.to_string_lossy()], None)?;
     // Just that commit, if the server lets a commit be asked for by its hash; else all.
     if git(&["fetch", "-q", "--depth", "1", url, commit], Some(&work)).is_err() {
       git(

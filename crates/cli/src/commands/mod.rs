@@ -8,6 +8,7 @@ pub mod fmt;
 pub mod ide;
 pub mod init;
 pub mod run;
+pub mod skill;
 pub mod test;
 
 use std::path::{Path, PathBuf};
@@ -32,6 +33,19 @@ fn workspace_here() -> Result<Vec<PathBuf>, String> {
   })?;
   let projects = workspace::projects(&top)?;
   Ok(projects.iter().map(|p| from_here(p, &here)).collect())
+}
+
+/// The members of the workspace in `folder`, when that only lists projects: a command there is
+/// about all of them.
+fn members_listed_in(folder: &Path) -> Result<Option<Vec<PathBuf>>, String> {
+  if !folder.join(manifest::MANIFEST_FILENAME).is_file()
+    || !manifest::load_manifest(folder)?.lists_only()
+  {
+    return Ok(None);
+  }
+  let here = std::env::current_dir().map_err(|e| format!("No current directory: {}", e))?;
+  let projects = workspace::projects(folder)?;
+  Ok(Some(projects.iter().map(|p| from_here(p, &here)).collect()))
 }
 
 /// The folder `path` from the current directory, `here`, when it's in it.

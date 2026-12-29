@@ -155,6 +155,22 @@ For `ds run`, `ds test`, `ds compile` and `ds fetch`. `--locked` fails rather th
 `duckstruct.lock`, as a CI build should when the lockfile wasn't kept with a change to the
 dependencies. `--offline` fetches nothing: a dependency that isn't in the cache is an error.
 
+### `ds skill`
+
+Teaches a coding agent the language. `ds skill install` writes a
+[skill](https://agentskills.io) to `duckstruct/SKILL.md` in a skills folder: a syntax
+cheatsheet, the common commands and links to these docs.
+
+```bash
+ds skill install                      # .claude/skills, in the current directory
+ds skill install --user               # ~/.claude/skills, for all your projects
+ds skill install --dir .agents/skills # another agent's skills folder
+ds skill show                         # print it instead
+```
+
+A skill that's there and differs, from an older `ds` or with your own edits, is left as it
+is; `--force` replaces it.
+
 ### `ds check`
 
 This command is intended for editor integrations: it prints **LSP-style JSON**

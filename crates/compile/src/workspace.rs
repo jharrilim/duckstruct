@@ -71,12 +71,17 @@ pub fn root_of(project: &Path) -> Result<Option<PathBuf>, String> {
   Ok(None)
 }
 
-/// The folders of the projects in the workspace of the project in `root`: that one, then its
-/// members in the order they're listed. Only itself, without a `[workspace]`.
+/// The folders of the projects in the workspace of the project in `root`: that one (unless it
+/// only lists them), then its members in the order they're listed. Only itself, without a
+/// `[workspace]`.
 pub fn projects(root: &Path) -> Result<Vec<PathBuf>, String> {
   let root = absolute(root);
-  let members = listed(&manifest::load_manifest(&root)?, &root)?.unwrap_or_default();
-  let mut projects = vec![root.clone()];
+  let manifest = manifest::load_manifest(&root)?;
+  let members = listed(&manifest, &root)?.unwrap_or_default();
+  let mut projects = Vec::new();
+  if !manifest.lists_only() {
+    projects.push(root.clone());
+  }
   for member in members {
     let at = root.join(&member);
     let wrong = |why: &str| {

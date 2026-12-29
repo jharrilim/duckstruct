@@ -675,7 +675,7 @@ fn collect_top_level_symbols_ast(
 /// Top-level symbols for the project entrypoint and all `use`-loaded modules (from disk).
 pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String> {
   let m = manifest::load_manifest(project_root)?;
-  let entry_path = project_root.join(&m.entrypoint);
+  let entry_path = manifest::entry_path(project_root)?;
   let entry_src = std::fs::read_to_string(&entry_path)
     .map_err(|e| format!("Failed to read {}: {}", entry_path.display(), e))?;
   let entry_parse = parse(&entry_src);
