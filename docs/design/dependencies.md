@@ -29,6 +29,8 @@ No change to the language: only the loader knows where `text` is.
 | **Versions** | Go's minimal version selection, for version tags | Cargo's semver resolver |
 | **Lockfile** | `duckstruct.lock`, commits of git dependencies | none; or path dependencies too |
 | **Names** | the depending project's key in `[dependencies]` | the dependency's own `name` |
+| **Scopes** | a table in `[dependencies]` (`acme.text`), used as `acme::text` | `@acme/text`; no scopes |
+| **Several packages in a repository** | `dir`, one commit and one set of version tags for all | tags of each folder's own, as Go has |
 | **A name beside a file** | the dependency | the file; an error |
 | **When to fetch** | `ds run`, `ds test`, `ds compile`, `ds fetch`, `ds update`, `ds add` | also `ds check` |
 
@@ -50,6 +52,12 @@ No change to the language: only the loader knows where `text` is.
   builds, and `ds update` moves it on. A tag raised by another package is locked as the higher
   tag, and found for the lower one's request, so a fresh checkout builds the same. Path
   dependencies aren't locked: they're whatever is in their folder.
+- **`::` for scopes,** as module paths already have it, so the language needs nothing new.
+  `/` would also clash with the linker's separator. A scope's name is only a scope: what isn't
+  in it is an error, rather than a file, by the rule below. Names in a scope can be builtin
+  modules', which the scope tells apart.
+- **One commit for a repository,** also with several packages in it, so a package's `path` to
+  its neighbour means the code it was released with. The cost: a tag releases all of them.
 - **Names are the depending project's.** Two projects can call one dependency by different
   names, and nothing in a dependency's own manifest has to be unique. A name can't be a
   builtin module's, or `root`.
@@ -104,5 +112,5 @@ What a registry would add, and what to do instead if it's ever needed:
 - **A caching proxy**, if dependencies disappearing becomes a problem.
 - **Several major versions** of one package in a build, if it's needed.
 - **`ds remove`.**
-- **Subfolders** of a repository as a dependency (`dir = "..."`), for repositories with
-  several packages.
+- **Versions of a package's own** in a repository with several (tags such as `text/v1.2.0`),
+  if releasing them together gets in the way.

@@ -65,6 +65,7 @@ pub struct Add {
   pub name: String,
   pub path: Option<String>,
   pub git: Option<String>,
+  pub dir: Option<String>,
   pub version: Option<String>,
   pub tag: Option<String>,
   pub branch: Option<String>,
@@ -89,6 +90,13 @@ pub fn run_add(add: Add) -> i32 {
   }))
 }
 
+/// Whether an entry of `[dependencies]` holds dependencies, rather than being one.
+fn is_scope(item: &toml_edit::Item) -> bool {
+  item
+    .as_table_like()
+    .is_some_and(|t| t.iter().any(|(_, value)| value.as_table_like().is_some()))
+}
+
 /// `manifest`'s text with `add` in its `[dependencies]`, replacing one of that name, and the
 /// rest as it was written.
 fn with_dependency(manifest: &str, add: &Add) -> Result<String, String> {
@@ -103,6 +111,7 @@ fn with_dependency(manifest: &str, add: &Add) -> Result<String, String> {
     (None, Some(git)) => {
       spec.insert("git", git.as_str().into());
       for (key, value) in [
+        ("dir", &add.dir),
         ("version", &add.version),
         ("tag", &add.tag),
         ("branch", &add.branch),
@@ -120,7 +129,33 @@ fn with_dependency(manifest: &str, add: &Add) -> Result<String, String> {
     .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()))
     .as_table_mut()
     .ok_or("The manifest's `dependencies` isn't a table")?;
-  table.insert(&add.name, toml_edit::value(spec));
+  match add.name.split_once("::") {
+    None => {
+      if table.get(&add.name).is_some_and(is_scope) {
+        return Err(format!(
+          "`{0}` is a scope in [dependencies]: add to it, as `{0}::<name>`",
+          add.name
+        ));
+      }
+      table.insert(&add.name, toml_edit::value(spec));
+    }
+    Some((scope, name)) => {
+      let in_it = table.entry(scope).or_insert_with(|| {
+        let mut new = toml_edit::Table::new();
+        new.set_dotted(true);
+        toml_edit::Item::Table(new)
+      });
+      if !is_scope(in_it) && !in_it.as_table_like().is_some_and(|t| t.is_empty()) {
+        return Err(format!(
+          "`{scope}` is a dependency in [dependencies], so it can't be a scope too"
+        ));
+      }
+      in_it
+        .as_table_like_mut()
+        .ok_or_else(|| format!("The manifest's `dependencies.{scope}` isn't a table"))?
+        .insert(name, toml_edit::value(spec));
+    }
+  }
   let text = doc.to_string();
   // What `ds` would make of it, before it's written.
   let parsed: manifest::Manifest =
@@ -138,6 +173,7 @@ mod tests {
       name: name.to_string(),
       path: None,
       git: None,
+      dir: None,
       version: None,
       tag: None,
       branch: None,
