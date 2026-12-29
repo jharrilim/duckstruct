@@ -43,6 +43,12 @@ libc = "0.2"
 [workspace]
 members = ["crates/*"]
 
+# Backtraces have their lines, without the rest of the debug info, which every test binary would
+# be linked with: a clean build of the tests is a fifth quicker, and takes 40% less disk. To look at
+# variables in a debugger, build with `CARGO_PROFILE_DEV_DEBUG=true`.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package.insta]
 opt-level = 3
 
