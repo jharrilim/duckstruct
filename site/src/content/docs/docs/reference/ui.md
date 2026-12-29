@@ -589,8 +589,8 @@ A click anywhere else closes it, and does nothing else. The mouse's wheel scroll
 ### Screen readers
 
 In a page, a screen reader finds each widget: what it is, what it's called, how it is, and where the keyboard is. What it does with one, or
-another tool that helps someone use the page, comes to the widget as a click would, so a program does nothing for that. In a native window,
-it takes [a package](../window/#a-package-for-screen-readers).
+another tool that helps someone use the page, comes to the widget as a click would, so a program does nothing for that. In a native window
+that's left to packages: [how to write one](../window/#a-package-for-screen-readers).
 
 A widget is called what it says. One that says nothing itself is called by the first of these that there is:
 
@@ -637,7 +637,6 @@ was drawn is in [`shown`](../window/#windowshown).
 
 - Bold and coloured text, line numbers, and finding text.
 - Menus in menus, and a menu of the right button's.
-- Telling a screen reader what's in a native window.
 
 ## See also
 

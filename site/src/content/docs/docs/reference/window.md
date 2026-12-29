@@ -853,8 +853,8 @@ In a [worker](../browser/#workers), or run with Node, there's no page, so [`open
 
 ### A package for screen readers
 
-What's in a native window can be told to the system by a package, which calls the system's own interface or a library for it. It has all it needs from the
-window:
+Telling a system's screen readers what's in a native window is left to packages, as each system has an interface of its own for it. A package calls that, or a library for it, and
+has what it needs from the window:
 
 - **[`system`](#windowsystem)** is what to attach to. Some have to be attached to before they're first seen: open the window with `visible=false`, and show it after.
 - **[`keep_described`](#windowkeep_described)**, once, has the window keep what it's told. Then, after each frame, [`described`](#windowdescribed) and
@@ -873,7 +873,6 @@ pub f update(win: Window, seen: i32): i32 = {
 
 ### What it doesn't do yet
 
-- Telling a screen reader what's in a native window.
 - Knowing how large the user wants text on macOS.
 - Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, full screen and gamepads.
 
