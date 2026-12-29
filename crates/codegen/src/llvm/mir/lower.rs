@@ -198,15 +198,15 @@ impl FileOp {
   }
 }
 
-/// The built-in a linked `file` module's function stands for (`file/read` is `read`):
+/// The built-in a linked `file` module's function stands for (`file/__read` is `read`):
 /// LLVM implements these itself rather than compiling their code, which calls leaves it
-/// doesn't have. (`write` and `write_bytes` call `__write` and `__write_bytes`, unless
-/// they're given a mode.) The module's other functions are compiled.
+/// doesn't have. (`read` calls `__read`, and so on, when it's given its path as a string, and `write`
+/// without a mode too.) The module's other functions are compiled.
 fn file_builtin(name: &str) -> Option<&'static str> {
   match name {
-    "file/read" => Some("read"),
+    "file/__read" => Some("read"),
     "file/__write" => Some("write"),
-    "file/read_bytes" => Some("read_bytes"),
+    "file/__read_bytes" => Some("read_bytes"),
     "file/__write_bytes" => Some("write_bytes"),
     _ => None,
   }

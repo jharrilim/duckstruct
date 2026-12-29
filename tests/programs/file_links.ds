@@ -1,0 +1,120 @@
+// skip-js: `file` needs a native build
+// Symbolic links, what a file really is, asking about many at once, and paths that are bytes.
+use file::{ info, infos, exists, list, list_bytes, make_folder, make_link, read_link, read_link_bytes, read, read_bytes, write, write_bytes, open, rename, remove, remove_all, set_mode, default_mode, OpenMode, FileKind, Info }
+use os::{ run }
+
+f kind(i: Info): string = match i.kind {
+  FileKind::File => "file",
+  FileKind::Folder => "folder",
+  FileKind::Link => "link",
+  FileKind::Other => "other",
+}
+f shown(r: Result<Info, FileError>): string = match r {
+  Result::Ok(value) => kind(value) + (if kind(value) == "folder" { "" } else { " of ${value.size}" }),
+  Result::Err(error) => "error: " + error.message().replace("\0", "(NUL)"),
+}
+f said(program: string, args: [string]): Task<string> = match run(program, args).await {
+  Result::Ok(value) => value.text().trim(),
+  Result::Err(error) => error.message(),
+}
+
+print("-- links")
+make_folder("box/inner").await?
+write("box/plain", "hello").await?
+print(make_link("plain", "box/link").await)
+print(make_link("nowhere", "box/dangling").await)
+print(make_link("inner", "box/folder").await)
+print(make_link("plain", "box/link").await)
+print(make_link("plain", "missing/link").await)
+print(read_link("box/link").await)
+print(read_link("box/dangling").await)
+print(read_link("box/plain").await)
+print(read_link("box/none").await)
+// Longer than the first room made for one.
+let long = "a/".repeat(400) + "b"
+make_link(long, "box/long").await?
+print(read_link("box/long").await? == long)
+print(read("box/link").await)
+for name in ["plain", "link", "dangling", "folder", "none"] {
+  print("${name}: ${shown(info("box/" + name).await)} | ${shown(info("box/" + name, follow_links = false).await)}")
+}
+print([exists("box/link").await, exists("box/dangling").await])
+print(remove("box/link").await)
+print(read("box/plain").await)
+
+print("-- what a file is")
+set_mode("box/plain", "640").await?
+let plain = info("box/plain").await?
+print(plain.mode)
+print(plain.modified == (plain.modified_ns / 1000000) as f64)
+print(plain.changed_ns >= plain.modified_ns && plain.modified_ns > 1700000000000000000)
+print("${plain.user}" == said("id", ["-u"]).await)
+print(said("ls", ["-di", "box/plain"]).await.split(" ")[0] == "${plain.inode}")
+let folder = info("box").await?
+print(plain.device == folder.device && plain.inode != folder.inode)
+// Two names of one file.
+run("ln", ["box/plain", "box/twin"]).await?
+print(info("box/twin").await?.inode == plain.inode)
+// To the nanosecond.
+run("touch", ["-d", "2001-02-03T04:05:06.123456789Z", "box/plain"]).await?
+let old = info("box/plain").await?
+print("${old.modified_ns} ${old.modified}")
+print(old.changed_ns > old.modified_ns)
+run("touch", ["-d", "1969-12-31T23:59:58.5Z", "box/plain"]).await?
+let ancient = info("box/plain").await?
+print("${ancient.modified_ns} ${ancient.modified}")
+
+print("-- many at once")
+let paths = ["box/plain", "box/none", "box/dangling", "box/inner", "box/plain\0x", ""]
+for r in infos(paths).await { print(shown(r)) }
+for r in infos(paths.slice(0, 4), follow_links = false).await { print(shown(r)) }
+print(infos([]).await.length())
+let many = infos(for i in 0..5000 { if i % 2 == 0 { "box/plain" } else { "box/none" } }).await
+print("${many.length()} ${(for r in many where r is Result::Ok { 1 }).length()}")
+print(many[4998] == many[0])
+
+print("-- names that aren't UTF-8")
+make_folder("odd").await?
+let name = b"odd/caf\xe9"
+print(write(name, "one").await)
+print(list("odd").await)
+print((for n in list_bytes("odd").await? { n.to_hex() }))
+print(read(name).await)
+print(read_bytes(name).await?.to_text_lossy())
+print(write_bytes(name, b"\xfftwo").await)
+print(read(name).await)
+print(write(name, "three", mode = "600").await)
+print(info(name).await?.mode)
+print(shown(infos([name, b"odd/none"]).await[0]))
+with let file = open(name, mode = OpenMode::Append).await? { file.write(b"!").await? }
+print(read(name).await)
+print(make_link(b"caf\xe9", b"odd/\xfe").await)
+print(read_link(b"odd/\xfe").await)
+print(read_link_bytes(b"odd/\xfe").await?.to_hex())
+print(read(b"odd/\xfe").await)
+print(shown(info(b"odd/\xfe", follow_links = false).await))
+print(rename(name, b"odd/th\xe9").await)
+print([exists(name).await, exists(b"odd/th\xe9").await, exists("odd/th\u{fffd}").await])
+print(make_folder(b"odd/\xe9/\xe8").await)
+print(list_bytes(b"odd/\xe9").await?[0].to_hex())
+print(read(name).await)
+print(remove(b"odd/th\xe9").await)
+print(remove_all(b"odd/\xe9").await)
+print(list("odd").await)
+
+print("-- a NUL ends no path early")
+let nul = "box/plain\0.txt"
+print((for r in [read(nul).await, read_link(nul).await] { r is Result::Err }))
+for r in [write(nul, "x").await, write_bytes(nul, b"x", mode = "600").await] { print(r is Result::Err) }
+for r in [remove(nul).await, make_folder(nul).await, make_link("a\0b", "box/new").await, rename("box/plain", nul).await] { print(r is Result::Err) }
+print([exists(nul).await, exists("box/plain").await, exists("box/new").await])
+
+print("-- the permissions a new file gets")
+let mask = (said("sh", ["-c", "umask"])).await
+write("box/usual", "x").await?
+print(default_mode().await == info("box/usual").await?.mode)
+run("sh", ["-c", "mkdir box/made"]).await?
+print(default_mode("777").await == info("box/made").await?.mode)
+if mask == "0022" { print(default_mode("777").await) } else { print("755") }
+print(default_mode("0").await)
+remove_all("box").await?

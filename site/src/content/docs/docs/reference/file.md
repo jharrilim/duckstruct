@@ -1,15 +1,16 @@
 ---
 title: file
-description: Reading and writing files, whole or a part at a time, and listing, making, removing and renaming files and folders.
+description: Reading and writing files, whole or a part at a time, and listing, making, removing and renaming files, folders and links.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
 Reading and writing files, whole or a part at a time, and listing, making, removing and
-renaming files and folders.
+renaming files, folders and links.
 
 ```duckstruct nocheck
-use file::{ read, write, read_bytes, write_bytes, list, info, exists, make_folder, remove, remove_all, rename, set_mode, FileKind, Info }
+use file::{ read, write, read_bytes, write_bytes, list, list_bytes, info, infos, exists, make_folder, remove, remove_all, rename, set_mode, default_mode, FileKind, Info }
+use file::{ make_link, read_link, read_link_bytes }
 use file::{ open, File, OpenMode, SeekFrom }
 use file::{ glob, temp_file, temp_folder, TempFile, TempFolder }
 ```
@@ -38,14 +39,20 @@ print(read_bytes("data.bin").await?.to_hex())   // 0001ff
 
 | Name | Description |
 | --- | --- |
+| [`default_mode`](#default_mode) | Returns the permissions a new file gets when it's made asking for `mode`. |
 | [`exists`](#exists) | Returns whether there's anything at `path`. |
 | [`glob`](#glob) | Returns the paths that fit a wildcard pattern, sorted. |
-| [`info`](#info) | Returns what's at `path`, following links to what they point at. |
+| [`info`](#info) | Returns what's at `path`. |
+| [`infos`](#infos) | Returns what's at each of `paths`, asking about them all in one go. |
 | [`list`](#list) | Returns the names in a folder. |
+| [`list_bytes`](#list_bytes) | Returns the names in a folder as bytes, whether or not they're UTF-8. |
 | [`make_folder`](#make_folder) | Makes a folder, and the folders it's in that aren't there yet. |
+| [`make_link`](#make_link) | Makes a symbolic link at `path` that points to `target`. |
 | [`open`](#open) | Opens a file to read and write a part at a time. |
 | [`read`](#read) | Reads a whole file as text. |
 | [`read_bytes`](#read_bytes) | Reads a whole file as bytes. |
+| [`read_link`](#read_link) | Returns where the symbolic link at `path` points. |
+| [`read_link_bytes`](#read_link_bytes) | Returns where the symbolic link at `path` points, as bytes. |
 | [`remove`](#remove) | Removes a file, an empty folder, or a link (not what it links to). |
 | [`remove_all`](#remove_all) | Removes a folder and everything in it, as `rm -r` does. |
 | [`rename`](#rename) | Moves a file or folder, replacing whatever is at `to`, in one step. |
@@ -61,7 +68,7 @@ print(read_bytes("data.bin").await?.to_hex())   // 0001ff
 | --- | --- |
 | [`File`](#file) | A file that's open, to read and write a part at a time. |
 | [`FileError`](#fileerror) | Why a file couldn't be used. |
-| [`FileKind`](#filekind) | What's at a path: a file, a folder, or something else. |
+| [`FileKind`](#filekind) | What's at a path: a file, a folder, a symbolic link, or something else. |
 | [`Info`](#info-type) | What [`info`](#info) says about a path. |
 | [`OpenMode`](#openmode) | How [`open`](#open) opens a file. |
 | [`SeekFrom`](#seekfrom) | Where [`File.seek`](#fileseek) counts from. |
@@ -70,10 +77,31 @@ print(read_bytes("data.bin").await?.to_hex())   // 0001ff
 
 ## Functions
 
+### `default_mode`
+
+```duckstruct nocheck
+f default_mode(mode: string = "666"): Task<string>
+```
+
+Returns the permissions a new file gets when it's made asking for `mode`.
+
+That's `mode` less what the user keeps from the files they make: their umask, which is usually
+`022`. [`write`](#write) with a `mode` gives a file exactly those permissions, so this is for one
+that should have what the user lets a program have, as a compiler's or git's does:
+
+```duckstruct
+use file::{ write, info, default_mode }
+
+write("run.sh", "echo quack\n", mode = default_mode("777").await).await?
+print(info("run.sh").await?.mode)   // e.g. 755
+```
+
+**Stops the program** when `mode` isn't one to four octal digits.
+
 ### `exists`
 
 ```duckstruct nocheck
-f exists(path: string): Task<boolean>
+f exists(path: string | bytes): Task<boolean>
 ```
 
 Returns whether there's anything at `path`.
@@ -119,12 +147,17 @@ print(glob("src/**/*.ds").await)   // ["src/main.ds", "src/parse/lexer.ds"]
 ### `info`
 
 ```duckstruct nocheck
-f info(path: string): Task<Result<Info, FileError>>
+f info(path: string | bytes, follow_links: boolean = true): Task<Result<Info, FileError>>
 ```
 
-Returns what's at `path`, following links to what they point at.
+Returns what's at `path`.
 
-It's an [`Info`](#info-type), with its kind, size, when it last changed and its permissions.
+It's an [`Info`](#info-type), with its kind, size, when it last changed, its permissions and more.
+A symbolic link is followed to what it points at, unless `follow_links` is `false`: then it's the
+link itself, whose kind is `FileKind::Link`. To ask about many paths, use [`infos`](#infos).
+
+**Errors:** `FileError::NotFound` when there's nothing there, or when a link that's followed leads
+to nothing.
 
 ```duckstruct
 use file::{ info, write }
@@ -134,17 +167,39 @@ let about = info("hello.txt").await?
 print(about.size)                      // 5
 ```
 
+### `infos`
+
+```duckstruct nocheck
+f infos(paths: [string | bytes], follow_links: boolean = true): Task<[Result<Info, FileError>]>
+```
+
+Returns what's at each of `paths`, asking about them all in one go.
+
+They're in the order of `paths`, each as [`info`](#info) returns it. Each `info` is work handed to
+another thread and back, which takes some 30 microseconds; here that's once for all of them. So 100,000
+paths take about 50 milliseconds, rather than 3 seconds.
+
+```duckstruct
+use file::{ infos, write }
+
+write("one.txt", "1").await?
+let [one, two] = infos(["one.txt", "two.txt"]).await
+print(one?.size)                       // 1
+print(two is Result::Err)              // true
+```
+
 ### `list`
 
 ```duckstruct nocheck
-f list(path: string): Task<Result<[string], FileError>>
+f list(path: string | bytes): Task<Result<[string], FileError>>
 ```
 
 Returns the names in a folder.
 
 They're listed as `ls -a` does without `.` and `..`: hidden ones too, in order of their bytes
 (so `Zed` comes before `apple`). They're names, not paths: join them to the folder's path to
-use them. A name that isn't UTF-8 has what isn't replaced with `�`.
+use them. A name that isn't UTF-8 has what isn't replaced with `�`, so it won't open the file:
+[`list_bytes`](#list_bytes) returns names that will.
 
 **Errors:** `FileError::NotFolder` when `path` is a file, and `FileError::NotFound` when
 there's nothing there.
@@ -158,7 +213,8 @@ write("notes/.draft", "").await?
 print(list("notes").await?)   // [".draft", "2026"]
 ```
 
-`list` returns names alone. To tell files from folders, ask [`info`](#info) about each:
+`list` returns names alone. To tell files from folders, ask [`info`](#info) about each, or
+[`infos`](#infos) about all of them when there are many:
 
 ```duckstruct
 use file::{ list, info, make_folder, write, FileKind }
@@ -169,16 +225,37 @@ for name in list("project").await? {
   let kind = match info("project/" + name).await?.kind {
     FileKind::Folder => "folder",
     FileKind::File => "file",
-    FileKind::Other => "other",
+    FileKind::Link | FileKind::Other => "other",
   }
   print(name + ": " + kind)   // README.md: file, then src: folder
+}
+```
+
+### `list_bytes`
+
+```duckstruct nocheck
+f list_bytes(path: string | bytes): Task<Result<[bytes], FileError>>
+```
+
+Returns the names in a folder as bytes, whether or not they're UTF-8.
+
+Otherwise it's as [`list`](#list). A path given as bytes opens the file each names: see
+[Paths](#paths).
+
+```duckstruct
+use file::{ list_bytes, read, make_folder, write }
+
+make_folder("old").await?
+write(b"old/caf\xe9", "in Latin-1").await?
+for name in list_bytes("old").await? {
+  print(read(b"old/" + name).await?)   // in Latin-1
 }
 ```
 
 ### `make_folder`
 
 ```duckstruct nocheck
-f make_folder(path: string, parents: boolean = true): Task<Result<boolean, FileError>>
+f make_folder(path: string | bytes, parents: boolean = true): Task<Result<boolean, FileError>>
 ```
 
 Makes a folder, and the folders it's in that aren't there yet.
@@ -197,10 +274,33 @@ print(make_folder("notes/2026").await?)   // true
 print(make_folder("notes/2026").await?)   // false
 ```
 
+### `make_link`
+
+```duckstruct nocheck
+f make_link(target: string | bytes, path: string | bytes): Task<Result<boolean, FileError>>
+```
+
+Makes a symbolic link at `path` that points to `target`.
+
+`target` is written into the link as it is. Unless it starts with `/`, it's taken from the folder
+the link is in, not the one the program is in. Nothing needs to be there.
+
+**Errors:** `FileError::Exists` when there's something at `path`.
+
+```duckstruct
+use file::{ make_link, read_link, read, write, make_folder }
+
+make_folder("releases").await?
+write("releases/v2.txt", "quack").await?
+make_link("v2.txt", "releases/latest.txt").await?
+print(read("releases/latest.txt").await?)        // quack
+print(read_link("releases/latest.txt").await?)   // v2.txt
+```
+
 ### `open`
 
 ```duckstruct nocheck
-f open(path: string, mode: OpenMode = OpenMode::Read, permissions: string = ""): Task<Result<File, FileError>>
+f open(path: string | bytes, mode: OpenMode = OpenMode::Read, permissions: string = ""): Task<Result<File, FileError>>
 ```
 
 Opens a file to read and write a part at a time.
@@ -240,7 +340,7 @@ with let log = open("app.log").await? {
 ### `read`
 
 ```duckstruct nocheck
-f read(path: string): Task<Result<string, FileError>>
+f read(path: string | bytes): Task<Result<string, FileError>>
 ```
 
 Reads a whole file as text.
@@ -258,7 +358,7 @@ print(read("note.txt").await?.trim())   // remember the milk
 ### `read_bytes`
 
 ```duckstruct nocheck
-f read_bytes(path: string): Task<Result<bytes, FileError>>
+f read_bytes(path: string | bytes): Task<Result<bytes, FileError>>
 ```
 
 Reads a whole file as bytes. See [bytes](../bytes/).
@@ -270,10 +370,32 @@ write_bytes("data.bin", [0, 1, 255].to_bytes()).await?
 print(read_bytes("data.bin").await?.to_hex())   // 0001ff
 ```
 
+### `read_link`
+
+```duckstruct nocheck
+f read_link(path: string | bytes): Task<Result<string, FileError>>
+```
+
+Returns where the symbolic link at `path` points.
+
+It's what [`make_link`](#make_link) was given as `target`, whether or not anything is there.
+
+**Errors:** `FileError::Failed` with the code `EINVAL` when `path` isn't a link, and
+`FileError::NotText` when where it points isn't UTF-8.
+
+### `read_link_bytes`
+
+```duckstruct nocheck
+f read_link_bytes(path: string | bytes): Task<Result<bytes, FileError>>
+```
+
+Returns where the symbolic link at `path` points, as bytes. It's [`read_link`](#read_link) for one that
+may not be UTF-8.
+
 ### `remove`
 
 ```duckstruct nocheck
-f remove(path: string): Task<Result<boolean, FileError>>
+f remove(path: string | bytes): Task<Result<boolean, FileError>>
 ```
 
 Removes a file, an empty folder, or a link (not what it links to).
@@ -284,7 +406,7 @@ folder with something in it, which [`remove_all`](#remove_all) removes.
 ### `remove_all`
 
 ```duckstruct nocheck
-f remove_all(path: string): Task<Result<boolean, FileError>>
+f remove_all(path: string | bytes): Task<Result<boolean, FileError>>
 ```
 
 Removes a folder and everything in it, as `rm -r` does.
@@ -297,7 +419,7 @@ one leaves that one alone.
 ### `rename`
 
 ```duckstruct nocheck
-f rename(from: string, to: string): Task<Result<boolean, FileError>>
+f rename(from: string | bytes, to: string | bytes): Task<Result<boolean, FileError>>
 ```
 
 Moves a file or folder, replacing whatever is at `to`, in one step.
@@ -322,7 +444,7 @@ print(read("chats.json").await?)   // ["hi"]
 ### `set_mode`
 
 ```duckstruct nocheck
-f set_mode(path: string, mode: string): Task<Result<boolean, FileError>>
+f set_mode(path: string | bytes, mode: string): Task<Result<boolean, FileError>>
 ```
 
 Sets a path's permissions, as `chmod` does.
@@ -381,7 +503,7 @@ It's made and named as [`temp_file`](#temp_file) makes and names files: a
 ### `write`
 
 ```duckstruct nocheck
-f write(path: string, content: string, mode: string = ""): Task<Result<number, FileError>>
+f write(path: string | bytes, content: string, mode: string = ""): Task<Result<number, FileError>>
 ```
 
 Writes text to a file, as the whole of it.
@@ -403,7 +525,7 @@ print(info("askpass.sh").await?.mode)   // 700
 ### `write_bytes`
 
 ```duckstruct nocheck
-f write_bytes(path: string, data: bytes, mode: string = ""): Task<Result<number, FileError>>
+f write_bytes(path: string | bytes, data: bytes, mode: string = ""): Task<Result<number, FileError>>
 ```
 
 Writes bytes to a file, as the whole of it.
@@ -691,24 +813,35 @@ match read("settings.txt").await {
 ### `FileKind`
 
 ```duckstruct nocheck
-pub enum FileKind { File, Folder, Other }
+pub enum FileKind { File, Folder, Link, Other }
 ```
 
-What's at a path: a file, a folder, or something else. Something else is a device, a socket,
-and so on. It's an [`Info`](#info-type)'s `kind`.
+What's at a path: a file, a folder, a symbolic link, or something else. Something else is a
+device, a socket, and so on. It's an [`Info`](#info-type)'s `kind`, and it's `Link` only when
+[`info`](#info) was told not to follow links.
 
 ### `Info` (type)
 
 ```duckstruct nocheck
 pub struct Info {
-  kind: FileKind,     // File, Folder or Other (a device, a socket, ...)
+  kind: FileKind,     // File, Folder, Link or Other (a device, a socket, ...)
   size: number,       // in bytes
-  modified: number,   // when it last changed: milliseconds since 1970, as `time::now()` returns
+  modified: number,   // when it was last written: milliseconds since 1970, as `time::now()` returns
   mode: string,       // its permissions, as octal digits: "644"
+  modified_ns: i64,   // `modified`, in nanoseconds
+  changed_ns: i64,    // when it, or its permissions, owner or names last changed, in nanoseconds
+  inode: u64,         // which file it is on its device
+  device: u64,        // which device it's on
+  user: u32,          // the number of the user it belongs to
+  group: u32,         // the number of the group it belongs to
 }
 ```
 
-What [`info`](#info) says about a path. `mode` is written as [`set_mode`](#set_mode) takes it.
+What [`info`](#info) and [`infos`](#infos) say about a path. `mode` is written as
+[`set_mode`](#set_mode) takes it. Two paths with the same `inode` and `device` are the same file. A
+file that has been written since it was last looked at nearly always differs in one of these, so a
+program can keep them to tell which files it needn't read again, as git and make do. How fine the
+times are is up to the file system: some keep whole seconds, or steps of a few milliseconds.
 
 ### `OpenMode`
 
@@ -784,6 +917,14 @@ A path is used as it's written, from the folder the program is in
 ([`os::cwd()`](../os/#cwd), which [`os::chdir`](../os/#chdir) changes). `~` isn't your home
 folder: that's [`os::env("HOME")`](../os/#env).
 
+A path is a `string` or `bytes`. On Linux a name can be any bytes but `/` and 0, and one that isn't
+UTF-8 can't be a string without being changed. So a program that must work with whatever names there
+are, as a backup must, lists them with [`list_bytes`](#list_bytes) and uses them as bytes. An error
+names such a path with what isn't UTF-8 replaced with `�`. macOS has only names that are UTF-8.
+
+A path with a 0 in it is an error, `FileError::Failed` with the code `EINVAL`, as the system
+would take what's before the 0 for the whole path.
+
 ### Text
 
 Text is read and written as UTF-8. A file that isn't UTF-8 can't be read as text, with
@@ -793,7 +934,8 @@ Text is read and written as UTF-8. A file that isn't UTF-8 can't be read as text
 
 Permissions are written as octal digits, as `chmod` takes them: `"600"` is read and write for
 you alone, `"755"` is what a program usually has. [`set_mode`](#set_mode) sets them,
-[`write`](#write) and [`write_bytes`](#write_bytes) take them as `mode`, [`open`](#open) as
+[`write`](#write) and [`write_bytes`](#write_bytes) take them as `mode`, and set
+exactly those whatever the umask (see [`default_mode`](#default_mode)), [`open`](#open) as
 `permissions`, and [`Info`](#info-type) has them as `mode`.
 
 ### Positions

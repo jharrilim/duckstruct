@@ -756,7 +756,7 @@ impl NetOp {
         Kind::Number,
       ],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
-      NetOp::Fs => &[Kind::Number, Kind::Str, Kind::Str, Kind::Bytes],
+      NetOp::Fs => &[Kind::Number, Kind::Bytes, Kind::Bytes, Kind::Bytes],
       NetOp::Hid => &[Kind::Number, Kind::Number, Kind::Str, Kind::Bytes],
       NetOp::HidNow => &[Kind::Number, Kind::Number, Kind::Bytes],
       NetOp::Usb => &[

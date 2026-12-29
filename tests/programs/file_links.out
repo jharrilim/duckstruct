@@ -1,0 +1,84 @@
+-- links
+Result::Ok(true)
+Result::Ok(true)
+Result::Ok(true)
+Result::Err(FileError::Exists { path: "box/link" })
+Result::Err(FileError::NotFound { path: "missing/link" })
+Result::Ok("plain")
+Result::Ok("nowhere")
+Result::Err(FileError::Failed { path: "box/plain", code: "EINVAL" })
+Result::Err(FileError::NotFound { path: "box/none" })
+true
+Result::Ok("hello")
+plain: file of 5 | file of 5
+link: file of 5 | link of 5
+dangling: error: file not found: box/dangling | link of 7
+folder: folder | link of 5
+none: error: file not found: box/none | error: file not found: box/none
+[true, false]
+Result::Ok(true)
+Result::Ok("hello")
+-- what a file is
+640
+true
+true
+true
+true
+true
+true
+981173106123456789 981173106123
+true
+-1500000000 -1500
+-- many at once
+file of 5
+error: file not found: box/none
+error: file not found: box/dangling
+folder
+error: couldn't use file: box/plain(NUL)x (EINVAL)
+error: file not found: 
+file of 5
+error: file not found: box/none
+link of 7
+folder
+0
+5000 2500
+true
+-- names that aren't UTF-8
+Result::Ok(3)
+Result::Ok(["caf�"])
+["636166e9"]
+Result::Ok("one")
+one
+Result::Ok(4)
+Result::Err(FileError::NotText { path: "odd/caf�", at: 0 })
+Result::Ok(5)
+600
+file of 5
+Result::Ok("three!")
+Result::Ok(true)
+Result::Err(FileError::NotText { path: "odd/�", at: 3 })
+636166e9
+Result::Ok("three!")
+link of 4
+Result::Ok(true)
+[false, true, false]
+Result::Ok(true)
+e8
+Result::Err(FileError::NotFound { path: "odd/caf�" })
+Result::Ok(true)
+Result::Ok(true)
+Result::Ok(["�"])
+-- a NUL ends no path early
+[true, true]
+true
+true
+true
+true
+true
+true
+[false, true, false]
+-- the permissions a new file gets
+true
+true
+755
+0

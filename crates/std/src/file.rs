@@ -5,13 +5,14 @@
 //! module get in their prelude). A `read` of a file that isn't UTF-8 is
 //! `FileError::NotText`. Native only (docs/design/targets.md).
 //!
-//! - `read`, `read_bytes`, and `write` and `write_bytes` without a mode (`__write`,
-//!   `__write_bytes`): the LLVM backend implements these itself, with its file helper thread.
+//! - `read`, `read_bytes`, and `write` and `write_bytes` without a mode, of a path that's a string
+//!   (`__read`, `__write` and so on): the LLVM backend implements these itself, with its file helper thread.
 //!   The leaves their source calls (`__io_read`, `__io_write`) give `{ ok, data | bytes, code }`:
 //!   `data` is the file's bytes, and `code` the system's name for what went wrong (`ENOENT`).
 //! - The rest are compiled: they call `__fs(what, path, arg, data)`, a job for `files.c`
 //!   (docs/design/files.md), which gives `net`'s `{ ok, n, data, text }`, with the system's
-//!   name for what went wrong in `text`.
+//!   name for what went wrong in `text`. The path and `arg` (another path, or a mode) are bytes, as
+//!   the system has paths: a name that isn't UTF-8 is one a program can only have as `bytes`.
 //! - `open` is `__fs(9, path, mode, permissions)`, whose `n` is the open file's number. What's
 //!   done with one is `__fh(what, file, a, b, data)`, from 100 (`files.c` has the list), in the
 //!   order asked for; and `__fh_close(file)`, 1 or 0 if it was closed already, which doesn't
@@ -52,8 +53,8 @@ fn fs_ty() -> Ty {
   Ty::Function {
     params: vec![
       Ty::number(),
-      Ty::String(None),
-      Ty::String(None),
+      Ty::Bytes(None),
+      Ty::Bytes(None),
       Ty::Bytes(None),
     ],
     ret: Some(Box::new(crate::net::outcome())),

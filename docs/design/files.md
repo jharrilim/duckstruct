@@ -13,7 +13,12 @@ a file, and write a file only its user may read. Each of those took `os::run` of
 | Function | Gives |
 |---|---|
 | `list(path)` | `[string]`: the names in a folder, but `.` and `..`, in byte order |
-| `info(path)` | `Info { kind, size, modified, mode }`, following links |
+| `list_bytes(path)` | `[bytes]`: the same, each as its bytes |
+| `info(path, follow_links = true)` | `Info { kind, size, modified, mode, modified_ns, changed_ns, inode, device, user, group }` |
+| `infos(paths, follow_links = true)` | `[Result<Info, FileError>]`: `info` of each, as one job |
+| `make_link(target, path)` | makes a symbolic link |
+| `read_link(path)`, `read_link_bytes(path)` | where one points |
+| `default_mode(mode = "666")` | `mode` less the umask |
 | `exists(path)` | `boolean`: whether `info` would find anything |
 | `make_folder(path, parents = true)` | `boolean`: whether it was made |
 | `remove(path)` | a file, a link or an empty folder |
@@ -33,8 +38,9 @@ All are async. All but `exists` give `Result<_, FileError>`. Those that only do 
    is, a program asks `info`. Hidden names are there: skipping `.git` is the program's choice,
    and `.config` is often what it wants. In byte order, so output and tests don't depend on the
    file system.
-3. **`info` follows links,** as a program usually wants what a path leads to. Its `kind` is
-   then never a link. `modified` is whole milliseconds since 1970, as `time::now()` gives, and
+3. **`info` follows links,** as a program usually wants what a path leads to, unless
+   `follow_links` is false. Its `kind` is a `Link` only then. (`Link` came later, for programs that
+   keep track of files, as git does; a `match` of every `FileKind` had a case to add.) `modified` is whole milliseconds since 1970, as `time::now()` gives, and
    `mode` octal digits, as `set_mode` takes them.
 4. **`make_folder` makes the folders on the way, unless told not to,** and a folder that's there
    is fine then: making a config folder before writing into it is the usual case. With
@@ -53,13 +59,28 @@ All are async. All but `exists` give `Result<_, FileError>`. Those that only do 
    `ProcessError::Failed` has. A pattern can leave a field out, so `Failed { path }` still
    matches, but a `match` of every `FileError` has new cases to cover.
 
+10. **A path is `string | bytes`,** not a type of its own or a second set of functions: every
+    function takes one that isn't UTF-8 as it takes any other, and a program that never meets one
+    sees no difference. Only what gives names or targets has two (`list` and `list_bytes`), as
+    `read` and `read_bytes` are two. A `FileError`'s `path` is still text, for its message.
+11. **`infos` is one job for many paths.** Each job is a hand over to the helper thread and back,
+    28 µs measured, which for the 100,000 files of a large repository is 2.8 s. As one job they take
+    46 ms (110 ms for paths that aren't there), of which the system's `lstat` is most.
+12. **A NUL in a path is `EINVAL`.** The system takes a path to its first NUL, so `"a.txt\0.png"`
+    was `a.txt`: a check of the ending said one thing and the system did another.
+13. **`mode` stays exact, and the umask is asked for.** `write(..., mode="777")` under a umask of 077
+    makes a file with 777, and programs may count on that. Rather than give the umask and leave each
+    program to take it from octal digits, `default_mode("777")` gives what's left. On Linux it's read
+    from `/proc/self/status`, as `umask()` can only be read by setting another, which files made on
+    another thread at that moment would get.
+
 ## How it works
 
 `read` and `write` without a mode are as before: LLVM implements them itself, on the file helper
 thread of `io.rs`. The rest are compiled from the module's source, over one leaf:
 
 ```duckstruct nocheck
-__fs(what: number, path: string, arg: string, data: bytes)   // net's { ok, n, data, text }
+__fs(what: number, path: bytes, arg: bytes, data: bytes)   // net's { ok, n, data, text }
 ```
 
 `files.c` does each call on a helper thread of its own, as the system's calls on files block
@@ -69,7 +90,8 @@ call itself can't be stopped, and is forgotten when it's done.
 
 - `list` gives the names with a `/` between each two, the one byte no name can have. (A NUL
   would end a native string there.)
-- `info` gives `<kind> <size> <modified> <mode>` as text.
+- `info` gives 88 bytes: the name of what went wrong or zeros, the mode as text, and numbers.
+  `infos` gives that for each of the paths, which it takes with a NUL between each two.
 - An error is the system's name for it (`ENOENT`), which the module turns into a `FileError`.
 
 A program that uses these is linked with `net.c` and `files.c` (`DS_FILES`). One that only reads
@@ -80,4 +102,6 @@ and writes isn't.
 - A recursive walk, and temporary files.
 - **Reading and writing a part of a file.** **Fixed after:** `open` and `File`, in
   [open-files.md](open-files.md).
-- Copying, and links: making one, and `info` about a link itself.
+- Copying.
+- Links: making one, and `info` about a link itself. **Fixed after:** `make_link`, `read_link` and
+  `follow_links`, above.
