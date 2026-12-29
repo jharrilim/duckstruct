@@ -35,7 +35,7 @@ All on arrays, with no `use`, in the prelude:
 | `xs.windows(n)` | `[[T]]`: each run of `n` elements next to each other |
 | `xs.to_set()` | `Set<T>`: the elements, each once |
 
-`sort_by(key)` takes keys of more than one part: a tuple or an array of numbers and strings,
+`sort_by(key)` takes keys of more than one part: a tuple or an array of numbers, strings and bytes,
 compared part by part.
 
 ### `Set<T>`

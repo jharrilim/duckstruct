@@ -2360,7 +2360,9 @@ impl Lowerer<'_, '_> {
     match elem {
       // `[]`: nothing to put in order.
       None => self.make_array(b, Vec::new()),
-      Some(k) if Self::part_kind(k) == k && (k.is_number() || k == Kind::Str) => {
+      Some(k)
+        if Self::part_kind(k) == k && (k.is_number() || matches!(k, Kind::Str | Kind::Bytes)) =>
+      {
         Ok(b.emit(order, Op::ArrayOrder(xs, descending)))
       }
       // Floats of another type: put in order as f64s, which hold them all.
@@ -2372,16 +2374,16 @@ impl Lowerer<'_, '_> {
       // Keys of more than one part: a tuple's, or an array's.
       Some(k @ (Kind::Object(_) | Kind::Array(_))) => self.order_by_parts(b, xs, k, descending),
       Some(other) => Err(format!(
-        "LLVM backend: only numbers or strings can be sorted, not {}",
+        "LLVM backend: only numbers, strings or bytes can be sorted, not {}",
         other
       )),
     }
   }
 
-  /// `__order` of `keys`, each of kind `key` a tuple or an array of numbers or strings: put
+  /// `__order` of `keys`, each of kind `key` a tuple or an array of numbers, strings or bytes: put
   /// in order part by part, the first that differs deciding, and one that runs out first
   /// being less. That's stable sorts by each part in turn, the last part first, so each is
-  /// a sort of numbers or strings (`nan` going last in each, as alone).
+  /// a sort of one of those (`nan` going last in each, as alone).
   fn order_by_parts(
     &mut self,
     b: &mut FunctionBuilder,
@@ -2463,6 +2465,7 @@ impl Lowerer<'_, '_> {
             b.switch_to(no);
             let stand_in = match elem {
               Kind::Str => b.emit(Kind::Str, Op::Str(String::new())),
+              Kind::Bytes => b.emit(Kind::Bytes, Op::Bytes(Vec::new())),
               _ => b.emit(elem, Self::number_op(elem, tycheck::typed_hir::Num::Int(0))),
             };
             b.jump(join, vec![stand_in]);
@@ -2496,7 +2499,7 @@ impl Lowerer<'_, '_> {
   }
 
   /// What a part of a key is sorted as: a float as an `f64`, which holds it, and an integer
-  /// (an `f64` doesn't hold every one beyond 2^53) or a string as it is.
+  /// (an `f64` doesn't hold every one beyond 2^53), a string or bytes as it is.
   fn part_kind(k: Kind) -> Kind {
     if k.is_number() && !k.is_integer() {
       Kind::Number
@@ -2510,7 +2513,7 @@ impl Lowerer<'_, '_> {
     match b.kind(x) {
       Kind::Int => Ok(b.emit(Kind::Number, Op::IntToNumber(x))),
       k if k.is_number() => self.convert_number(b, x, Self::part_kind(k)),
-      Kind::Str => Ok(x),
+      Kind::Str | Kind::Bytes => Ok(x),
       other => Err(format!("LLVM backend: a key's part can't be {}", other)),
     }
   }
@@ -3574,7 +3577,7 @@ impl Lowerer<'_, '_> {
       },
       (Kind::Bytes, Kind::Bytes) => match (op, cmp) {
         (BinaryOp::Add, _) => Ok(b.emit(Kind::Bytes, Op::Concat(l, r))),
-        (_, Some(c @ (CmpOp::Eq | CmpOp::Ne))) => Ok(b.emit(Kind::Bool, Op::Compare(c, l, r))),
+        (_, Some(c)) => Ok(b.emit(Kind::Bool, Op::Compare(c, l, r))),
         _ => Err(format!("LLVM backend: `{}` does not work on bytes", op)),
       },
       (Kind::Bool, Kind::Bool) => match cmp {

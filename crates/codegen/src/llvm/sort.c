@@ -4,8 +4,8 @@
 // order, equal ones in the order they're in (`ds_sort_...`).
 //
 // Numbers go by a radix sort: put in order by their lowest byte, then the next, each time
-// keeping the order there was, so that the highest decides last. Strings, and few numbers, go
-// by a merge sort. Positions are sorted in pairs with their elements, so that those are read
+// keeping the order there was, so that the highest decides last. Strings, bytes, and few numbers,
+// go by a merge sort. Positions are sorted in pairs with their elements, so that those are read
 // in turn rather than from all over the array.
 
 #include <stdbool.h>
@@ -71,7 +71,7 @@ static void *room(int64_t n, size_t size) {
 
 #define LESS(a, b) ((a) < (b))
 
-// Strings in order as `<` puts them: byte by byte, unsigned, by the length in each one's
+// Strings, or bytes, in order as `<` puts them: byte by byte, unsigned, by the length in each one's
 // header (the word before the characters), so a NUL inside one is a byte like any other.
 static int text_order(const char *a, const char *b) {
   int64_t la = ((const int64_t *)a)[-2], lb = ((const int64_t *)b)[-2];

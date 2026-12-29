@@ -436,7 +436,7 @@ decides what an operator does, so `v * 2` needs `Mul` for `v`'s type, and nothin
 
 The built-in types that have an operator count as having its trait, so a
 [type parameter](../../type-annotations/) can ask for one: `<T: Add>` takes numbers, strings, bytes and arrays,
-`<T: Compare>` numbers and strings, and the others numbers.
+`<T: Compare>` numbers, strings and bytes, and the others numbers.
 
 See [Operators on your own types](../../functions-and-traits/#operators-on-your-own-types).
 

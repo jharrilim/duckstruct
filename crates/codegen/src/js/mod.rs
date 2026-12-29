@@ -76,9 +76,10 @@ fn is_array(ty: &Ty) -> bool {
   matches!(ty, Ty::Array(_) | Ty::Bytes(_))
 }
 
-/// Whether `<` on it isn't JavaScript's own, which compares strings by UTF-16 units.
-fn is_string(ty: &Ty) -> bool {
-  matches!(ty, Ty::String(_))
+/// Whether `<` on it isn't JavaScript's own, which compares strings by UTF-16 units, and
+/// bytes as the text of their numbers.
+fn has_own_order(ty: &Ty) -> bool {
+  matches!(ty, Ty::String(_) | Ty::Bytes(_))
 }
 
 /// Bytes as a JavaScript expression: a new `Uint8Array` each time it runs, so no two
@@ -2676,7 +2677,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           }
           BinaryOp::Add if may_be(&lhs_ty, is_array) && may_be(&rhs_ty, is_array) => Some("add"),
           BinaryOp::Lt | BinaryOp::Lte | BinaryOp::Gt | BinaryOp::Gte
-            if may_be(&lhs_ty, is_string) && may_be(&rhs_ty, is_string) =>
+            if may_be(&lhs_ty, has_own_order) && may_be(&rhs_ty, has_own_order) =>
           {
             Some("compare")
           }

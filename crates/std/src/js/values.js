@@ -494,11 +494,17 @@ Duckstruct.Lib.Values =
     // Below 0 when `a` comes before `b`, 0 when they're equal and above 0 when it comes after;
     // NaN, which is neither less than anything nor more, when either is. Strings are in the
     // order of their characters, not of JavaScript's UTF-16 units: those two differ where a
-    // character written as two units (from 0xd800) meets one from 0xe000 on.
+    // character written as two units (from 0xd800) meets one from 0xe000 on. Bytes are in the
+    // order of the first that differs, and one that runs out first is less.
     function compare(a, b) {
-      if (typeof a !== "string") return a < b ? -1 : a > b ? 1 : a == b ? 0 : NaN;
+      if (typeof a !== "string" && !(a instanceof Uint8Array)) return a < b ? -1 : a > b ? 1 : a == b ? 0 : NaN;
       var n = Math.min(a.length, b.length);
-      for (var i = 0; i < n; i++) {
+      var i;
+      if (typeof a !== "string") {
+        for (i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] - b[i];
+        return a.length - b.length;
+      }
+      for (i = 0; i < n; i++) {
         var x = a.charCodeAt(i);
         var y = b.charCodeAt(i);
         if (x !== y) {
@@ -512,7 +518,7 @@ Duckstruct.Lib.Values =
       return a.length - b.length;
     }
 
-    // The positions of `xs`'s elements (numbers, or strings) in order, largest first if
+    // The positions of `xs`'s elements (numbers, strings or bytes) in order, largest first if
     // `descending`: equal ones in the order they're in, and NaN last, either way.
     function order(xs, descending) {
       var way = descending ? -1 : 1;

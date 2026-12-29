@@ -48,6 +48,7 @@ bytes_as_numbers: live=0 allocations=150 bytes=6074
 bytes_files: live=0 allocations=68 bytes=3230
 bytes_long_text: live=0 allocations=2491 bytes=133710
 bytes_methods: live=0 allocations=35 bytes=1280
+bytes_order: live=0 allocations=447 bytes=27952
 cancel_converted_task: live=0 allocations=91 bytes=3642
 case_conversion: live=0 allocations=55 bytes=2081
 channel_messages: live=0 allocations=244 bytes=10278

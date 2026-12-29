@@ -756,23 +756,23 @@ impl TyCheck {
       },
       hir::BinaryOp::Lt => match (lhs_ty, rhs_ty) {
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs < rhs)),
-        (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
+        (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs < rhs)),
         _ => Ty::Boolean(None),
       },
       hir::BinaryOp::Lte => match (lhs_ty, rhs_ty) {
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs <= rhs)),
-        (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
+        (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs <= rhs)),
         _ => Ty::Boolean(None),
       },
       hir::BinaryOp::Gt => match (lhs_ty, rhs_ty) {
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs > rhs)),
-        (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
+        (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs > rhs)),
         _ => Ty::Boolean(None),
       },
       hir::BinaryOp::And | hir::BinaryOp::Or => self.logical_ty(op, &lhs_ty, &rhs_ty, ast),
       hir::BinaryOp::Gte => match (lhs_ty, rhs_ty) {
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs >= rhs)),
-        (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
+        (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs >= rhs)),
         _ => Ty::Boolean(None),
       },
     }
@@ -854,7 +854,8 @@ impl TyCheck {
 
   /// Whether operator `op` takes operands of these types: `+` two numbers, two strings,
   /// a string and a number, two `bytes`, or two arrays; `-`, `*`, `/` two numbers; those four two
-  /// of `simd`'s vectors, of one type (but `/` not of integers); `&`, `|`, `^` two integers, vectors of them or masks; `<`, `>`, `<=`, `>=` two numbers or two strings; `==`, `!=`
+  /// of `simd`'s vectors, of one type (but `/` not of integers); `&`, `|`, `^` two integers, vectors of them or masks; `<`, `>`, `<=`, `>=` two numbers, two strings or two
+  /// `bytes`; `==`, `!=`
   /// anything. A union fits when every pairing of its members does, as the value may be any of them
   /// when the program runs; a side whose type isn't known fits anything the other side could go with.
   /// Whether some pairing of the operands' types fits `op` (see `operands_fit`, which
@@ -899,9 +900,11 @@ impl TyCheck {
       hir::BinaryOp::Shl | hir::BinaryOp::Shr => {
         &[("number", "number"), ("vector of integers", "number")]
       }
-      hir::BinaryOp::Lt | hir::BinaryOp::Lte | hir::BinaryOp::Gt | hir::BinaryOp::Gte => {
-        &[("number", "number"), ("string", "string")]
-      }
+      hir::BinaryOp::Lt | hir::BinaryOp::Lte | hir::BinaryOp::Gt | hir::BinaryOp::Gte => &[
+        ("number", "number"),
+        ("string", "string"),
+        ("bytes", "bytes"),
+      ],
       hir::BinaryOp::Eq | hir::BinaryOp::Neq | hir::BinaryOp::And | hir::BinaryOp::Or => {
         return true
       }
@@ -1058,7 +1061,7 @@ impl TyCheck {
             }
             (None, None) => "cannot compare these".to_string(),
           },
-          format!("`{}` compares two numbers or two strings", sym),
+          format!("`{}` compares two numbers, two strings or two `bytes`", sym),
         )
       }
     };

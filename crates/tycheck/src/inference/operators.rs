@@ -66,7 +66,7 @@ impl TyCheck {
     } else if is("Add") {
       &["number", "string", "bytes", "array"]
     } else if is("Compare") {
-      &["number", "string"]
+      &["number", "string", "bytes"]
     } else {
       &["number"]
     }

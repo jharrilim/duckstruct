@@ -108,7 +108,7 @@ const MISTAKES: &[(&str, &str)] = &[
   ("array in a string", "let xs = [1, 2]\nprint(\"xs: ${xs}\")"),
   ("bytes in a string", "let data = b\"abc\"\nprint(\"data: ${data}\")"),
   ("printing bytes", "print(b\"abc\")"),
-  ("comparing bytes by order", "print(b\"a\" < b\"b\")"),
+  ("comparing bytes with a string by order", "print(b\"a\" < \"b\")"),
   ("adding a string to bytes", "print(b\"a\" + \"b\")"),
   ("byte index past the end", "print(b\"ab\"[2])"),
   ("byte literal with an unknown escape", "let a = b\"\\q\""),

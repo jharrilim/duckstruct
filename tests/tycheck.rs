@@ -4789,21 +4789,46 @@ mod array_search {
   }
 
   #[test]
-  fn only_numbers_or_strings_are_sorted() {
+  fn only_numbers_strings_or_bytes_are_sorted() {
     let t = check(
       "f a(xs: [boolean]) = xs.sort()\n\
        f b(xs: [number | string]) = xs.sort()\n\
        f c(xs) = xs.sort()\n\
-       let d = c([{ n: 1 }])",
+       let d = c([{ n: 1 }])\n\
+       f e(xs: [bytes | string]) = xs.sort()",
     );
     assert_eq!(
       errors(&t),
       [
         "cannot sort by `boolean`",
         "cannot sort by `number | string`",
-        "cannot sort by `{ n: i32 }`"
+        "cannot sort by `{ n: i32 }`",
+        "cannot sort by `bytes | string`"
       ]
     );
+  }
+
+  #[test]
+  fn bytes_have_an_order() {
+    let t = check(
+      "let a = [b\"b\", b\"\\xff\", b\"\", b\"ab\", b\"a\"].sort()\n\
+       let b = [(b\"b\", 1), (b\"a\", 2)].sort(descending=true)[0].1\n\
+       let c = b\"a\" < b\"ab\"\n\
+       let d = b\"\\x7f\" >= b\"\\x80\"\n\
+       f e(xs: [bytes]): [bytes] = xs.sort()\n\
+       f g<T: Compare>(x: T, y: T): boolean = x < y\n\
+       let h = g(b\"a\", b\"b\")",
+    );
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(
+      display(&t, "a"),
+      "[b\"\", b\"a\", b\"ab\", b\"b\", b\"\\xff\"]"
+    );
+    assert_eq!(display(&t, "b"), "1");
+    assert_eq!(display(&t, "c"), "true");
+    assert_eq!(display(&t, "d"), "false");
+    let t = check("f a(x: bytes, y: string) = x < y");
+    assert_eq!(errors(&t), ["cannot compare a `bytes` with a `string`"]);
   }
 
   #[test]

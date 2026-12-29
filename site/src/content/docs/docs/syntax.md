@@ -141,10 +141,10 @@ Each operator takes particular types, and using one on others is a compile error
 
 | Operator | Takes |
 |---|---|
-| `+` | two numbers, two strings, a string and a number (in either order), or two arrays |
+| `+` | two numbers, two strings, a string and a number (in either order), two `bytes`, or two arrays |
 | `-` `*` `/` `%` | two numbers |
 | `&` `\|` `^` `<<` `>>` `~` | integers (see [below](#bitwise-operators)) |
-| `<` `>` `<=` `>=` | two numbers, or two strings |
+| `<` `>` `<=` `>=` | two numbers, two strings, or two `bytes` |
 | `==` `!=` | any two values |
 | `&&` `\|\|` `!` | booleans |
 

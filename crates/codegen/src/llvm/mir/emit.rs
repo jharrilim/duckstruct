@@ -1738,6 +1738,14 @@ impl<'ctx> Emitter<'_, 'ctx> {
           );
           Some(strings::compare(&self.rc(), builder, *c, l, r)?.into())
         }
+        // In order as strings are.
+        Kind::Bytes if !matches!(c, CmpOp::Eq | CmpOp::Ne) => {
+          let (l, r) = (
+            values[l].into_pointer_value(),
+            values[r].into_pointer_value(),
+          );
+          Some(strings::compare(&self.rc(), builder, *c, l, r)?.into())
+        }
         Kind::Bytes => {
           let site = e(builder.build_call(
             self.rc().bytes_equal()?,
@@ -1748,9 +1756,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
             return Err("MIR: ds_bytes_eq returned no value".to_string());
           };
           match c {
-            CmpOp::Eq => Some(eq),
             CmpOp::Ne => Some(e(builder.build_not(eq.into_int_value(), "bytes_ne"))?.into()),
-            other => return Err(format!("MIR: `{}` on bytes", other)),
+            _ => Some(eq),
           }
         }
         other => return Err(format!("MIR: comparing {}", other)),
