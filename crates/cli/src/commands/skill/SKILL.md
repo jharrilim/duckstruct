@@ -41,7 +41,7 @@ Each standard library type and module has a reference page at
 | `ds init [folder]` | Makes a project: `duckstruct.toml` and `src/main.ds` |
 | `ds run [path]` | Compiles and runs a project or a `.ds` file; program arguments go after `--` |
 | `ds test [path]` | Runs the `test` blocks |
-| `ds bench [path]` | Times the `bench` blocks, in optimized native programs (a `ds` built with LLVM) |
+| `ds bench [path]` | Times the `bench` blocks, in optimized native programs (a `ds` built with LLVM). To compare: `--save before`, then `--against before` |
 | `ds compile [path]` | Builds into `output/` |
 | `ds fmt [paths]` | Formats in place; `--check` only reports |
 | `ds add <name>` | Adds a dependency (`--path` or `--git`) |

@@ -1,6 +1,6 @@
 # Benchmarks: `ds bench`
 
-Status: steps 1 to 5 are built, so `ds bench` works and has its docs. Comparing (step 6) isn't built.
+Status: built.
 
 ## Goal
 
@@ -162,7 +162,7 @@ And the machine is noisy: one unchanged loop took 150 to 260 ns in three runs of
 5. **Docs:** a page beside Testing, one for the module, the CLI page and `ds skill`'s cheatsheet. Built:
    [Benchmarking](../../site/src/content/docs/docs/benchmarking.md) and
    [`bench`](../../site/src/content/docs/docs/reference/bench.md).
-6. **Comparing,** below.
+6. **Comparing.** Built: see below.
 
 ## Step 1, as built
 
@@ -215,9 +215,32 @@ ds bench --against before
 ```
 
 29. **What's saved is the built program, not its times.** Two runs minutes apart can't be compared on a machine like the one
-    above. `--against` runs the old and the new in turns, a few samples each, as `bench/run.py` does with Rust.
-30. **It only calls a change one if it's over 5%,** and the same way in nearly all the turns. Otherwise it says there's no
-    difference it can see. How many turns that takes is to be measured when it's built, with a program against itself.
+    above. `--save` only builds, into `output/bench-release-saved/<name>`, and `--against` runs the old and the new.
+30. **They take turns at every sample,** of 10 ms: both programs are started, and one waits (`__test_await_turn`) while the other
+    takes one. So only one runs at a time, and what's looked at is how long one took against the other right beside it.
+31. **Each benchmark is started 16 times over, for 5 samples each.** `ds` asks both programs what they have (`DS_TEST_LIST`), and starts
+    them for one benchmark that's in both (`DS_TEST_ONE`). Groups after it aren't set up. If it takes over 10 s there are fewer, but at
+    least 8 starts.
+32. **It only calls a change one if it's over 5%,** and 12 of the 16 starts went the same way. Otherwise it says there's no
+    change it can see.
+
+### What that's from
+
+Fourteen benchmarks, from 4 ns to 7 µs, were compared with themselves on the machine of the table at the top, idle and with
+more busy processes than processors. The share of comparisons that would see a real change is from the same samples, with the later ones
+made that much longer.
+
+| | False alarms | Sees 10% | Sees 20% | A benchmark |
+|---|--:|--:|--:|--:|
+| Whole programs in turns, 20 times, 90% agreeing | 0 of 70 | 11% | 23% | 2.4 s |
+| A sample each in turns, 5 starts of 10, 90% of samples agreeing | 1 of 56 | 23% | 66% | 1.4 s |
+| **16 starts of 5, 75% of starts agreeing** | 0 of 84 | 97% | 99% | 2.7 s |
+
+- **Whole programs in turns** was the first plan, as `bench/run.py` does it. The machine has spells of 50 to 500 ms when it's up
+  to twice as slow, and a benchmark's two turns were a second apart, so a spell fell on one of them.
+- **A program differs from one start to the next.** Sorting 1000 shuffled numbers is up to 30% quicker or slower for as long as
+  one start lasts, on one processor too. More samples of a start say nothing about that, so it's starts that have to agree.
+- **Busy,** the last row had no false alarms, saw 10% in 95% of comparisons, and 20% in all.
 
 ## Later
 

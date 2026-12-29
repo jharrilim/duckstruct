@@ -106,6 +106,14 @@ static void advance(void) {
       Added it = group->added.all[group->next++];
       char *name = joined(group->path, it.name);
       free(it.name);
+      // The number of the only one to run, if there is one.
+      const char *one = setting("DS_TEST_ONE");
+      if (it.what == GROUP && *one && count > atoll(one)) {
+        // It's been: what's left would be set up for nothing.
+        free(name);
+        ds_net_done(it.task, 0);
+        continue;
+      }
       if (it.what == GROUP) {
         open_group(joined(name, " > "));
         collecting = true;
@@ -116,6 +124,13 @@ static void advance(void) {
       }
       bool wanted =
           count++ >= atoll(setting("DS_TEST_FROM")) && strstr(name, setting("DS_TEST_ONLY"));
+      if (*one) wanted = count - 1 == atoll(one);
+      if (wanted && *setting("DS_TEST_LIST")) {
+        char line[40];
+        snprintf(line, sizeof line, "name %lld ", (long long)count - 1);
+        say(line, name);
+        wanted = false;
+      }
       if (wanted) {
         running = true;
         char line[40];
@@ -188,4 +203,14 @@ double ds_net_sample(double rounds, double ms) {
   printf("%s sample %.0f %.17g\n", setting("DS_TEST_WORD"), rounds, ms);
   fflush(stdout);
   return 0;
+}
+
+double ds_net_paired(void) { return *setting("DS_TEST_ONE") != 0; }
+
+// `ds bench --against` lets one of two programs run at a time: this one stops here until it's
+// written `1` to go on, or `0` (or nothing more) to be done.
+double ds_net_await_turn(void) {
+  say("wait", "");
+  int said = getchar();
+  return said == '1';
 }

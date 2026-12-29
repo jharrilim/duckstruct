@@ -143,6 +143,36 @@ Groups work as [those of tests](../testing/#testing-libraries) do. A group's fun
 and its benchmarks run once it has added them all. Clean up with `after`, rather than `with let`, which would close
 its value before they had run.
 
+## Before and after a change
+
+To see whether a change makes code quicker, keep the benchmarks as they are now, make the change, and compare:
+
+```bash
+ds bench --save before
+# ... change the code
+ds bench --against before
+```
+
+```text
+src/sort.ds
+  sort > shuffled                  3.99 µs → 2.22 µs      46% less time
+  sort > already sorted             427 ns → 426 ns       no change seen
+```
+
+`--save` keeps the built programs, and times nothing. `--against` runs the old and the new program in turns, one waiting while the
+other takes a sample. So it doesn't matter how busy the machine was when you saved them, and it's a much better
+way to compare than reading the times of two runs.
+
+**A change is only called one if it's over 5%,** and most of the turns agree on it. "No change seen" can be a
+smaller one. It takes about 3 seconds a benchmark, and longer for one whose round is over 100 ms.
+
+Benchmarks are matched by their names, and one that's only in the old or the new is said to be. A change elsewhere in a
+program can move a benchmark by a few percent too, by moving its code or its memory.
+
+You can save under any number of names. The programs go in the project's output folder (`output/bench-release-saved`), so
+delete them there, and keep them out of git as you do the rest of it. Saving under a name again replaces what it had. A file
+outside a project has them in the cache folder.
+
 ## Running some of them
 
 ```bash
@@ -153,10 +183,12 @@ ds bench --workspace           # those of every project in the workspace
 ds bench --timeout 300         # a round has 60 seconds, unless you say
 ds bench --dev                 # not optimized, as `ds run` builds the program
 ds bench --json                # every sample, for another program to read
+ds bench --save before         # keep them to compare with, rather than time them
+ds bench --against before      # what's changed since
 ```
 
 They run one at a time, so that none slows another down. It exits with status 1 if a benchmark failed or a file didn't
-compile. No time makes it fail, however slow.
+compile. No time makes it fail, however slow, and nor does a change.
 
 `--json` writes one object, once they're all done:
 
@@ -172,3 +204,7 @@ compile. No time makes it fail, however slow.
 ```
 
 `ns` has how long a round took in each sample, in nanoseconds, and `rounds` is how many rounds each sample was of.
+
+With `--against`, each benchmark has `before` and `after` in place of those. They're lists of lists, one for each time the two programs
+were started, of how long a round took in nanoseconds. `change` is `-0.46` for 46% less time, and `null` when none was seen. Benchmarks that
+couldn't be compared are in `unmatched`, each with a `file`, a `name`, and whether it's `in` the `before` or the `after`.

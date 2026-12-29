@@ -190,3 +190,87 @@ fn a_test_or_a_long_round_fails() {
   );
   assert_eq!(code, 1);
 }
+
+/// `ds bench --against`: what's called a change of a benchmark that does a tenth of the work, and
+/// what's said of those that aren't in both.
+#[test]
+fn benchmarks_are_compared_with_saved_ones() {
+  let source = |n: usize, breaks: &str, last: &str| {
+    format!(
+      r#"
+use bench::{{ hidden, group, case, after }}
+use file
+f work(n: i32) = for i in 0..n |0| |s| (s * 31 + i) % 1000003
+bench "breaks" {{ [1][hidden({breaks})] }}
+bench group("g", f() {{
+  after(f() {{ let _ = file::write("cleaned", "up").await }})
+  case("work", f() = work(hidden({n})))
+}})
+bench "{last}" {{ hidden(1) + 1 }}
+"#
+    )
+  };
+  let dir = dir(&[("a.ds", &source(20000, "0", "goes"))]);
+  let (_, err, code) = ds_bench(dir.path(), &["a.ds", "--against", "before"]);
+  assert!(
+    err.contains("no benchmarks here are saved as `before`"),
+    "{}",
+    err
+  );
+  assert_eq!(code, 1);
+  let (_, err, code) = ds_bench(dir.path(), &["a.ds", "--save", "../before"]);
+  assert!(err.contains("can't be saved as `../before`"), "{}", err);
+  assert_eq!(code, 1);
+  let (text, err, code) = ds_bench(dir.path(), &["a.ds", "--save", "before"]);
+  assert_eq!(
+    untimed(&text),
+    "a.ds\n\n1 file saved as `before`\n",
+    "{err}"
+  );
+  assert_eq!(code, 0);
+
+  std::fs::write(dir.path().join("a.ds"), source(2000, "3", "comes")).unwrap();
+  let (text, err, code) = ds_bench(dir.path(), &["a.ds", "--against", "before"]);
+  let lines: Vec<&str> = text.lines().collect();
+  assert_eq!(
+    lines[..4],
+    [
+      "a.ds",
+      "  FAIL  breaks",
+      "        index 3 is out of range: the array's length is 1",
+      "          at a.ds:5:18"
+    ],
+    "{text}{err}"
+  );
+  assert!(
+    lines[4].starts_with("  g > work ") && lines[4].ends_with("% less time"),
+    "{}",
+    text
+  );
+  let rest: Vec<_> = lines[5..7]
+    .iter()
+    .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+    .collect();
+  assert_eq!(
+    rest,
+    ["comes (isn't in `before`)", "goes (only in `before`)"]
+  );
+  assert!(lines[8].starts_with("1 compared, 1 failed"), "{}", text);
+  assert_eq!(code, 1);
+  // A comparison ends each program by itself, so that it cleans up.
+  assert!(dir.path().join("cleaned").is_file());
+
+  let args = ["a.ds", "--against", "before", "--json", "--only", "work"];
+  let (text, err, code) = ds_bench(dir.path(), &args);
+  let said: serde_json::Value =
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {}{}", e, text, err));
+  let compared = &said["benchmarks"][0];
+  assert_eq!(compared["name"], "g > work");
+  for side in ["before", "after"] {
+    let starts = compared[side].as_array().unwrap();
+    assert_eq!(starts.len(), 16, "{side}");
+    assert!(starts.iter().all(|s| s.as_array().unwrap().len() == 5));
+  }
+  assert!(compared["change"].as_f64().unwrap() < -0.5, "{}", text);
+  assert_eq!(code, 0);
+}

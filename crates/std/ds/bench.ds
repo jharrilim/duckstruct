@@ -1,4 +1,4 @@
-use testing::{ group as __add_group, after as __add_after, __benchmark, __check, __sample }
+use testing::{ group as __add_group, after as __add_after, __benchmark, __check, __sample, __paired, __wait }
 use time::{ monotonic as __clock }
 
 // `value`, with nothing known about it: the compiler can't work out ahead of time what's done
@@ -24,19 +24,31 @@ struct __Warmed { rounds: i32, last: f64, all: f64 }
 // Times `body`: rounds of it for 100 ms, twice as many each time, to warm up and to see how long
 // one takes, and then 50 samples of 10 ms. A round longer than that is a sample, and there are as
 // many as fit in 5 s, but at least 10.
+//
+// When it takes turns with another build of it, `ds bench` says how many samples there are, and
+// what goes before them is shorter, as it's done several times.
 f __time(body: f(): _) {
   let first = body().await
   __check(first, "benchmark")
-  let warm = while s.all < 100.0 && s.rounds < 1000000000 |__Warmed { rounds: 0, last: 0.0, all: 0.0 }| |s| {
+  let paired = __paired()
+  let enough = if paired { 20.0 } else { 100.0 }
+  let warm = while s.all < enough && s.rounds < 1000000000 |__Warmed { rounds: 0, last: 0.0, all: 0.0 }| |s| {
     let rounds = if s.rounds == 0 { 1 } else { s.rounds * 2 }
     let last = __rounds(body, rounds).await
     __Warmed { rounds, last, all: s.all + last }
   }
   let each = warm.last / (warm.rounds as f64)
   let rounds = if each >= 10.0 { 1 } else { (10.0 / each) as i32 }
-  let fit = if each <= 100.0 { 50 } else { (5000.0 / each) as i32 }
-  for i in 0..(if fit < 10 { 10 } else { fit }) {
-    __sample(rounds, __rounds(body, rounds).await)
+  if paired {
+    let samples = while __wait() |0| |n| {
+      __sample(rounds, __rounds(body, rounds).await)
+      n + 1
+    }
+  } else {
+    let fit = if each <= 100.0 { 50 } else { (5000.0 / each) as i32 }
+    for i in 0..(if fit < 10 { 10 } else { fit }) {
+      __sample(rounds, __rounds(body, rounds).await)
+    }
   }
   let done = 0
 }

@@ -141,6 +141,12 @@ enum Command {
     /// How long a round of a benchmark may take, in seconds
     #[arg(long, value_name = "SECONDS", default_value_t = 60)]
     timeout: u64,
+    /// Keep the built benchmarks under a name, to compare with after a change. Times nothing
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["against", "only", "json"])]
+    save: Option<String>,
+    /// Run in turns with the benchmarks kept under a name, and say what changed
+    #[arg(long, value_name = "NAME")]
+    against: Option<String>,
   },
 
   /// Fetch the project's git dependencies that aren't here yet, and write duckstruct.lock
@@ -442,6 +448,8 @@ pub fn run() -> Result<()> {
     only,
     json,
     timeout,
+    save,
+    against,
   }) = args.command
   {
     let options = commands::bench::Options {
@@ -451,6 +459,8 @@ pub fn run() -> Result<()> {
       only,
       json,
       timeout,
+      save,
+      against,
     };
     std::process::exit(commands::bench::run(options));
   }
