@@ -1,0 +1,259 @@
+use hex::{ decode }
+
+// Devices that speak HID (docs/design/hid.md): keyboards, mice and gamepads, and most gadgets with a USB plug or over
+// Bluetooth that aren't a disk, a sound card or a network card. They send reports, and take them: a few bytes each, whose
+// meaning is the device's own.
+
+pub enum HidError {
+  // There's none like it, or it's been taken out.
+  Gone { device: string },
+  // The system doesn't let this program use it.
+  Denied { device: string },
+  // Another program has it for itself.
+  Busy { device: string },
+  // It was closed.
+  Closed { device: string },
+  Failed { device: string, reason: string },
+}
+impl Error for HidError {
+  f message(self) = match self {
+    HidError::Gone { device } => "${device} isn't connected",
+    HidError::Denied { device } => "not allowed to use ${device}",
+    HidError::Busy { device } => "another program is using ${device}",
+    HidError::Closed { device } => "${device} was closed",
+    HidError::Failed { device, reason } => "couldn't use ${device}: ${reason}",
+  }
+}
+f __hid_error(code: string, device: string): HidError =
+  if code == "GONE" { HidError::Gone { device } } else if code == "DENIED" { HidError::Denied { device } }
+  else if code == "BUSY" { HidError::Busy { device } } else if code == "CLOSED" { HidError::Closed { device } }
+  else { HidError::Failed { device, reason: if code == "NOTHID" { "it isn't a HID device" } else { code } } }
+
+// What something is for, by the numbers of the USB standard's "HID Usage Tables": page 1, usage 6 is a keyboard.
+pub struct Usage { page: i32, id: i32 }
+
+// A device that's connected.
+pub struct DeviceInfo {
+  // Where the system has it, while it's connected: "/dev/hidraw0", say.
+  path: string,
+  // The maker's number, and the maker's for this product.
+  vendor: i32,
+  product: i32,
+  // "" for what it doesn't say.
+  name: string,
+  serial: string,
+  // What it's for: one for each kind of thing it is.
+  usages: [Usage],
+  // What it says of its own reports, as the standard has it.
+  descriptor: bytes,
+}
+
+// What a device sent, or was sent: the number of the report, or 0 when the device doesn't number them, and what's in it.
+pub struct Report { id: i32, data: bytes }
+
+// An open device. Copies of it are the same one.
+pub opaque struct Device { handle: number, info: DeviceInfo, numbered: boolean, features: [(i32, i32)] }
+
+// The devices that are connected.
+pub f devices(): Task<[DeviceInfo]> = {
+  let r = await __hid(0, 0, "", b"")
+  for line in r.data.to_text_lossy().split("\u{1e}") where line != "" {
+    let parts = line.split("\u{1f}")
+    let number = f(i: i32): i32 = match parts[i].to_number() { Option::Some { value } => value as i32, Option::None => 0 }
+    let descriptor = match decode(parts[5]) { Result::Ok { value } => value, Result::Err => b"" }
+    DeviceInfo {
+      path: parts[0], vendor: number(1), product: number(2), name: parts[3], serial: parts[4],
+      usages: __read(descriptor).usages, descriptor,
+    }
+  }
+}
+
+// Opens the first device that's connected with these numbers.
+pub f open(vendor: i32, product: i32): Task<Result<Device, HidError>> =
+  match devices().await.find(f(d) = d.vendor == vendor && d.product == product) {
+    Option::Some { value } => __open(value).await,
+    Option::None => Result::Err { error: HidError::Gone { device: "device ${__four(vendor)}:${__four(product)}" } },
+  }
+
+f __open(info: DeviceInfo): Task<Result<Device, HidError>> = {
+  let r = await __hid(1, 0, info.path, b"")
+  if r.ok {
+    // (Which it had when it was listed, too, but for one made up from a path.)
+    let { usages, numbered, features } = __read(r.data)
+    Result::Ok { value: Device { handle: r.n, info: DeviceInfo { ...info, usages, descriptor: r.data }, numbered, features } }
+  } else { Result::Err { error: __hid_error(r.text, __called(info)) } }
+}
+
+impl DeviceInfo {
+  // Whether it's for this: `is_for(1, 6)` for a keyboard.
+  f is_for(self, page: i32, usage: i32): boolean = self.usages.any(f(u) = u.page == page && u.id == usage)
+
+  f open(self): Task<Result<Device, HidError>> = __open(self)
+}
+
+impl Device {
+  // A device that's only in memory, for tests: `arrive` says what it sent, and `sent` what it was sent.
+  f hidden(name: string = "a hidden device", vendor: i32 = 0, product: i32 = 0, descriptor: bytes = b""): Device = {
+    let { usages, numbered, features } = __read(descriptor)
+    let info = DeviceInfo { path: "", vendor, product, name, serial: "", usages, descriptor }
+    Device { handle: __hid_now(1, 0, b""), info, numbered, features }
+  }
+}
+
+impl Device {
+  f info(self): DeviceInfo = self.info
+
+  // Waits for the device's next report.
+  f read(self): Task<Result<Report, HidError>> = {
+    let r = await __hid(2, self.handle, "", b"")
+    if r.ok { Result::Ok { value: __report(self, r.data) } } else { Result::Err { error: __hid_error(r.text, __called(self.info)) } }
+  }
+
+  // The reports that have come and no `read` has taken, without waiting for more: for a program that goes round a loop
+  // of its own.
+  f waiting(self): Task<Result<[Report], HidError>> = {
+    let none: [Report] = []
+    let (all, code) = while true |none| |all| {
+      let r = await __hid(3, self.handle, "", b"")
+      if !r.ok { break (all, r.text) }
+      if r.n == 0 { break (all, "") }
+      all.push(__report(self, r.data))
+    }
+    // (With some to give, why there are no more is for the next time.)
+    if code == "" || all.length() > 0 { Result::Ok { value: all } } else { Result::Err { error: __hid_error(code, __called(self.info)) } }
+  }
+
+  // Sends the device a report. `id` is its number, for a device that numbers them.
+  f write(self, data: bytes, id: i32 = 0): Task<Result<boolean, HidError>> = __write(self, 4, data, id)
+
+  // Sets one of the device's features, which are reports about the device itself: how bright its lights are, say.
+  f set_feature(self, data: bytes, id: i32 = 0): Task<Result<boolean, HidError>> = __write(self, 5, data, id)
+
+  // Asks the device for one of its features.
+  f feature(self, id: i32 = 0): Task<Result<Report, HidError>> = {
+    __check_id(id)
+    let size = match self.features.find(f(x) = x.0 == id) { Option::Some { value } => value.1, Option::None => 4096 }
+    let r = await __hid(6, self.handle, "", (for i in 0..size + 1 { (if i == 0 { id } else { 0 }) as u8 }).to_bytes())
+    if r.ok { Result::Ok { value: Report { id, data: r.data.slice(1, r.data.length()) } } }
+    else { Result::Err { error: __hid_error(r.text, __called(self.info)) } }
+  }
+
+  // Closes it: whether it was open. What waits to read from it ends with an error.
+  f close(self): boolean = __hid_now(0, self.handle, b"") == 1
+
+  // For a hidden device: says that it sent `data`. Whether it's done.
+  f arrive(self, data: bytes, id: i32 = 0): boolean = {
+    __check_id(id)
+    __hid_now(2, self.handle, if self.numbered { [id as u8].to_bytes() + data } else { data }) == 1
+  }
+
+  // For a hidden device: takes it out. Whether it's done.
+  f unplug(self): boolean = __hid_now(3, self.handle, b"") == 1
+
+  // The reports that a hidden device was sent since the last call.
+  f sent(self): Task<[Report]> = {
+    let none: [Report] = []
+    while true |none| |all| {
+      let r = await __hid(7, self.handle, "", b"")
+      if !r.ok || r.n == 0 { break all }
+      all.push(Report { id: r.data[0] as i32, data: r.data.slice(1, r.data.length()) })
+    }
+  }
+}
+
+f __called(info: DeviceInfo): string =
+  if info.name != "" { info.name } else if info.path != "" { info.path } else { "the device" }
+
+f __four(n: i32): string = (n as u16).to_be_bytes().to_hex()
+
+f __check_id(id: i32) { if id < 0 || id > 255 { __stop("hid: a report's number is from 0 to 255, not ${id}") } }
+
+f __report(device: Device, data: bytes): Report =
+  if device.numbered && data.length() > 0 { Report { id: data[0] as i32, data: data.slice(1, data.length()) } }
+  else { Report { id: 0, data } }
+
+f __write(device: Device, what: number, data: bytes, id: i32): Task<Result<boolean, HidError>> = {
+  __check_id(id)
+  let r = await __hid(what, device.handle, "", [id as u8].to_bytes() + data)
+  if r.ok { Result::Ok { value: true } } else { Result::Err { error: __hid_error(r.text, __called(device.info)) } }
+}
+
+// ---- What a descriptor says: items of a byte, which is the item's kind and how many bytes its number has, and that number ----
+
+struct __Said { usages: [Usage], numbered: boolean, features: [(i32, i32)] }
+
+// What holds for the items after it, until it's changed.
+struct __Held { page: i32, id: i32, size: i32, count: i32 }
+
+struct __Reading {
+  at: i32,
+  held: __Held,
+  kept: [__Held],
+  usage: Option<Usage>,
+  depth: i32,
+  usages: [Usage],
+  numbered: boolean,
+  // How many bits each feature has, by its number.
+  features: [(i32, i32)],
+}
+
+f __read(d: bytes): __Said = {
+  let start = __Reading {
+    at: 0, held: __Held { page: 0, id: 0, size: 0, count: 0 }, kept: [], usage: Option::None, depth: 0, usages: [], numbered: false,
+    features: [],
+  }
+  let end = while s.at < d.length() |start| |s| {
+    let first = d[s.at] as i32
+    // (One of the standard's "long" items, which say nothing yet.)
+    if first == 254 { __Reading { ...s, at: s.at + 3 + (if s.at + 1 < d.length() { d[s.at + 1] as i32 } else { 0 }) } } else {
+      let size = if first & 3 == 3 { 4 } else { first & 3 }
+      let at = s.at + 1 + size
+      if at > d.length() { __Reading { ...s, at } } else {
+        __item(__Reading { ...s, at }, first & 252, __item_number(d, s.at + 1, size), size)
+      }
+    }
+  }
+  __Said { usages: end.usages.distinct(), numbered: end.numbered, features: for (id, bits) in end.features { (id, (bits + 7) / 8) } }
+}
+
+f __item_number(d: bytes, at: i32, size: i32): f64 =
+  if size == 4 { d.read_u32_le(at) as f64 } else if size == 2 { d.read_u16_le(at) as f64 } else if size == 1 { d[at] as f64 } else { 0.0 }
+
+// No more than the longest report there can be.
+f __bits(n: f64): i32 = if n < 131056.0 { n as i32 } else { 131056 }
+
+f __item(s: __Reading, kind: i32, n: f64, size: i32): __Reading = {
+  let held = s.held
+  // (None of these is ever as large as a number that `i32` can't hold.)
+  let small = (if n < 1000000.0 { n } else { 1000000.0 }) as i32
+  // The page of what follows, how large each value is and how many there are, a report's number, and all of those kept and had again.
+  if kind == 4 { __Reading { ...s, held: __Held { ...held, page: small } } }
+  else if kind == 116 { __Reading { ...s, held: __Held { ...held, size: small } } }
+  else if kind == 148 { __Reading { ...s, held: __Held { ...held, count: small } } }
+  else if kind == 132 { __Reading { ...s, held: __Held { ...held, id: small }, numbered: true } }
+  else if kind == 164 { __Reading { ...s, kept: s.kept.push(held) } }
+  else if kind == 180 {
+    match s.kept.last() { Option::Some { value } => __Reading { ...s, held: value, kept: s.kept.slice(0, s.kept.length() - 1) }, Option::None => s }
+  }
+  // A usage: one of 4 bytes has its page too.
+  else if kind == 8 {
+    let usage = if size == 4 { Usage { page: (n / 65536.0) as i32, id: (n % 65536.0) as i32 } } else { Usage { page: held.page, id: small } }
+    __Reading { ...s, usage: match s.usage { Option::Some => s.usage, Option::None => Option::Some { value: usage } } }
+  }
+  // A collection, which is of the last usage before it. The outermost are what the device is.
+  else if kind == 160 {
+    let usages = match s.usage { Option::Some { value } => if s.depth == 0 { s.usages.push(value) } else { s.usages }, Option::None => s.usages }
+    __Reading { ...s, usages, depth: s.depth + 1, usage: Option::None }
+  }
+  else if kind == 192 { __Reading { ...s, depth: s.depth - 1, usage: Option::None } }
+  else if kind == 176 {
+    let more = held.size as f64 * held.count as f64
+    let features = match s.features.position(f(x) = x.0 == held.id) {
+      Option::Some { value } => s.features.set(value, (held.id, __bits(s.features[value].1 as f64 + more))),
+      Option::None => s.features.push((held.id, __bits(more))),
+    }
+    __Reading { ...s, features, usage: Option::None }
+  }
+  else if kind == 128 || kind == 144 { __Reading { ...s, usage: Option::None } }
+  else { s }
+}

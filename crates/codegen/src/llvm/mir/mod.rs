@@ -547,6 +547,9 @@ pub(crate) enum NetOp {
   WsAnswer,
   /// The `crypto` module's password hashing (`crypto.c`): a job for its helper thread.
   Kdf,
+  /// The `hid` module's (`hid.c`): what's done with a device, and what needn't be waited for.
+  Hid,
+  HidNow,
 }
 
 impl NetOp {
@@ -568,7 +571,7 @@ impl NetOp {
     }
   }
 
-  pub(crate) const ALL: [NetOp; 47] = [
+  pub(crate) const ALL: [NetOp; 49] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::ConnectUnix,
@@ -616,6 +619,8 @@ impl NetOp {
     NetOp::WsKey,
     NetOp::WsAnswer,
     NetOp::Kdf,
+    NetOp::Hid,
+    NetOp::HidNow,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`, and `__time_sleep` is `Sleep`).
@@ -641,6 +646,8 @@ impl NetOp {
       "__fh" => return Some(NetOp::Fh),
       "__fh_close" => return Some(NetOp::FhClose),
       "__crypto_kdf" => return Some(NetOp::Kdf),
+      "__hid" => return Some(NetOp::Hid),
+      "__hid_now" => return Some(NetOp::HidNow),
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
@@ -697,6 +704,8 @@ impl NetOp {
       NetOp::WsKey => "ws_key",
       NetOp::WsAnswer => "ws_answer",
       NetOp::Kdf => "kdf",
+      NetOp::Hid => "hid",
+      NetOp::HidNow => "hid_now",
     }
   }
 
@@ -739,6 +748,8 @@ impl NetOp {
       ],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
       NetOp::Fs => &[Kind::Number, Kind::Str, Kind::Str, Kind::Bytes],
+      NetOp::Hid => &[Kind::Number, Kind::Number, Kind::Str, Kind::Bytes],
+      NetOp::HidNow => &[Kind::Number, Kind::Number, Kind::Bytes],
       NetOp::Fh => &[
         Kind::Number,
         Kind::Number,
@@ -787,6 +798,7 @@ impl NetOp {
     matches!(
       self,
       NetOp::Close
+        | NetOp::HidNow
         | NetOp::Fd
         | NetOp::Log
         | NetOp::Limit

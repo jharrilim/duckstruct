@@ -55,6 +55,10 @@ pub const TERM_C: &str = include_str!("term.c");
 /// `net.c` is compiled with `DS_FILES`.
 pub const FILES_C: &str = include_str!("files.c");
 
+/// Input devices, for the `hid` module: linked too into a program that uses one, whose `net.c` is
+/// compiled with `DS_HID`.
+pub const HID_C: &str = include_str!("hid.c");
+
 /// WebSocket frames, for the `websocket` module: linked too into a program that can open one,
 /// whose `net.c` is compiled with `DS_WEBSOCKET`.
 pub const WEBSOCKET_C: &str = include_str!("websocket.c");

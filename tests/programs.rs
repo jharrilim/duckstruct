@@ -2799,6 +2799,131 @@ print(win.preferences())
   }
 }
 
+/// `hid` with a stand-in for the system's devices (`tests/hid/hidraw.c`): listing them, reports and features to and from one,
+/// giving up on a read, one that's taken out or closed while it's read, and why others can't be opened.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn hid_uses_devices() {
+  let program = Program {
+    name: "hid_uses_devices".to_string(),
+    modules: Vec::new(),
+    source: r#"use hid::{ devices, open, Device, DeviceInfo, Report, HidError }
+use time::{ within, sleep }
+
+f show(r: Result<Report, HidError>): string = match r { Result::Ok { value } => "${value.id} ${value.data.to_text_lossy()}", Result::Err { error } => error.message() }
+
+let all = devices().await
+for d in all { print((d.path, d.vendor, d.product, d.name, d.serial, d.usages, d.descriptor.length())) }
+for d in all { match d.open().await { Result::Ok => print("${d.path} opened"), Result::Err { error } => print((error, error.message())) } }
+match open(0x46d, 0xffff).await { Result::Ok => print("opened"), Result::Err { error } => print(error.message()) }
+
+let gadget = open(0x1209, 0x5dc).await?
+print(gadget.info().usages)
+let read = gadget.read()
+print(gadget.write(b"hello", id=1).await)
+print(show(read.await))
+
+// Many, both ways, with none lost.
+let sent = for i in 0..300 { gadget.write([(i % 256) as u8, (i / 256) as u8].to_bytes(), id=1).await }
+let came = for i in 0..300 |0| |came| match gadget.read().await {
+  Result::Ok { value } => if value.id == 1 && value.data[0] == (i % 256) as u8 { came + 1 } else { came },
+  Result::Err => came,
+}
+print((sent.all(f(r) = r == Result::Ok { value: true }), came))
+
+print(gadget.feature(2).await)
+gadget.set_feature(b"abcdef", id=2).await?
+gadget.set_feature(b"!", id=3).await?
+print((show(gadget.feature(2).await), show(gadget.feature(3).await)))
+
+// Giving up on a read, and then all that has come at once.
+print(within(20, gadget.read()).await)
+gadget.write(b"twice", id=1).await?
+let first = gadget.read().await
+sleep(20).await
+print((show(first), gadget.waiting().await, gadget.waiting().await))
+
+// Taken out, while two wait.
+let waits = [gadget.read(), gadget.read()]
+gadget.write(b"unplug").await?
+print((show(waits[0].await), show(waits[1].await), gadget.waiting().await))
+print([gadget.close(), gadget.close()])
+
+// Closed, while one waits; and one that's left open.
+let again = open(0x1209, 0x5dc).await?
+let read = again.read()
+again.close()
+print((show(read.await), again.write(b"x").await))
+open(0x1209, 0x5dc).await?
+"#
+    .to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let stand_in = dir.path().join("hidraw.so");
+  let built = Command::new("cc")
+    .args(["-shared", "-fPIC", "-pthread", "-o"])
+    .arg(&stand_in)
+    .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/hid/hidraw.c"))
+    .arg("-ldl")
+    .status()
+    .expect("run cc");
+  assert!(built.success(), "hidraw.c doesn't compile");
+  let class = dir.path().join("class");
+  let mouse: &[u8] = b"\x05\x01\x09\x02\xa1\x01\xc0";
+  for (n, says, about) in [
+    (0, "HID_ID=0003:00001209:000005DC\nHID_NAME=Echo \u{1f}gadget 🦆\nHID_PHYS=usb-1/input0\nHID_UNIQ=A1\n", mouse),
+    (1, "DRIVER=hid-generic\nHID_ID=0005:0000046D:0000C077\nHID_NAME=\n", mouse),
+    (10, "HID_ID=0003:0000046D:00000001\nHID_NAME=The last", b""),
+    (2, "HID_ID=0003:0000046D:00000002\nHID_NAME=In use\n", b""),
+    (3, "HID_ID=0003:0000046D:00000003\nHID_NAME=Not one\n", b""),
+    (4, "HID_NAME=It doesn't say\n", b""),
+  ] {
+    let at = class.join(format!("hidraw{n}")).join("device");
+    fs::create_dir_all(&at).expect("a folder");
+    fs::write(at.join("uevent"), says).expect("write");
+    fs::write(at.join("report_descriptor"), about).expect("write");
+  }
+  fs::create_dir_all(class.join("hidraw")).expect("a folder");
+  let run = |exe: &Path, class: &Path| {
+    let out = Command::new(exe)
+      .env("LD_PRELOAD", &stand_in)
+      .env("HID_DIR", class)
+      // (It takes an empty array that a global has for a leak. The first build counts what's left.)
+      .env("ASAN_OPTIONS", "detect_leaks=0")
+      .output()
+      .expect("run the program");
+    (String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr)).into_owned()
+  };
+  let build = |compiler| build_llvm(compiler, &program, dir.path()).expect("builds");
+  let counted = run(&build(Compiler::new().with_memory_report(true)), &class);
+  let (expected, counts) = counted.split_once("ds-memory: ").expect("a memory report");
+  assert!(counts.starts_with("live=0 "), "{}", counts);
+  let exe = build(Compiler::new());
+  insta::assert_snapshot!("hid_uses_devices", expected);
+  // With none, nor a folder for them.
+  let none = run(&exe, &dir.path().join("nowhere"));
+  assert!(
+    none.starts_with("device 046d:ffff isn't connected\n"),
+    "{}",
+    none
+  );
+  // A device has a thread of its own: it and the program's share nothing that's not theirs to, and use nothing freed.
+  let clang = Command::new("clang-22").arg("--version").output();
+  if !clang.is_ok_and(|o| o.status.success()) {
+    eprintln!("no clang-22, which has the sanitizers for our LLVM: not run with them");
+    return;
+  }
+  for compiler in [
+    Compiler::new().with_thread_sanitizer(true),
+    Compiler::new().with_address_sanitizer(true),
+  ] {
+    assert_eq!(run(&build(compiler), &class), expected);
+  }
+}
+
 /// What `window` makes of SDL's gamepads, by the same stand-in as `window_calls_sdl`: one that's used, in a window with the
 /// keyboard and one without, and others that come and go. And that a program does without them where SDL can't have them.
 #[cfg(all(feature = "llvm", target_os = "linux"))]

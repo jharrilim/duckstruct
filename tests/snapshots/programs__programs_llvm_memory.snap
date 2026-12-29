@@ -146,6 +146,7 @@ grouping_in_expressions: live=0 allocations=61 bytes=2743
 guards: live=0 allocations=59 bytes=2896
 half_floats: live=0 allocations=63 bytes=3034
 held_values: live=0 allocations=3860 bytes=132517
+hid_hidden: live=0 allocations=8220 bytes=390037
 html: live=0 allocations=15146 bytes=1185201
 http_after: live=0 allocations=788 bytes=45718
 http_bad_headers: live=0 allocations=1778 bytes=91059
