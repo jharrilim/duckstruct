@@ -77,8 +77,14 @@ fn git(dir: &Path, args: &[&str]) -> String {
 /// A git repository at `dir`, a package whose `hello` says `greeting`, tagged with each of
 /// `tags` in turn (an annotated tag for each second one): each tag's `hello` says the tag.
 fn repository(dir: &Path, tags: &[&str]) -> PathBuf {
+  repository_hashed(dir, "sha1", tags)
+}
+
+/// [`repository`], with git's object format: `sha1` or `sha256`.
+fn repository_hashed(dir: &Path, format: &str, tags: &[&str]) -> PathBuf {
   std::fs::create_dir_all(dir).unwrap();
-  git(dir, &["init", "-q", "-b", "main"]);
+  let format = format!("--object-format={format}");
+  git(dir, &["init", "-q", "-b", "main", &format]);
   write(dir, &[("duckstruct.toml", "entrypoint = \"src/lib.ds\"\n")]);
   for (i, tag) in tags.iter().enumerate() {
     write(
@@ -679,4 +685,60 @@ fn scoped_packages_of_one_repository() {
   app(&dir, &mixed.concat(), "print(1)\n");
   let said = fails(&dir, &cache, &["fetch"]);
   assert!(said.contains("`a` and `c`, of the project,"), "{}", said);
+}
+
+#[test]
+fn sha1_and_sha256_repositories() {
+  let Some(target) = target() else {
+    return;
+  };
+  let tmp = tempfile::tempdir().unwrap();
+  let root = tmp.path();
+  let old = repository(&root.join("old"), &["v1.0.0"]);
+  let new = repository_hashed(&root.join("new"), "sha256", &["v2.0.0"]);
+  let commit = git(&new, &["rev-parse", "HEAD"]);
+  assert_eq!(commit.len(), 64);
+  let project = root.join("app");
+
+  // Whatever format the user has git make repositories with, or none.
+  for default in [None, Some("sha1"), Some("sha256")] {
+    // All of a SHA-256 commit's hash, the start of it, and as much as a SHA-1 one has.
+    for rev in [&commit[..], &commit[..12], &commit[..40]] {
+      app(
+        &project,
+        &format!(
+          "old = {{ git = \"file://{}\" }}\nnew = {{ git = \"file://{}\", rev = \"{rev}\" }}\n",
+          old.display(),
+          new.display()
+        ),
+        "use old::{ hello }\nuse new::{ hello as newer }\nprint(hello(\"a\"))\nprint(newer(\"b\"))\n",
+      );
+      let _ = std::fs::remove_file(project.join("duckstruct.lock"));
+      // From the manifest, then from the lockfile; each with nothing fetched yet.
+      for pass in ["unlocked", "locked"] {
+        let cache = root.join(format!("cache-{default:?}-{}-{pass}", rev.len()));
+        let mut run = Command::new(env!("CARGO_BIN_EXE_ds"));
+        run
+          .args(["run", "--target", target])
+          .current_dir(&project)
+          .env("NO_COLOR", "1")
+          .env("DUCKSTRUCT_CACHE", &cache)
+          .env_remove("GIT_DEFAULT_HASH");
+        if let Some(default) = default {
+          run.env("GIT_DEFAULT_HASH", default);
+        }
+        let out = run.output().unwrap();
+        let case = format!("{default:?}, rev of {}, {pass}", rev.len());
+        assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+        assert_eq!(text(&out.stdout), "v1.0.0: a\nv2.0.0: b\n", "{case}");
+        let lock = std::fs::read_to_string(project.join("duckstruct.lock")).unwrap();
+        assert!(
+          lock.contains(&format!("commit = \"{commit}\"")),
+          "{}: {}",
+          case,
+          lock
+        );
+      }
+    }
+  }
 }
