@@ -4,8 +4,8 @@
 use path
 struct I { paths: [string], pairs: [[string]], names: [[string]] }
 let i = match I::decode("{\"paths\": [\"\", \"/\", \"//\", \"a\", \"/a\", \"a/b/c\", \"a/b/\", \"/a//b///\", \"./a/./b\", \"a/../../b\", \"/../a\", \"../x/..\", \"dir/.bashrc\", \"a.tar.gz\", \"a.\", \"..\", \"dü/ñame.tëxt\", \"a/b/..\"], \"pairs\": [[\"a\", \"b\"], [\"a/\", \"b\"], [\"a\", \"/etc\"], [\"\", \"b\"], [\"a\", \"\"], [\"/\", \"x\"]], \"names\": [[\"main.ds\", \"*.ds\"], [\"src/main.ds\", \"*.ds\"], [\"src/main.ds\", \"src/*.ds\"], [\"src/a/b/c.ds\", \"src/**/*.ds\"], [\"src/c.ds\", \"src/**/*.ds\"], [\"src/.hidden/c.ds\", \"src/**/*.ds\"], [\".env\", \"*\"], [\".env\", \".*\"], [\"a1\", \"a?\"], [\"a\", \"a?\"], [\"b\", \"[abc]\"], [\"d\", \"[a-c]\"], [\"d\", \"[!a-c]\"], [\"]\", \"[]]\"], [\"a*\", \"a\\\\*\"], [\"ab\", \"a\\\\*\"], [\"[\", \"[\"], [\"ü.txt\", \"?.txt\"], [\"aXbXc\", \"a*b*c\"], [\"/abs/x\", \"/abs/*\"]]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => I { paths: [], pairs: [], names: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => I { paths: [], pairs: [], names: [] },
 }
 
 f q(s: string): string = "\"" + s + "\""

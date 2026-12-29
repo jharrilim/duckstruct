@@ -2,7 +2,7 @@
 // What a query gives, as a table.
 use sqlite::{ open }
 use dataframe::{ DataFrame, DataFrameError, Kind, sum }
-f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+f why(r) = match r { Result::Ok(value) => "ok", Result::Err(error) => error.message() }
 let db = open(":memory:")?
 db.exec("create table sales (shop text, price real, count integer, open integer, at integer, whole real, raw blob);
   insert into sales values ('Oslo', 2.5, 3, 1, 1704880800000, 4.0, x'00'), ('Bergen', 4, null, 0, 0, 5.0, x'01'), (null, null, -7, null, null, null, null)")?

@@ -27,8 +27,8 @@ what it tests ever runs. To test what runs, read the inputs when the program run
 ```
 struct Input { a: number, b: number }
 let { a, b } = match Input::decode("{\"a\": 7, \"b\": 3}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { a: 0, b: 1 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { a: 0, b: 1 },
 }
 print(a % b)
 ```

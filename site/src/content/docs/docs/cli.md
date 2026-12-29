@@ -265,7 +265,7 @@ Each is shown as the type it is in memory:
 
 With the scripts that come with a debug build loaded (see
 [Values as `print` writes them](#values-as-print-writes-them)), values show as `print`
-writes them: `[1, 2.5, 3]`, `Option::Some { value: 3 }`. Without, or with gdb's `print/r`
+writes them: `[1, 2.5, 3]`, `Option::Some(3)`. Without, or with gdb's `print/r`
 or lldb's `frame variable --raw`, each is shown as the type it is in memory:
 
 | A value of | Shows as | |
@@ -305,7 +305,7 @@ $1 = [Color::Red, Color::Rgb { r: 3 }]
 (gdb) print counts
 $2 = ["a": 3, "b": 4]
 (gdb) print maybe
-$3 = Option::Some { value: 3 }
+$3 = Option::Some(3)
 ```
 
 - **gdb's is `<program>-gdb.py`**, which gdb loads with the program from a folder it
@@ -344,7 +344,7 @@ The two backends are for two places a program runs:
 
 Modules that need the system a program runs on, or a C library it's built with,
 [`file`](../reference/file/), [`net`](../reference/net/), [`http`](../reference/http/),
-[`os`](../reference/os/) and [`sqlite`](../reference/sqlite/), need a native build. Compiling a program that uses one
+[`hid`](../reference/hid/), [`os`](../reference/os/), [`sqlite`](../reference/sqlite/) and [`usb`](../reference/usb/), need a native build. Compiling a program that uses one
 to JavaScript is an error:
 
 ```duckstruct fails

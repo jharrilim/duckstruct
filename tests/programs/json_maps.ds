@@ -16,19 +16,19 @@ struct Scores { by: Map<string, number> }
 
 let text = "{\"scores\": {\"ana\": 3, \"bo\": 5, \"ana\": 4, \"2\": 1, \"1\": 0}, \"places\": {\"home\": {\"x\": 1, \"y\": 2}}, \"groups\": {\"a\": [\"x\", \"y\"], \"b\": []}, \"nested\": {\"one\": {\"c\": \"Red\"}, \"two\": {}}, \"maybe\": {\"a\": null, \"b\": 2}, \"either\": {\"k\": [1, true]}}"
 match Team::decode(text) {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     for e in value.scores { print(e.key + " " + e.value) }
     print(value.places["home"].y + value.groups["a"].length() + value.nested["one"].length())
     print(value.nested["one"]["c"] == Color::Red)
     print(value.extra == Option::None)
     print(Team::encode(value))
-    print(Team::encode(match Team::decode(Team::encode(value)) { Result::Ok { value: again } => again, Result::Err { error } => value }) == Team::encode(value))
+    print(Team::encode(match Team::decode(Team::encode(value)) { Result::Ok(again) => again, Result::Err(error) => value }) == Team::encode(value))
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 
 // Where a value that doesn't fit is, and what isn't an object.
 for bad in ["{\"by\": {\"a\": 1, \"b\": \"2\"}}", "{\"by\": [1]}", "{}", "{\"by\": {}}"] {
-  print(match Scores::decode(bad) { Result::Ok { value } => "ok " + value.by.length(), Result::Err { error } => error.message() })
+  print(match Scores::decode(bad) { Result::Ok(value) => "ok " + value.by.length(), Result::Err(error) => error.message() })
 }
 print(pretty(Scores::to_json(Scores { by: ["x": 1].set("a \"b\"", 2) })))

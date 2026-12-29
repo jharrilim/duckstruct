@@ -52,7 +52,7 @@ enum Tree { Leaf, Node { left: Tree, right: Tree, value: number } }
 struct List { value: number, next: Option<List>, name: string }
 f load(n: number): Task<Result<Point, string>> {
   sleep(1).await
-  if n > 5 { Result::Err { error: "no" } } else { Result::Ok { value: Point { x: n, y: n } } }
+  if n > 5 { Result::Err("no") } else { Result::Ok(Point { x: n, y: n }) }
 }
 f loaded(n: number): Task<Result<Point, string>> {
   let p = Point { ...load(n).await?, y: 1 }
@@ -74,7 +74,7 @@ f sum(t: Tree): number = match t {
 }
 print(sum(for i in 0..6 |Tree::Leaf| |t| add(t, (i * 7 + x) % 5)))
 let l = List { value: x, next: Option::None, name: "l" }
-print(List { ...l, next: Option::Some { value: List { ...l, name: "in" } } })
+print(List { ...l, next: Option::Some(List { ...l, name: "in" }) })
 let state = { at: Point { x, y: 1 }, n: 1 }
 print(Point { ...state.at, x: 7 })
 let all = [Point { x, y: 5 }]

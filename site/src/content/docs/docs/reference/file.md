@@ -230,7 +230,7 @@ with let log = open("app.log", mode=OpenMode::Append).await? {
 with let log = open("app.log").await? {
   while true {
     match log.read_line().await? {
-      Option::Some { value } => print(value),   // started, then stopped
+      Option::Some(value) => print(value),   // started, then stopped
       Option::None => break,
     }
   }
@@ -486,8 +486,8 @@ use time::{ within }
 
 with let lockfile = open("store.lock", mode=OpenMode::Update).await? {
   match within(2000, lockfile.lock()).await {
-    Result::Ok { value } => print("ours"),   // ours
-    Result::Err { error } => print("another program is using the store"),
+    Result::Ok(value) => print("ours"),   // ours
+    Result::Err(error) => print("another program is using the store"),
   }
 }
 ```
@@ -683,8 +683,8 @@ as `file not found: config.txt`. Its `message()`s are:
 use file::{ read }
 
 match read("settings.txt").await {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print("using defaults (" + error.message() + ")"),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print("using defaults (" + error.message() + ")"),
 }
 ```
 

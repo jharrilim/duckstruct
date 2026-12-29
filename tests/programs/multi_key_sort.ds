@@ -3,8 +3,8 @@
 struct Row { a: i32, b: string, c: f64 }
 struct Input { seed: i32, count: i32, words: [string] }
 let input = match Input::decode("{\"seed\": 7, \"count\": 60, \"words\": [\"ant\", \"bee\", \"an\", \"\", \"b\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { seed: 0, count: 0, words: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { seed: 0, count: 0, words: [] },
 }
 
 // A small linear congruential generator: the same rows on each backend.

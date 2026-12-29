@@ -10,7 +10,7 @@ impl Error for WoffError {
   f message(self) = self.reason
 }
 
-f __failed(reason: string): Result<bytes, WoffError> = Result::Err { error: WoffError { reason } }
+f __failed(reason: string): Result<bytes, WoffError> = Result::Err(WoffError { reason })
 
 // Numbers in a file, as fonts have them: the highest byte first. What's after its end is 0.
 f __u8(data: bytes, at: i32): i32 = if at >= 0 && at < data.length() { data[at] as i32 } else { 0 }
@@ -24,7 +24,7 @@ f __u32(data: bytes, at: i32): i32 = if __u8(data, at) >= 16 { __MOST } else { _
 pub f unpack(data: bytes): Result<bytes, WoffError> = {
   let kind = data.slice(0, 4).to_hex()
   if kind == "774f4646" { __first_kind(data) } else if kind == "774f4632" { __second_kind(data) }
-  else if kind == "00010000" || kind == "74727565" || kind == "4f54544f" || kind == "74746366" { Result::Ok { value: data } }
+  else if kind == "00010000" || kind == "74727565" || kind == "4f54544f" || kind == "74746366" { Result::Ok(data) }
   else { __failed("not a web font") }
 }
 
@@ -104,7 +104,7 @@ f __first_kind(data: bytes): Result<bytes, WoffError> = {
       else { (parts.push(Part { tag: data.slice(entry, entry + 4), data: table }), "", i + 1) }
     }
   }
-  if failed != "" { __failed(failed) } else { Result::Ok { value: __font(data.slice(4, 8), parts) } }
+  if failed != "" { __failed(failed) } else { Result::Ok(__font(data.slice(4, 8), parts)) }
 }
 
 let __LENGTHS_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
@@ -247,8 +247,8 @@ f __second_kind(data: bytes): Result<bytes, WoffError> = {
   else if total >= __MOST { __failed("the web font says that it's larger than fonts are") }
   else if is_bad { __failed("the web font is damaged") } else {
     match brotli::decompress(data.slice(at, at + packed), total as i64) {
-      Result::Err { error } => __failed("the web font is damaged (" + error.reason + ")"),
-      Result::Ok { value } => if value.length() < total { __failed("the web font is damaged") } else { __made(value, kind, entries, fonts) },
+      Result::Err(error) => __failed("the web font is damaged (" + error.reason + ")"),
+      Result::Ok(value) => if value.length() < total { __failed("the web font is damaged") } else { __made(value, kind, entries, fonts) },
     }
   }
 }
@@ -275,14 +275,14 @@ f __made(all: bytes, kind: bytes, entries: [Entry], fonts: [(bytes, [i32])]): Re
       Part { tag: e.tag, data }
     }
     if (for (i, e) in entries.enumerate() |false| |bad| bad || e.changed && e.length > 0 && made[i].data.length() == 0) { __failed("the web font is damaged") }
-    else if kind.to_hex() != "74746366" { Result::Ok { value: __font(kind, made) } } else {
+    else if kind.to_hex() != "74746366" { Result::Ok(__font(kind, made)) } else {
       let start = 12 + 4 * fonts.length()
       let (starts, at) = for (_, all) in fonts |([], start)| |(starts, at)| (starts.push(at), at + 12 + 16 * all.length())
       let (places, _) = for p in made |([], at)| |(places, at)| (places.push(at), at + (p.data.length() + 3) / 4 * 4)
       let sums = for p in made { __sum(Sum { high: 0, low: 0 }, p.data) }
       let directories = for (kind, all) in fonts { __directory(kind, for i in all { made[i] }, for i in all { places[i] }, for i in all { sums[i] }) }
       let header = kind + __u16s([1, 0, 0, fonts.length()]) + __u16s(for at in starts |[]| |all| all.push(at >> 16).push(at))
-      Result::Ok { value: __one(header, directories + (for p in made { __padded(p.data) })) }
+      Result::Ok(__one(header, directories + (for p in made { __padded(p.data) })))
     }
   }
 }

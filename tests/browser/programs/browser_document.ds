@@ -2,7 +2,7 @@
 use browser::{ document, window, Highlight, CSS, ToggleEvent, HashChangeEvent, PopStateEvent }
 
 let body = document.body.expect("a page has one")
-f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+f same(found, one) = match found { Option::Some(value) => value == one, _ => false }
 
 // What it is.
 document.title = "  Ducks   and drakes "
@@ -168,7 +168,7 @@ box.enter_key_hint = "go"
 box.input_mode = "numeric"
 box.autocapitalize = "none"
 print((box.dir, box.access_key, box.enter_key_hint, box.input_mode, box.autocapitalize))
-box.popover = Option::Some { value: "auto" }
+box.popover = Option::Some("auto")
 box.add_event_listener("beforetoggle", f(e) = match e {
   ToggleEvent t => print((t.old_state, t.new_state)),
   _ => print("another"),

@@ -21,10 +21,10 @@ let __PNG = b"\x89PNG\r\n\x1a\n"
 
 // The format, and how big it is, from the start of an image: nothing's decompressed.
 pub f info(data: bytes): Result<Info, ImageError> = {
-  let failed = f(reason: string): Result<Info, ImageError> = Result::Err { error: ImageError { reason } }
+  let failed = f(reason: string): Result<Info, ImageError> = Result::Err(ImageError { reason })
   let found = f(format: string, width: i64, height: i64): Result<Info, ImageError> =
     if width < (1 as i64) || height < (1 as i64) || width > (2147483647 as i64) || height > (2147483647 as i64) { failed("it's damaged: it can't be ${width} by ${height}") }
-    else { Result::Ok { value: Info { format, width: width as i32, height: height as i32 } } }
+    else { Result::Ok(Info { format, width: width as i32, height: height as i32 }) }
   let short = "it ends too soon"
   let n = data.length()
   if n == 0 { failed("there's no data") }
@@ -62,15 +62,15 @@ pub f info(data: bytes): Result<Info, ImageError> = {
 
 // The pixels of a PNG or JPEG image of at most `limit` pixels.
 pub f decode(data: bytes, limit: i32 = 100000000): Result<Image, ImageError> = {
-  let failed = f(reason: string): Result<Image, ImageError> = Result::Err { error: ImageError { reason } }
+  let failed = f(reason: string): Result<Image, ImageError> = Result::Err(ImageError { reason })
   match info(data) {
-    Result::Err { error } => Result::Err { error },
-    Result::Ok { value: { format, width, height } } =>
+    Result::Err(error) => Result::Err(error),
+    Result::Ok({ format, width, height }) =>
       if format != "png" && format != "jpeg" { failed("it's a " + (if format == "gif" { "GIF" } else { "WebP" }) + ", which can't be read yet") }
       else if (width as i64) * (height as i64) > (__imin(limit, 500000000) as i64) { failed("it's ${width} by ${height}, more than ${__imin(limit, 500000000)} pixels") }
       else {
         let { rgba, failure } = if format == "png" { __png_pixels(data) } else { __jpeg_pixels(data) }
-        if failure != "" { failed(failure) } else { Result::Ok { value: Image { width, height, rgba } } }
+        if failure != "" { failed(failure) } else { Result::Ok(Image { width, height, rgba }) }
       },
   }
 }
@@ -164,7 +164,7 @@ f __png_pixels(data: bytes): Pixels = {
       else if interlaced == 0 {
         match __unfiltered(raw, 0, line(width) as i32, height, __imax(bits / 8, 1)) {
           Option::None => __failed("it's damaged: a row is of a kind that isn't known"),
-          Option::Some { value: rows } => {
+          Option::Some(rows) => {
             Pixels { rgba: gfx::__joined(for row in rows { __row(row, width, depth, color, colors, alphas) }), failure: "" }
           },
         }
@@ -175,7 +175,7 @@ f __png_pixels(data: bytes): Pixels = {
             let line = line(wide) as i32
             match __unfiltered(raw, at, line, high, __imax(bits / 8, 1)) {
               Option::None => (images, at, false),
-              Option::Some { value: rows } => (images.push(for row in rows { __row(row, wide, depth, color, colors, alphas) }), at + (line + 1) * high, true),
+              Option::Some(rows) => (images.push(for row in rows { __row(row, wide, depth, color, colors, alphas) }), at + (line + 1) * high, true),
             }
           }
         }
@@ -219,7 +219,7 @@ f __unfiltered(raw: bytes, start: i32, line: i32, height: i32, step: i32): Optio
       }
     (rows.push(row), row, is_fine && kind < 5)
   }
-  if is_fine { Option::Some { value: rows } } else { Option::None }
+  if is_fine { Option::Some(rows) } else { Option::None }
 }
 
 // A row of `width` pixels as RGBA.
@@ -463,7 +463,7 @@ f __scan(s: Jpeg, data: bytes, body: bytes): Jpeg = {
   let damaged = "it's damaged: a part of the pixels isn't as it should be"
   if s.channels.length() == 0 { __broken(s, "it's damaged: it doesn't say its size") }
   else if count < 1 || count > 4 || body.length() < 4 + 2 * count { __broken(s, damaged) } else {
-    let of = for i in 0..count { match s.channels.position(f(c) = c.id == (body[1 + 2 * i] as i32)) { Option::Some { value } => value, Option::None => -1 } }
+    let of = for i in 0..count { match s.channels.position(f(c) = c.id == (body[1 + 2 * i] as i32)) { Option::Some(value) => value, Option::None => -1 } }
     let (first, last) = (body[1 + 2 * count] as i32, body[2 + 2 * count] as i32)
     let (high, low) = ((body[3 + 2 * count] as i32) >> 4, (body[3 + 2 * count] as i32) & 15)
     let (first, last, high, low) = if s.progressive { (first, last, high, low) } else { (0, 63, 0, 0) }

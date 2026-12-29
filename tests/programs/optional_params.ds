@@ -3,8 +3,8 @@
 
 struct Input { n: number, text: string }
 let input = match Input::decode("{\"n\": 3, \"text\": \"duck\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, text: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, text: "" },
 }
 f foo(x, y, z) = "${x} ${y} ${z}"
 print(foo(10, z=20, y=50))
@@ -115,14 +115,14 @@ f pair(a: string, b: string, c = input.text) = a + b + c
 enum Bad { No { why: string } }
 impl Error for Bad { f message(self) = match self { Bad::No { why } => why } }
 f check(s: string, ok: boolean = true): Result<string, Bad> = if ok {
-  Result::Ok { value: s }
+  Result::Ok(s)
 } else {
-  Result::Err { error: Bad::No { why: s } }
+  Result::Err(Bad::No { why: s })
 }
 f both(): Result<string, Bad> = pair(b=check("b")?, a=check("a", ok=input.n > 5)?)
 match both() {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print("bad " + error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print("bad " + error.message()),
 }
 f fact(n: number, so_far: number = 1): number = if n <= 1 {
   so_far

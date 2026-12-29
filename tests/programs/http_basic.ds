@@ -32,8 +32,8 @@ f shown(r: Response) = {
 
 for c in [["GET", "/"], ["GET", "/notes"], ["POST", "/notes"], ["PUT", "/notes"], ["GET", "/nowhere"], ["GET", "/broken"]] |0| |n, i| {
   match handle(request(c[0], c[1], "a note")).await {
-    Result::Ok { value } => print("${c[0]} ${c[1]}: ${shown(value)}"),
-    Result::Err { error } => print("${c[0]} ${c[1]}: error ${error.message()}"),
+    Result::Ok(value) => print("${c[0]} ${c[1]}: ${shown(value)}"),
+    Result::Err(error) => print("${c[0]} ${c[1]}: error ${error.message()}"),
   }
   n + 1
 }

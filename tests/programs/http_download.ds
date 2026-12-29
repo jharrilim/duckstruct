@@ -7,16 +7,16 @@ use http::{ Server, Client, text, send, redirect, Request, Response }
 use file::{ read, read_bytes, exists, make_folder }
 
 f shown(r: Result<Response, HttpError>): string = match r {
-  Result::Ok { value } => "${value.status} ${value.body.length()} bytes held",
-  Result::Err { error } => "error: ${error.message()}",
+  Result::Ok(value) => "${value.status} ${value.body.length()} bytes held",
+  Result::Err(error) => "error: ${error.message()}",
 }
 
 // What's at `path`, and whether its `.part` is left.
 f found(path: string): Task<string> = {
   let part = if exists(path + ".part").await { ", and a .part" } else { "" }
   match read_bytes(path).await {
-    Result::Ok { value } => "${path}: ${value.length()} bytes${part}",
-    Result::Err { error } => "${error.message()}${part}",
+    Result::Ok(value) => "${path}: ${value.length()} bytes${part}",
+    Result::Err(error) => "${error.message()}${part}",
   }
 }
 
@@ -69,7 +69,7 @@ f reply_once(listener: Listener, reply: string) {
   let conn = listener.accept().await?
   let asked = while true |""| |line| {
     match conn.read_line().await? {
-      Option::Some { value } => if value == "" { break line } else { value },
+      Option::Some(value) => if value == "" { break line } else { value },
       Option::None => break line,
     }
   }

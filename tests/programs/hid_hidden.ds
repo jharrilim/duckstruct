@@ -1,0 +1,105 @@
+// skip-js: `hid` needs a native build
+// `hid` (docs/design/hid.md) with no device: what a hidden one is said to have sent is read, and what it was sent is kept.
+// (`hid_uses_devices`, in `tests/programs.rs`, has a stand-in for the system's.)
+use hid::{ Device, Usage }
+use hex::{ decode }
+use task::{ race, cancel }
+use time::{ sleep }
+
+struct Input { mouse: string, gadget: string }
+// A mouse, and a gadget that's a keyboard and something of its maker's, and numbers its reports.
+let input = Input::decode("{\"mouse\": \"05010902a1010901a1000509190129031500250195037501810295017505810305010930093115812 57f750895028106c0c0\", \"gadget\": \"05010906a101850175089508 8102c006a0ff0901a10185027508 9503b102a4750495028503b102b4b102c0\"}")?
+f descriptor(hex: string): bytes = match decode(hex.replace(" ", "")) {
+  Result::Ok(value) => value,
+  Result::Err => b"",
+}
+
+let mouse =
+  Device::hidden("A mouse", vendor=0x46d, product=0xc077, descriptor=descriptor(input.mouse))
+print((
+  mouse.info().name,
+  mouse.info().vendor,
+  mouse.info().usages,
+  mouse.info().is_for(1, 2),
+  mouse.info().is_for(1, 6),
+))
+print(mouse.waiting().await)
+print([mouse.arrive(b"\x01\x02\xff"), mouse.arrive(b"\x00\x00\x00"), mouse.arrive(b"")])
+print(mouse.read().await)
+print(mouse.waiting().await)
+
+// One that waits already is given what comes, in turn, and `waiting` doesn't take it.
+let first = mouse.read()
+let second = mouse.read()
+mouse.arrive(b"\x07")
+mouse.arrive(b"\x08")
+mouse.arrive(b"\x09")
+print((second.await, first.await, mouse.waiting().await))
+
+// Giving up on a read loses nothing.
+f late(): Task<string> {
+  sleep(1).await
+  "nothing came"
+}
+f came(device: Device): Task<string> = match device.read().await {
+  Result::Ok(value) => value.data.to_hex(),
+  Result::Err(error) => error.message(),
+}
+print(race([came(mouse), late()]).await)
+mouse.arrive(b"\x0a")
+print(came(mouse).await)
+
+// Numbered reports.
+let gadget = Device::hidden("A gadget", descriptor=descriptor(input.gadget))
+print(gadget.info().usages)
+gadget.arrive(b"\x04\x05", id=1)
+gadget.arrive(b"")
+print(gadget.waiting().await)
+print([gadget.write(b"hello").await, gadget.write(b"", id=255).await])
+print((gadget.sent().await, gadget.sent().await))
+print(gadget.feature(2).await)
+print([gadget.set_feature(b"\x01\x02\x03", id=2).await, gadget.set_feature(b"\x04", id=2).await])
+print(gadget.feature(2).await)
+
+// The oldest are dropped when nothing reads them.
+for i in 0..1030 { mouse.arrive([(i % 256) as u8].to_bytes()) }
+print(match mouse.waiting().await {
+  Result::Ok(value) => (value.length(), value[0].data),
+  Result::Err => (0, b""),
+})
+
+// Taken out: what had come is still read.
+let reads = [gadget.read(), gadget.read()]
+gadget.arrive(b"\x01\x02")
+print([gadget.unplug(), gadget.unplug(), gadget.arrive(b"\x01")])
+print((reads[0].await, reads[1].await))
+mouse.arrive(b"\x01")
+mouse.unplug()
+print((mouse.waiting().await, mouse.waiting().await, mouse.read().await))
+for r in [gadget.write(b"").await, gadget.set_feature(b"").await] {
+  print(match r { Result::Ok => "sent", Result::Err(error) => error.message() })
+}
+print(gadget.feature().await)
+
+// Closed.
+let unread = Device::hidden()
+let read = unread.read()
+print([unread.close(), unread.close(), unread.arrive(b"")])
+print((read.await, unread.read().await, unread.sent().await))
+with let short = Device::hidden("short") { short.arrive(b"x") }
+
+// Descriptors that make no sense.
+for hex in [
+  "",
+  "a1",
+  "a101",
+  "05",
+  "0601",
+  "ff010203",
+  "fe05",
+  "fe0200010203a101",
+  "b4b4c0c00901a101",
+  "0b02000100a1010b01000c00a101c0c0a100",
+] {
+  print(Device::hidden(descriptor=decode(hex)?).info().usages)
+}

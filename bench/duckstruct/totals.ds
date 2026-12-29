@@ -4,7 +4,7 @@ use os::{ args }
 
 // The size comes from the command line, so nothing below is worked out while compiling.
 f size(): i32 = match args()[0].to_number() {
-  Option::Some { value } => value as i32,
+  Option::Some(value) => value as i32,
   Option::None => 0,
 }
 

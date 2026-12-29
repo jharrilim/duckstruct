@@ -1,7 +1,7 @@
 // The prelude's `Search` methods on arrays (`find`, `any`, `all`, `position`), written in
 // Duckstruct with `break`, and a program's own `impl ... for array`.
 f show(found) = match found {
-  Option::Some { value } => "found " + value,
+  Option::Some(value) => "found " + value,
   Option::None => "none",
 }
 f big(x) = x > 10
@@ -36,7 +36,7 @@ trait Total { f total(self); }
 impl Total for array { f total(self) = for x in self |0| |acc, i| acc + x }
 print([1, 2, 3].total())
 f sum_of_found(rows) = for row in rows |0| |acc, i| match row.find(big) {
-  Option::Some { value } => acc + value,
+  Option::Some(value) => acc + value,
   Option::None => acc,
 }
 print(sum_of_found([[1, 20], [2], [30, 40]]))

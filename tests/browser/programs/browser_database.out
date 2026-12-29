@@ -1,5 +1,5 @@
 true
-Option::Some { value: 2 }
+Option::Some(2)
 (1, { id: 1, name: "duck" }, "birds", true)
 (2, { id: 2, name: "goose" }, "birds", true)
 (3, { id: 3, name: "goose" }, "birds", true)
@@ -18,7 +18,7 @@ Option::Some { value: 2 }
 refused
 ConstraintError
 undone
-(1, Option::Some { value: 2 })
+(1, Option::Some(2))
 held up
 0
 done

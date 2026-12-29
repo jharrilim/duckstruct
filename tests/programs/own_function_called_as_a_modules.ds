@@ -5,17 +5,17 @@ use file
 use file::{ File }
 
 f opened(path: string): Task<string> = match file::open(path).await {
-  Result::Ok { value } => read(value).await,
-  Result::Err { error } => write(path, 2),
+  Result::Ok(value) => read(value).await,
+  Result::Err(error) => write(path, 2),
 }
 
 f read(from: File): Task<string> = match from.read_at(0, 9).await {
-  Result::Ok { value } => "mine: ${value.length()}",
-  Result::Err { error } => "mine, failed",
+  Result::Ok(value) => "mine: ${value.length()}",
+  Result::Err(error) => "mine, failed",
 }
 
 f write(path: string, times: i32): string = path.repeat(times)
 
 print(opened("/dev/null").await)
 print(opened("/no-such").await)
-print(file::read("/dev/null").await == Result::Ok { value: "" })
+print(file::read("/dev/null").await == Result::Ok(""))

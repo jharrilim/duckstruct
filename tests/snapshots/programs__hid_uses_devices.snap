@@ -1,0 +1,28 @@
+---
+source: tests/programs.rs
+expression: run(&class)
+---
+("/dev/hidraw0", 4617, 1500, "Echo  gadget 🦆", "A1", [Usage { page: 1, id: 2 }], 7)
+("/dev/hidraw1", 1133, 49271, "", "", [Usage { page: 1, id: 2 }], 7)
+("/dev/hidraw2", 1133, 2, "In use", "", [], 0)
+("/dev/hidraw3", 1133, 3, "Not one", "", [], 0)
+("/dev/hidraw10", 1133, 1, "The last", "", [], 0)
+/dev/hidraw0 opened
+(HidError::Denied { device: "/dev/hidraw1" }, "not allowed to use /dev/hidraw1")
+(HidError::Busy { device: "In use" }, "another program is using In use")
+(HidError::Failed { device: "Not one", reason: "it isn't a HID device" }, "couldn't use Not one: it isn't a HID device")
+(HidError::Gone { device: "The last" }, "The last isn't connected")
+device 046d:ffff isn't connected
+[Usage { page: 1, id: 6 }, Usage { page: 65440, id: 1 }]
+Result::Ok(true)
+1 hello
+(true, 300)
+Result::Err(HidError::Failed { device: "Echo  gadget 🦆", reason: "the device refused it" })
+asked for 7 bytes of feature 2
+asked for 2 bytes of feature 3
+("2 abcdef", "3 !")
+Result::Err(TookTooLong { ms: 20 })
+("1 twice", Result::Ok([Report { id: 1, data: b"twice" }]), Result::Ok([]))
+("Echo  gadget 🦆 isn't connected", "Echo  gadget 🦆 isn't connected", Result::Err(HidError::Gone { device: "Echo  gadget 🦆" }))
+[true, false]
+("Echo  gadget 🦆 was closed", Result::Err(HidError::Closed { device: "Echo  gadget 🦆" }))

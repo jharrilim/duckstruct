@@ -24,7 +24,7 @@ print((shadow.mode, shadow.delegates_focus))
 let key = KeyboardEvent::new("keydown", { key: "a", ctrl_key: true, bubbles: true })
 print((key.key, key.ctrl_key, key.bubbles, key.alt_key))
 let maybe: Option<string> = Option::None
-print(KeyboardEvent::new("keydown", { key: maybe, code: Option::Some { value: "KeyA" } }).code)
+print(KeyboardEvent::new("keydown", { key: maybe, code: Option::Some("KeyA") }).code)
 
 // Asked once, by an option.
 body.add_event_listener("click", f(e) = print("clicked once"), { once: true })

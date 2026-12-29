@@ -72,7 +72,7 @@ for i in 0..3 |0| |n| {
   n + drip.write_text("x").await?
 }
 match dripped.await? {
-  Option::Some { value } => print("drip: " + value),
+  Option::Some(value) => print("drip: " + value),
   Option::None => print("drip: no answer"),
 }
 drip.close()
@@ -83,7 +83,7 @@ for i in 0..3 |0| |n| {
   pause(200).await?
   kept.write_text("GET / HTTP/1.1\r\n\r\n").await?
   match kept.read_line().await? {
-    Option::Some { value } => print("kept: " + value),
+    Option::Some(value) => print("kept: " + value),
     Option::None => print("kept: closed"),
   }
   n + kept
@@ -103,8 +103,8 @@ stuck.write_text("GET /big HTTP/1.1\r\n\r\n").await?
 print(exchange(address, "GET / HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
 pause(900).await?
 match stuck.read_exact(32000000).await {
-  Result::Ok { value } => print("stuck: sent whole"),
-  Result::Err { error } => print("stuck: cut off"),
+  Result::Ok(value) => print("stuck: sent whole"),
+  Result::Err(error) => print("stuck: cut off"),
 }
 stuck.close()
 

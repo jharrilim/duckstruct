@@ -34,7 +34,7 @@ types**, and a way to write down relationships that inference already follows.
 ## The design
 
 ```duckstruct
-enum Option<T> { Some { value: T }, None }
+enum Option<T> { Some(T), None }
 struct Pair<A, B> { first: A, second: B }
 
 let p = Pair { first: 1, second: "a" }     // Pair<number, string>

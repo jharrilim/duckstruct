@@ -2,8 +2,8 @@
 // (docs/design/map-speed.md): what's found must be right wherever the map came from.
 struct Input { n: number, words: [string] }
 let input = match Input::decode("{\"n\": 3, \"words\": [\"a\", \"b\", \"c\", \"d\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, words: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, words: [] },
 }
 let n = input.n
 let words = input.words

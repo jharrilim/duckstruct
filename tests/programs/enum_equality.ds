@@ -10,7 +10,7 @@ enum Fruit { Apple, Pear }
 
 struct Input { n: number }
 // Read as the program runs, so nothing below is worked out while compiling.
-let two = match Input::decode("{\"n\": 2}") { Result::Ok { value } => value.n, Result::Err { error } => 0 }
+let two = match Input::decode("{\"n\": 2}") { Result::Ok(value) => value.n, Result::Err(error) => 0 }
 f color(n: number): Color = if n == 0 { Color::Red } else { Color::Green }
 f shape(n: number): Shape = if n == 0 { Shape::Circle { r: two } } else { Shape::Square { r: two } }
 
@@ -35,6 +35,6 @@ print([size(two - 2), size(two)].get(two - 2) == [size(two - 2), size(two)].get(
 // In a function given to a method.
 f fruit(n: number): Fruit = if n == 0 { Fruit::Apple } else { Fruit::Pear }
 print(match [fruit(two - 2), fruit(two)].position(f(x) = x == Fruit::Pear) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => 0 - 1,
 })

@@ -14,7 +14,7 @@ print(first.handle("x").length())
 for r in routes { print(r.handle(r.path)) }
 
 f route(path: string) = match routes.find(f (r) = r.path == path) {
-  Option::Some { value } => value.handle(path),
+  Option::Some(value) => value.handle(path),
   Option::None => "no route for " + path,
 }
 print(route("/about"))
@@ -24,6 +24,6 @@ print(route("/missing"))
 struct Route { path: string, handle: f(string): string }
 let typed = [Route { path: "/", handle: f (s: string) = "typed " + s }]
 print(match typed.find(f (r) = r.path == "/") {
-  Option::Some { value } => value.handle("/"),
+  Option::Some(value) => value.handle("/"),
   Option::None => "none",
 })

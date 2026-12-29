@@ -2,8 +2,8 @@
 // length and more, and `n` that isn't whole or isn't a number.
 struct Input { xs: [i32], none: [string], ns: [f64], words: [string] }
 let input = match Input::decode("{\"xs\": [1, 2, 3, 4, 5], \"none\": [], \"ns\": [0, 1, 2.9, 5, 6, -1, 1e300], \"words\": [\"a\", \"b\", \"c\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { xs: [], none: [], ns: [], words: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { xs: [], none: [], ns: [], words: [] },
 }
 
 for n in input.ns {

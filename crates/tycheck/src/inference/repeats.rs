@@ -1212,7 +1212,7 @@ mod tests {
   #[test]
   fn nested_loops_are_not_checked_twice_each() {
     let nested = |depth: usize| {
-      let mut body = "Option::Some { value: 1 }".to_string();
+      let mut body = "Option::Some(1)".to_string();
       for i in 0..depth {
         body = format!("for x{i} in xs |Option::None| |acc{i}| {body}");
       }

@@ -37,8 +37,8 @@ let routes = add(add(add([], "plain", f (s: string) = Res { status: 200 }),
 for r in routes |0| |n, i| {
   match r.handle(r.name).await {
     Res { status } => print(r.name + ": " + status),
-    Result::Ok { value } => print(r.name + ": ok " + value.status),
-    Result::Err { error } => print(r.name + ": " + error.message()),
+    Result::Ok(value) => print(r.name + ": ok " + value.status),
+    Result::Err(error) => print(r.name + ": " + error.message()),
   }
   n + 1
 }

@@ -8,7 +8,7 @@ f all(jobs: [Job]): Result<[i32], Wrong> = {
   made
 }
 print(all([])?)
-print(all([Job { work: f(i) = Result::Ok { value: i + 1 }, name: "one" }])?)
+print(all([Job { work: f(i) = Result::Ok(i + 1), name: "one" }])?)
 
 f each(given: [Result<i32, Wrong>]): Result<[i32], Wrong> = for r in given { r? }
 print(each([])?)

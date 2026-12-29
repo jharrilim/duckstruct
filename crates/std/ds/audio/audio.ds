@@ -59,7 +59,7 @@ impl Sound {
       else if starts == b"OggS" && at + 44 <= data.length() && data.slice(at + 28, at + 35) == b"\x01vorbis" && !__ogg_is_short(data, at) { data.read_i32_le(at + 40) }
       else { 0 }
     match __browsers(data, rate).await {
-      Option::Some { value } => Result::Ok { value },
+      Option::Some(value) => Result::Ok(value),
       Option::None => if starts == b"RIFF" { __wav(data) } else if starts == b"fLaC" { __flac(data) } else if starts == b"OggS" { __vorbis(data, at) } else if is_mp3 { __mp3(data) } else { __bad("it isn't a sound file that can be read: WAV, FLAC, MP3 or Ogg Vorbis") },
     }
   }
@@ -83,7 +83,7 @@ impl Sound {
 
 // ---- WAV files ----
 
-f __bad(what: string): Result<Sound, AudioError> = Result::Err { error: AudioError::BadSound { message: what } }
+f __bad(what: string): Result<Sound, AudioError> = Result::Err(AudioError::BadSound { message: what })
 
 f __wav(data: bytes): Result<Sound, AudioError> = {
   let n = data.length()
@@ -96,11 +96,11 @@ f __wav(data: bytes): Result<Sound, AudioError> = {
       let size = said.min((n - at - 8) as f64) as i32
       let body = f(): bytes = data.slice(at + 8, at + 8 + size)
       let next = if size + (size & 1) > n - at - 8 { -1 } else { at + 8 + size + (size & 1) }
-      if name == b"fmt " { (body(), sound, next) } else if name == b"data" { (format, Option::Some { value: body() }, -1) } else { (format, sound, next) }
+      if name == b"fmt " { (body(), sound, next) } else if name == b"data" { (format, Option::Some(body()), -1) } else { (format, sound, next) }
     }
     if format.length() < 16 { __bad("it doesn't say how its samples are") } else {
       match sound {
-        Option::Some { value } => __wav_of(format, value),
+        Option::Some(value) => __wav_of(format, value),
         Option::None => __bad("it has no samples"),
       }
     }
@@ -119,15 +119,15 @@ f __wav_of(format: bytes, data: bytes): Result<Sound, AudioError> = {
   else {
     let size = bits / 8
     let count = if size == 0 { 0 } else { data.length() / (size * channels) * channels }
-    let pcm = if kind == 1 && bits == 16 { Option::Some { value: data.slice(0, count * 2) } }
-      else if kind == 1 && bits == 8 { Option::Some { value: (for i in 0..count { (((data[i] as i32) - 128) * 256) as i16 }).to_le_bytes() } }
+    let pcm = if kind == 1 && bits == 16 { Option::Some(data.slice(0, count * 2)) }
+      else if kind == 1 && bits == 8 { Option::Some((for i in 0..count { (((data[i] as i32) - 128) * 256) as i16 }).to_le_bytes()) }
       // The 16 bits at the top.
-      else if kind == 1 && (bits == 24 || bits == 32) { Option::Some { value: (for i in 0..count { data.read_i16_le(i * size + size - 2) }).to_le_bytes() } }
-      else if kind == 3 && bits == 32 { Option::Some { value: (for s in data.read_f32s_le(0, count) { __to_16(s as f64) }).to_le_bytes() } }
-      else if kind == 3 && bits == 64 { Option::Some { value: (for s in data.read_f64s_le(0, count) { __to_16(s) }).to_le_bytes() } }
+      else if kind == 1 && (bits == 24 || bits == 32) { Option::Some((for i in 0..count { data.read_i16_le(i * size + size - 2) }).to_le_bytes()) }
+      else if kind == 3 && bits == 32 { Option::Some((for s in data.read_f32s_le(0, count) { __to_16(s as f64) }).to_le_bytes()) }
+      else if kind == 3 && bits == 64 { Option::Some((for s in data.read_f64s_le(0, count) { __to_16(s) }).to_le_bytes()) }
       else { Option::None }
     match pcm {
-      Option::Some { value } => Result::Ok { value: Sound { rate: rate as i32, channels, pcm: value } },
+      Option::Some(value) => Result::Ok(Sound { rate: rate as i32, channels, pcm: value }),
       Option::None => __bad(if kind == 1 || kind == 3 { "its samples have ${bits} bits, which can't be read" } else { "it's packed in a way that can't be read (${kind})" }),
     }
   }
@@ -156,7 +156,7 @@ impl Speakers {
   // Opens the speakers that sound goes to on this system, or those called `device`.
   f open(device: string = ""): Result<Speakers, AudioError> = {
     let handle = __audio_open(device)
-    if handle > 0 { Result::Ok { value: Speakers { handle } } } else { Result::Err { error: __error() } }
+    if handle > 0 { Result::Ok(Speakers { handle }) } else { Result::Err(__error()) }
   }
 
   // Speakers that nothing is heard from: `played` says what they were given, and `pass` how much time has passed.
@@ -261,7 +261,7 @@ impl Microphone {
   f open(device: string = "", rate: i32 = 48000, channels: i32 = 1): Task<Result<Microphone, AudioError>> = {
     __check_sound(rate, channels)
     let handle = __mic(device, rate as f64, channels as f64).await
-    if handle > 0 { Result::Ok { value: Microphone { handle, rate, channels } } } else { Result::Err { error: __error() } }
+    if handle > 0 { Result::Ok(Microphone { handle, rate, channels }) } else { Result::Err(__error()) }
   }
 
   // One that hears only what `hear` gives it, for tests.

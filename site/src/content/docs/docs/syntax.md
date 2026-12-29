@@ -332,7 +332,7 @@ a starting value.
 ```duckstruct
 f largest(xs: [number]) = for x in xs || |best| if x > best { x } else { best }
 f show(found) = match found {
-  Option::Some { value } => "largest: " + value,
+  Option::Some(value) => "largest: " + value,
   Option::None => "no numbers",
 }
 
@@ -378,7 +378,7 @@ print(total)   // 14
 ```
 
 Every element has to fit the pattern, so it can't test values (`{ kind: "a" }`) or
-types (`Option::Some { value }`). Use `where`, or a `match` in the body, for those.
+types (`Option::Some(value)`). Use `where`, or a `match` in the body, for those.
 
 ### Leaving a loop early
 
@@ -389,10 +389,10 @@ loop gives an array: make it a fold for that. In a fold that starts from its fir
 element, the value is put in an `Option::Some`.
 
 ```duckstruct
-f first_big(xs) = for x in xs |Option::None| |acc| if x > 10 { break Option::Some { value: x } } else { acc }
+f first_big(xs) = for x in xs |Option::None| |acc| if x > 10 { break Option::Some(x) } else { acc }
 f capped(xs) = for x in xs |0| |acc| if acc + x > 15 { break } else { acc + x }
 f show(found) = match found {
-  Option::Some { value } => "first big: " + value,
+  Option::Some(value) => "first big: " + value,
   Option::None => "none",
 }
 
@@ -516,7 +516,8 @@ print(w * h)
 print(label + ": " + count)   // ducks: 2
 ```
 
-A tuple pattern names each element, so it has as many parts as the tuple has elements.
+A tuple pattern names each element, so it has as many parts as the tuple has elements. A
+[tuple struct](../core-types/#fields-without-names)'s has its name first: `let Meters(m) = height`.
 
 A function's parameter can be a pattern too, in a named function, a lambda or a method. It can
 have a type and a default, which are for the whole of it:
@@ -544,14 +545,14 @@ a `match` case can:
 
 ```duckstruct
 f describe(input) {
-  let Result::Ok { value } = parse(input) else { "not a number" }
+  let Result::Ok(value) = parse(input) else { "not a number" }
   guard value >= 0 else { "negative" }
   "the number " + value
 }
 
 f parse(input) = match input {
-  "" => Result::Err { error: "empty" },
-  _ => Result::Ok { value: input.length() },
+  "" => Result::Err("empty"),
+  _ => Result::Ok(input.length()),
 }
 
 print(describe(""))      // not a number

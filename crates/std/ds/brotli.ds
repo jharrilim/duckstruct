@@ -260,7 +260,7 @@ let __COPY_CELL = [0, 8, 0, 8, 0, 8, 16, 0, 16, 8, 16]
 
 // The bytes `data` was compressed from: at most `limit` of them, unless it's below 0.
 pub f decompress(data: bytes, limit: i64 = -1): Result<bytes, BrotliError> = {
-  let failed = f(reason: string): Result<bytes, BrotliError> = Result::Err { error: BrotliError { reason } }
+  let failed = f(reason: string): Result<bytes, BrotliError> = Result::Err(BrotliError { reason })
   if data.length() == 0 { failed("there's no data") } else if data.length() > 268435000 { failed("there's too much data") } else {
     // How far back a distance can go.
     let bits = __bits_at(data, 0)
@@ -275,7 +275,7 @@ pub f decompress(data: bytes, limit: i64 = -1): Result<bytes, BrotliError> = {
         if s.failure == "" && limit >= 0 && (s.out.length() as i64) > limit { Stream { ...s, done: true, failure: "it decompresses to more than ${limit} bytes" } }
         else if s.failure == "" && s.p > data.length() * 8 { Stream { ...s, done: true, failure: "it ends too soon" } } else { s }
       }
-      if end.failure != "" { failed(end.failure) } else { Result::Ok { value: end.out.to_bytes() } }
+      if end.failure != "" { failed(end.failure) } else { Result::Ok(end.out.to_bytes()) }
     }
   }
 }

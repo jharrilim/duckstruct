@@ -15,7 +15,7 @@ print([[make(input.n)] == [E::B { t: "qa" }], [E::A { x: 1.5 }] == [E::C]])
 print([[last] == [[E::C]], [last, two] == [[E::C], [E::B { t: "qa" }, E::C]]])
 print([(last, 1) == ([E::C], 1), { es: last } == { es: [E::C] }, { es: last } == { es: [E::A { x: 1.5 }] }])
 print(Holder { es: last, n: 1 } == Holder { es: [E::C], n: 1 })
-print([(Option::Some { value: last }) == (Option::Some { value: [E::C] })])
+print([(Option::Some(last)) == (Option::Some([E::C]))])
 // Kinds with nothing in common are equal only when there's nothing in either.
 let numbers = for n in input.some where n > input.n + 5 n
 let texts = for n in input.some where n > input.n + 5 { "${n}" }

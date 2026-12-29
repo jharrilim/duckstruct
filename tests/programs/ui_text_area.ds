@@ -134,7 +134,7 @@ f tests(face: Font): boolean = {
   let picture = f(text: string, hint: string): boolean = {
     let (ui, _) = Ui::new(face).begin(win).text_area("area", text, 64, 100, hint)
     ui.end(win)
-    match win.shown() { Option::Some { value } => value.rgba.slice((26 * 200 + 22) * 4, (26 * 200 + 40) * 4) == value.rgba.slice((60 * 200 + 22) * 4, (60 * 200 + 40) * 4), Option::None => false }
+    match win.shown() { Option::Some(value) => value.rgba.slice((26 * 200 + 22) * 4, (26 * 200 + 40) * 4) == value.rgba.slice((60 * 200 + 22) * 4, (60 * 200 + 40) * 4), Option::None => false }
   }
   print([picture("", ""), picture("", "V"), picture("V", ""), picture("\n", "V")])
   // Only what's changed is painted again, which comes to the same as painting it all: as after a frame in a window
@@ -166,7 +166,7 @@ f tests(face: Font): boolean = {
   true
 }
 
-match font::parse(match hex::decode(tiny) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }) {
-  Result::Ok { value } => tests(value),
-  Result::Err { error } => { print(error.message()); false },
+match font::parse(match hex::decode(tiny) { Result::Ok(value) => value, Result::Err(error) => "".to_bytes() }) {
+  Result::Ok(value) => tests(value),
+  Result::Err(error) => { print(error.message()); false },
 }

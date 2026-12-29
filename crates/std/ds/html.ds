@@ -690,7 +690,7 @@ f __reference(s: bytes, at: i32): __Ref =
     let name = __text(s, at + 1, end)
     let whole = if __byte(s, end) == 59 { __NAMED.get(name + ";") } else { Option::None }
     match whole {
-      Option::Some { value } => __Ref { text: value, at: end + 1 },
+      Option::Some(value) => __Ref { text: value, at: end + 1 },
       Option::None => {
         // The longest of the names that need no `;` that the letters start with. None is
         // longer than six letters, or shorter than two.
@@ -719,7 +719,7 @@ f __numeric(s: bytes, at: i32): __Ref = {
 // The character a number refers to, as a browser reads it.
 f __character(c: i32): i32 =
   if c == 0 || c > 1114111 || (c >= 55296 && c <= 57343) { 65533 }
-  else { match __WINDOWS_1252.get(c) { Option::Some { value } => value, Option::None => c } }
+  else { match __WINDOWS_1252.get(c) { Option::Some(value) => value, Option::None => c } }
 
 // ---- Templates ----
 //
@@ -830,16 +830,16 @@ impl Template {
     guard lexed.error == "" else { __fail(s, lexed.error, lexed.err)? }
     let items = __trimmed(lexed.items.values())
     let tree = __block(items, 0, 0)
-    guard tree.error == "" else { Result::Err { error: TemplateError { reason: tree.error, line: tree.line, column: tree.column } }? }
+    guard tree.error == "" else { Result::Err(TemplateError { reason: tree.error, line: tree.line, column: tree.column })? }
     guard tree.stop == "eof" else {
       let it = items[tree.at]
       let reason = if tree.stop == "end" { "this `{{ end }}` has no `if` or `for` to close" } else { "this `{{ else }}` isn't inside an `if`" }
-      Result::Err { error: TemplateError { reason, line: it.line, column: it.column } }?
+      Result::Err(TemplateError { reason, line: it.line, column: it.column })?
     }
     let start = __at_state(__DATA)
     let states: Map<string, __Ctx> = [:]
     let checked = __check(s, tree.nodes.values(), states.set(__key(start), start))
-    guard checked.error == "" else { Result::Err { error: TemplateError { reason: checked.error, line: checked.line, column: checked.column } }? }
+    guard checked.error == "" else { Result::Err(TemplateError { reason: checked.error, line: checked.line, column: checked.column })? }
     Template { nodes: checked.out.values() }
   }
 
@@ -847,8 +847,8 @@ impl Template {
   // gives it. An error names a value that isn't there, or can't be written where it is.
   f render(self, value): Result<string, TemplateError> = {
     let out = __render(self.nodes, to_json(value), [], __Out { pieces: [:], error: "", line: 0, column: 0 })
-    if out.error != "" { Result::Err { error: TemplateError { reason: out.error, line: out.line, column: out.column } } }
-    else { Result::Ok { value: __joined(out.pieces) } }
+    if out.error != "" { Result::Err(TemplateError { reason: out.error, line: out.line, column: out.column }) }
+    else { Result::Ok(__joined(out.pieces)) }
   }
 }
 
@@ -856,7 +856,7 @@ impl Template {
 
 f __fail(s: bytes, reason: string, at: i32): Result<Template, TemplateError> = {
   let p = __where(s, at)
-  Result::Err { error: TemplateError { reason, line: p.line, column: p.column } }
+  Result::Err(TemplateError { reason, line: p.line, column: p.column })
 }
 
 // The line and column of the byte at `at`, counted from 1 (the column in characters).
@@ -1311,11 +1311,11 @@ f __check(s: bytes, nodes: [__Node], from: Map<string, __Ctx>): __Chk = {
 // whole value's field; yes each field or item after it. `missing` says what isn't there.
 f __lookup(path: [string], name: string, whole: Json, vars: [__Var]): __Got = {
   let first = path[0]
-  let found = if first == "." { Option::Some { value: whole } }
-    else { match vars.find(f(v: __Var) = v.name == first) { Option::Some { value } => Option::Some { value: value.value }, Option::None => whole.get(first) } }
+  let found = if first == "." { Option::Some(whole) }
+    else { match vars.find(f(v: __Var) = v.name == first) { Option::Some(value) => Option::Some(value.value), Option::None => whole.get(first) } }
   match found {
     Option::None => __Got { value: Json::Null, missing: "`" + name + "` isn't in the value given: it has no `" + first + "`" },
-    Option::Some { value } => for part in path.slice(1, path.length()) |__Got { value, missing: "" }| |g| {
+    Option::Some(value) => for part in path.slice(1, path.length()) |__Got { value, missing: "" }| |g| {
       if g.missing != "" { g }
       else {
         let next = match g.value {
@@ -1323,7 +1323,7 @@ f __lookup(path: [string], name: string, whole: Json, vars: [__Var]): __Got = {
           _ => g.value.get(part),
         }
         match next {
-          Option::Some { value } => __Got { value, missing: "" },
+          Option::Some(value) => __Got { value, missing: "" },
           Option::None => __Got { value: Json::Null, missing: "`" + name + "` isn't in the value given: there's no `" + part + "`" },
         }
       }

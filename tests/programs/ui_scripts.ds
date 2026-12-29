@@ -91,6 +91,6 @@ f tests(face: Font) = {
   area("over a line break", [at(95.0, 36.0), [with(shift, Key::Right)], [t("-")]])
   area("three clicks", [at(95.0, 36.0, 3), [t("-")]])
 }
-match font::parse(match hex::decode(joined) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }) {
-  Result::Ok { value } => tests(value), Result::Err { error } => print(error.message()),
+match font::parse(match hex::decode(joined) { Result::Ok(value) => value, Result::Err(error) => "".to_bytes() }) {
+  Result::Ok(value) => tests(value), Result::Err(error) => print(error.message()),
 }

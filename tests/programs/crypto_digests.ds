@@ -4,8 +4,8 @@ use crypto::{ sha256, sha512, hmac_sha256, hmac_sha512, equal }
 
 struct Input { abc: string, jefe: string, want: string, hi: string, big_key: string, n: i32 }
 let input = match Input::decode("{\"abc\": \"abc\", \"jefe\": \"Jefe\", \"want\": \"what do ya want for nothing?\", \"hi\": \"Hi There\", \"big_key\": \"Test Using Larger Than Block-Size Key - Hash Key First\", \"n\": 1000000}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { abc: "", jefe: "", want: "", hi: "", big_key: "", n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { abc: "", jefe: "", want: "", hi: "", big_key: "", n: 0 },
 }
 let empty = "".to_bytes()
 let abc = input.abc.to_bytes()

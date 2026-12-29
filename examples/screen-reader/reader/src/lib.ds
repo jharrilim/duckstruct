@@ -48,13 +48,13 @@ impl Told {
   // Once each frame, after what's in the window is described (by `ui.end(win)`, say). `events` are what has happened in it since
   // the last. What a screen reader asks for is put with what happens next.
   f update(self, events: [Event]): Told = match self.reader {
-    Option::Some { value } => updated(self, value, events),
+    Option::Some(value) => updated(self, value, events),
     Option::None => self,
   }
 
   // Stops telling them.
   f stop(self) = match self.reader {
-    Option::Some { value } => sr_close(value),
+    Option::Some(value) => sr_close(value),
     Option::None => {},
   }
 }

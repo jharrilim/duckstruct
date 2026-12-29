@@ -12,8 +12,8 @@ print(doubled)
 
 struct Input { n: number }
 let input = match Input::decode("{\"n\": 5}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 let size = Box { n: input.n }.size()
 print(size)

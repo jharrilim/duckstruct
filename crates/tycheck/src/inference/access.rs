@@ -54,7 +54,11 @@ impl TyCheck {
         span,
       )
       .with_primary_label("a variant with fields is built with them".to_string())
-      .with_help(format!("write `{} {{ {} }}`", name, names.join(", "))),
+      .with_help(match self.positional.get(&name) {
+        Some(1) => format!("write `{}(...)`, with its value", name),
+        Some(n) => format!("write `{}(...)`, with its {} values", name, n),
+        None => format!("write `{} {{ {} }}`", name, names.join(", ")),
+      }),
     );
     Some(self.ty_db.alloc(TypedExpr::Error))
   }
@@ -92,13 +96,88 @@ impl TyCheck {
     self.ty_db.alloc(TypedExpr::Error)
   }
 
+  /// The tuple struct (or an enum's variant like one) that `callee` names, if it does:
+  /// `Meters` of `Meters(2)`, not a variable of that name.
+  pub(super) fn tuple_struct(&self, scope: &Scope, callee: &DatabaseIdx) -> Option<String> {
+    if self.positional.is_empty() {
+      return None;
+    }
+    let name = match self.hir_db.get_expr(callee) {
+      Expr::VariableRef { var, .. } => match self.ty_db.expr(&scope.def(var)?) {
+        TypedExpr::StructConstructor { name } if name.as_str() == var => name.to_string(),
+        _ => return None,
+      },
+      Expr::PathRef { path, .. } => path.join("::"),
+      _ => return None,
+    };
+    self.positional.contains_key(&name).then_some(name)
+  }
+
+  /// `Meters(2)`: the tuple struct `name` built from its values, in order.
+  pub(super) fn infer_tuple_struct(
+    &mut self,
+    scope: &mut Scope,
+    name: &str,
+    callee: &DatabaseIdx,
+    args: &[DatabaseIdx],
+    ast: &ast::expr::FunctionCall,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let takes = self.positional.get(name).copied().unwrap_or_default();
+    let named = ast.arguments().into_iter().find_map(|a| a.name);
+    if named.is_none() && args.len() == takes {
+      let values = args.iter().enumerate();
+      let fields = values.map(|(i, a)| (i.to_string(), *a)).collect();
+      return self.infer_struct_literal(scope, callee, None, &fields, ast, module_map);
+    }
+    for arg in args {
+      self.infer_value(scope, arg, module_map);
+    }
+    match named {
+      Some(field) => self.diagnostics.push(
+        Diagnostic::error(
+          "type::unknown_parameter",
+          format!(
+            "`{}` has no field `{}`",
+            crate::own_name(name),
+            field.text()
+          ),
+          field.text_range(),
+        )
+        .with_primary_label("its fields have no names".to_string())
+        .with_help("give its values in order".to_string()),
+      ),
+      None => self.push_arity(
+        &format!("`{}`", crate::own_name(name)),
+        takes,
+        args.len(),
+        ast.span(),
+      ),
+    }
+    self.ty_db.alloc(TypedExpr::Error)
+  }
+
+  /// `Meters { ... }`, of a tuple struct.
+  pub(super) fn push_braces_on_tuple_struct(&mut self, name: &str, span: TextRange) {
+    let own = crate::own_name(name);
+    self.diagnostics.push(
+      Diagnostic::error(
+        "type::tuple_struct",
+        format!("`{}`'s fields have no names", own),
+        span,
+      )
+      .with_primary_label("built like a struct whose fields do".to_string())
+      .with_help(format!("write `{}(...)`, with its values in order", own)),
+    );
+  }
+
   pub(super) fn infer_struct_literal(
     &mut self,
     scope: &mut Scope,
     type_expr: &DatabaseIdx,
     base: Option<&DatabaseIdx>,
     fields: &FxIndexMap<String, DatabaseIdx>,
-    ast: &ast::expr::StructLiteral,
+    ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     let hir_db = Rc::clone(&self.hir_db);
@@ -322,7 +401,7 @@ impl TyCheck {
         continue;
       }
       let callee = self.infer_variable_ref(scope, function);
-      let call = self.infer_function_call_impl(scope, &callee, &vec![], &ast.as_call(), module_map);
+      let call = self.infer_function_call_impl(scope, &callee, &vec![], ast, module_map);
       Self::bind_params(declared_ty, &self.ty_db.expr(&call).ty(), &mut bindings);
       defaulted.insert(field.clone(), call);
     }
@@ -337,7 +416,7 @@ impl TyCheck {
         Some((_, declared_ty)) => {
           let converted = self.convert_to(typed, declared_ty, value_span);
           // The type a parameter was given by the literal itself: where another is asked for
-          // (`let a: Option<u32> = Option::Some { value: 1 }`), it can be that.
+          // (`let a: Option<u32> = Option::Some(1)`), it can be that.
           if converted != typed && !params.is_empty() {
             self.settled_literals.entry(converted).or_insert(typed);
           }
@@ -362,7 +441,18 @@ impl TyCheck {
           if !fits && !matches!(actual, Ty::Error) {
             self.diagnostics.push_labeled(
               "type::mismatch",
-              format!("field `{}` of `{}` has the wrong type", field, struct_name),
+              match self.positional.get(&struct_name) {
+                None => format!("field `{}` of `{}` has the wrong type", field, struct_name),
+                Some(1) => format!(
+                  "the value in `{}` has the wrong type",
+                  crate::own_name(&struct_name)
+                ),
+                Some(_) => format!(
+                  "the {} value in `{}` has the wrong type",
+                  crate::diagnostics::ordinal(field.parse::<usize>().unwrap_or_default() + 1),
+                  crate::own_name(&struct_name)
+                ),
+              },
               value_span,
               format!(
                 "expected `{}`, found `{}`",
@@ -607,6 +697,18 @@ impl TyCheck {
     Self::members_help(name, declared, &[])
   }
 
+  /// How the `count` values of the tuple struct `name` are read, where one was asked for by a name.
+  fn positions_help(name: &str, count: usize) -> String {
+    let own = crate::own_name(name);
+    match count {
+      1 => format!("its value has no name: read it as `.0`, or take it apart as `{own}(x)`"),
+      n => format!(
+        "its values have no names: read them as `.0` to `.{}`, or take them apart as `{own}(...)`, in order",
+        n - 1
+      ),
+    }
+  }
+
   /// What a struct has: its fields, and the `methods` it implements. Neither those whose
   /// names start with `__`, which are the prelude's own (the `__elements` of a `Set`).
   fn members_help(name: &str, declared: &[(String, Ty)], methods: &[String]) -> String {
@@ -846,7 +948,10 @@ impl TyCheck {
               span,
             )
             .with_primary_label("unknown field".to_string())
-            .with_help(Self::members_help(&name, &declared, &methods)),
+            .with_help(match self.positional.get(name.as_str()) {
+              Some(count) => Self::positions_help(&name, *count),
+              None => Self::members_help(&name, &declared, &methods),
+            }),
           );
           Ty::Error
         }

@@ -15,8 +15,8 @@
 [0.41667, 0.41667, 0]
 (0.4166666666666667, -0.3888888888888889, 0.1249999988609375, 5e-324, Infinity)
 (125/1728, 1728/125, -18/7, 1, -18/7, 7/18, -1, -7, 18)
-(Option::None, Option::Some { value: 5 }, Option::Some { value: 5 }, Option::None)
-[Option::Some { value: 1/10 }, Option::Some { value: -1000000000000000000000 }, Option::None]
+(Option::None, Option::Some(5), Option::Some(5), Option::None)
+[Option::Some(1/10), Option::Some(-1000000000000000000000), Option::None]
 [-5/4, 5]
 [22/7, 355/113, -312689/99532, 3, 0]
 6/4: 3/2

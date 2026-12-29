@@ -18,17 +18,17 @@ let input = Input::decode("{
 }")?
 
 f read(text: string): f64 = match parse(text) {
-  Result::Ok { value: Json::Number { value } } => value,
+  Result::Ok(Json::Number { value }) => value,
   _ => nan,
 }
 
 for text in input.texts {
-  print("${text}: ${read(text)} ${Option::Some { value: read(text) } == text.to_number()}")
+  print("${text}: ${read(text)} ${Option::Some(read(text)) == text.to_number()}")
 }
 let same = for head in input.heads |0i32| |same| {
   for tail in input.tails |same| |same| {
     let text = head + tail
-    if (Option::Some { value: read(text) }) == text.to_number() { same + 1 } else { same }
+    if (Option::Some(read(text))) == text.to_number() { same + 1 } else { same }
   }
 }
 print("${same} of ${input.heads.length() * input.tails.length()}")

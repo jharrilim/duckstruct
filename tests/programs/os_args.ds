@@ -4,7 +4,7 @@ use os::{ args, exit }
 
 // A branch that exits gives nothing, so the other decides the type.
 f nth(i: number): string = match args().get(i) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => if i < 0 { exit(1) } else { "none" },
 }
 

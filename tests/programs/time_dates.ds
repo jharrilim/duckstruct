@@ -6,13 +6,13 @@ use time::{ now, monotonic, DateTime, TimeError }
 
 struct Input { instants: [f64], texts: [string], bad: [string] }
 let input = match Input::decode("{\"instants\": [0, -1, 951782400000, 951868800000, 1781646443104, 1797457643000, -62135596800000, -62198755200000, 253402300799999, 8640000000000000, -8640000000000000], \"texts\": [\"2026-12-16T21:47:23Z\", \"2026-12-16t21:47:23z\", \"2026-12-16T21:47:23.123456789+05:30\", \"2026-12-16 21:47:23,5-0800\", \"2026-12-16T21:47+01:00\", \"2000-02-29T00:00:00Z\", \"+012345-06-07T08:09:10Z\", \"-000001-12-31T23:59:59.999Z\"], \"bad\": [\"\", \"2026\", \"26-12-16\", \"2026/12/16\", \"2026-00-16\", \"2026-13-16\", \"1900-02-29\", \"2026-04-31\", \"2026-12-16T24:00\", \"2026-12-16T21:60\", \"2026-12-16T21:47:60\", \"2026-12-16T21\", \"2026-12-16T21:47:23.\", \"2026-12-16T21:47:23+24:00\", \"2026-12-16T21:47:23+05:60\", \"2026-12-16T21:47:23Zx\", \"2026-12-16T21:47:23 \", \"2026-12-16x\", \"+275760-09-13T00:00:00.001Z\", \"2026-12-1é\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { instants: [], texts: [], bad: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { instants: [], texts: [], bad: [] },
 }
 
 f show(r: Result<DateTime, TimeError>) = match r {
-  Result::Ok { value } => print(value.to_iso() + " " + value.ms + " " + value.format("%A")),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_iso() + " " + value.ms + " " + value.format("%A")),
+  Result::Err(error) => print(error.message()),
 }
 
 // Instants in UTC: the fields, and ISO 8601 back.
@@ -54,17 +54,17 @@ show(DateTime::of_utc(275761, 1, 1))
 let checked = for ms in input.instants |true| |ok| {
   let l = DateTime::local(ms)
   let a = DateTime::at(ms, -571)
-  let back = match DateTime::parse(l.to_iso()) { Result::Ok { value } => value.ms == ms && value.offset == l.offset, Result::Err { error } => false }
-  let back_at = match DateTime::parse(a.to_iso()) { Result::Ok { value } => value.ms == ms && value.offset == -571, Result::Err { error } => false }
+  let back = match DateTime::parse(l.to_iso()) { Result::Ok(value) => value.ms == ms && value.offset == l.offset, Result::Err(error) => false }
+  let back_at = match DateTime::parse(a.to_iso()) { Result::Ok(value) => value.ms == ms && value.offset == -571, Result::Err(error) => false }
   ok && back && back_at
 }
 print(checked)
 
 // Local time without an offset: the wall clock it says, and the local offset then.
-let noon = match DateTime::parse(input.texts[4].slice(0, 10) + "T12:00") { Result::Ok { value } => value, Result::Err { error } => DateTime::utc(0) }
+let noon = match DateTime::parse(input.texts[4].slice(0, 10) + "T12:00") { Result::Ok(value) => value, Result::Err(error) => DateTime::utc(0) }
 print([noon.hour, noon.minute])
 print(noon.offset == DateTime::local(noon.ms).offset)
-let made = match DateTime::of(2026, 7, 4, hour = 12) { Result::Ok { value } => value, Result::Err { error } => DateTime::utc(0) }
+let made = match DateTime::of(2026, 7, 4, hour = 12) { Result::Ok(value) => value, Result::Err(error) => DateTime::utc(0) }
 print([made.month, made.day, made.hour])
 print(made.to_local().ms == made.ms && made.to_local().offset == made.offset)
 

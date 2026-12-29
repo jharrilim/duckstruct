@@ -5,8 +5,8 @@ extern "c" {
 }
 struct Input { codes: [number] }
 let input = match Input::decode("{\"codes\": [111, 107, 255, 0]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { codes: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { codes: [] },
 }
 print(strdup([111, 107, 0].to_bytes()))
 print(strdup(input.codes.to_bytes()))

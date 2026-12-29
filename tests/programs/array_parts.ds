@@ -4,8 +4,8 @@ struct Duck { name: string, quacks: number }
 enum Color { Red, Rgb { r: number } }
 struct Input { words: [string], ns: [number], ducks: [Duck], colors: [Color], one: number }
 let input = match Input::decode("{\"words\": [\"a\", \"é\", \"🦆\", \"d\"], \"ns\": [1, 2, 3, 4, 5], \"ducks\": [{\"name\": \"Dot\", \"quacks\": 3}, {\"name\": \"Bo\", \"quacks\": 1}], \"colors\": [\"Red\", {\"type\": \"Rgb\", \"r\": 9}], \"one\": 1}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { words: [], ns: [], ducks: [], colors: [], one: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { words: [], ns: [], ducks: [], colors: [], one: 0 },
 }
 let { words, ns, ducks, colors, one } = input
 f text(xs: [number]): string = (for x in xs { "" + x }).join(" ")

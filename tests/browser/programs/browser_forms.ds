@@ -15,7 +15,7 @@ use browser::{
 }
 
 let body = document.body.expect("a page has one")
-f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+f same(found, one) = match found { Option::Some(value) => value == one, _ => false }
 
 let form = document.create_element("form")
 form.inner_html =
@@ -46,7 +46,7 @@ print((
   same(name.form, form),
 ))
 print(match name.labels {
-  Option::Some { value } => value.item(0).expect("one").text_content,
+  Option::Some(value) => value.item(0).expect("one").text_content,
   _ => "none",
 })
 
@@ -102,7 +102,7 @@ pond.add(third)
 print((pond.length, third.index, third.label, third.selected, third.disabled))
 pond.options.length = 2
 print(pond.length)
-print(match pond.item(1) { Option::Some { value } => value.default_selected, _ => false })
+print(match pond.item(1) { Option::Some(value) => value.default_selected, _ => false })
 
 let notes = match part("notes") {
   HTMLTextAreaElement t => t,
@@ -122,7 +122,7 @@ data.set("name", "Eider")
 data.delete("notes")
 print((data.has("notes"), data.get("name"), data.get_all("size"), data.get("none")))
 print(match data.get("photo") {
-  Option::Some { value: File file } => (file.name, file.size),
+  Option::Some(File file) => (file.name, file.size),
   _ => ("none", 0),
 })
 
@@ -164,7 +164,7 @@ input.multiple = true
 print((
   input.accept,
   input.multiple,
-  match input.files { Option::Some { value } => value.length, _ => 99 },
+  match input.files { Option::Some(value) => value.length, _ => 99 },
 ))
 
 // A table.

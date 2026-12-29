@@ -11,8 +11,8 @@ show("x\"y")
 
 struct Input { empty: string, quoted: string }
 let { empty, quoted } = match Input::decode("{\"empty\": \"\", \"quoted\": \"x\\\"y\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { empty: "?", quoted: "?" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { empty: "?", quoted: "?" },
 }
 print(empty + "line one\nline two")
 print(empty + "a\tb")

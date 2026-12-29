@@ -44,8 +44,8 @@ f sums(ps) = for p in ps { p.sum() }
 
 struct Input { text: string, xs: [number], b: boolean }
 let input = match Input::decode("{\"text\": \"hey\", \"xs\": [1, 2, 3], \"b\": true}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { text: "", xs: [], b: false },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { text: "", xs: [], b: false },
 }
 
 let p = Point::origin().shift(input.xs[0], dy = input.xs[1])

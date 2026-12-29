@@ -6,29 +6,29 @@ struct Cat { name: string }
 struct Dog { name: string }
 
 f as_step(r) = match r {
-  Cat { name } => Result::Ok { value: r },
-  Dog { name } => Result::Ok { value: r },
+  Cat { name } => Result::Ok(r),
+  Dog { name } => Result::Ok(r),
 }
 
 f turn(c: Cat, n: number) = if n == 2 { Dog { name: "rex" } } else { c }
 
 f go(ns: [number]) = {
   let last = for n in ns |as_step(Cat { name: "tom" })| |state, i| match state {
-    Result::Ok { value } => match value {
+    Result::Ok(value) => match value {
       Cat { name } => as_step(turn(value, n)),
       Dog { name } => {
         print("  still " + name)
         state
       },
     },
-    Result::Err { error } => state,
+    Result::Err(error) => state,
   }
   match last {
-    Result::Ok { value } => match value {
+    Result::Ok(value) => match value {
       Cat { name } => "cat " + name,
       Dog { name } => "dog " + name,
     },
-    Result::Err { error } => "error",
+    Result::Err(error) => "error",
   }
 }
 
@@ -36,16 +36,16 @@ print(go([1]))
 print(go([1, 2, 3]))
 
 // Starting from `Result::Ok`, a step may give a `Result::Err`, a variant the start lacks.
-f step(n: number) = if n > 2 { Result::Err { error: "too big: " + n } } else { Result::Ok { value: n * 10 } }
+f step(n: number) = if n > 2 { Result::Err("too big: " + n) } else { Result::Ok(n * 10) }
 
 f checked(ns: [number]) = {
-  let last = for n in ns |Result::Ok { value: 0 }| |state| match state {
-    Result::Ok { value } => step(n),
-    Result::Err { error } => state,
+  let last = for n in ns |Result::Ok(0)| |state| match state {
+    Result::Ok(value) => step(n),
+    Result::Err(error) => state,
   }
   match last {
-    Result::Ok { value } => "ok " + value,
-    Result::Err { error } => "error " + error,
+    Result::Ok(value) => "ok " + value,
+    Result::Err(error) => "error " + error,
   }
 }
 

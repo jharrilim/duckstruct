@@ -2,8 +2,8 @@
 // same way: an old version changed again, or only read, is as it was whatever came after.
 struct Input { seed: number, steps: number }
 let input = match Input::decode("{\"seed\": 7, \"steps\": 400}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { seed: 1, steps: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { seed: 1, steps: 0 },
 }
 
 struct Entry { key: string, value: string }

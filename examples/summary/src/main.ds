@@ -43,8 +43,8 @@ f stop(why: string) {
 
 // The value of `result`, or the end of the program.
 f sure(result) = match result {
-  Result::Ok { value } => value,
-  Result::Err { error } => stop(error.message()),
+  Result::Ok(value) => value,
+  Result::Err(error) => stop(error.message()),
 }
 
 f is_lines(path: string): boolean = path.ends_with(".jsonl") || path.ends_with(".ndjson")
@@ -57,8 +57,8 @@ f table_in(path: string): DataFrame {
   } else {
     DataFrame::from_csv(text, separator=separator(path))
   } {
-    Result::Ok { value } => value,
-    Result::Err { error } => stop("${path}: ${error.message()}"),
+    Result::Ok(value) => value,
+    Result::Err(error) => stop("${path}: ${error.message()}"),
   }
 }
 
@@ -70,7 +70,7 @@ let table = sure(reported(table_in(path), Asked {
   join: if other == "" {
     Option::None
   } else {
-    Option::Some { value: (table_in(other), flags.all("on")) }
+    Option::Some((table_in(other), flags.all("on")))
   },
   with: flags.all("with"),
   conditions: flags.all("where"),

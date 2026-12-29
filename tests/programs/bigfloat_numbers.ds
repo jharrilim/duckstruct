@@ -32,7 +32,7 @@ print([a.to_decimal(3), b.to_decimal(1), b.to_decimal(1, Rounding::Ceiling), a.p
 print((b.to_rational(), BigFloat::of(6).to_rational(), BigFloat::parse("1e-300000000")?.round(), BigFloat::parse("1e-300000000")?.round(Rounding::Ceiling)))
 print((a.to_f64(), x.pow(700).to_f64(), x.pow(-690).to_f64(), x.pow(-900).to_f64(), long.to_f64()))
 print((b.abs(), b.sign(), (a - a).sign(), a.precision()))
-f read(text: string): string = match BigFloat::parse(text, 60) { Result::Ok { value } => "${value}", Result::Err { error } => error.message() }
+f read(text: string): string = match BigFloat::parse(text, 60) { Result::Ok(value) => "${value}", Result::Err(error) => error.message() }
 for text in ["1.50", "-1e-7", "0.000001", "123456789012345678901", "1e20", "1e21", "-2.5E+300000000", "1e300000001", "", "1.x", "nan"] { print("${text}: ${read(text)}") }
 
 // The logistic map loses a digit or so every other step: a float has none left after 100 of them, where 256 bits do.

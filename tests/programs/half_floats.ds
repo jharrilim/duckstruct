@@ -3,8 +3,8 @@
 
 struct Input { x: f64, zero: f64, big: f64, n: i32, bits: u16 }
 let i = match Input::decode("{\"x\": 0.1, \"zero\": -0.0, \"big\": 100000.0, \"n\": 3, \"bits\": 1}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { x: 0.0, zero: 0.0, big: 0.0, n: 0, bits: 0u16 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { x: 0.0, zero: 0.0, big: 0.0, n: 0, bits: 0u16 },
 }
 
 let h = i.x as f16
@@ -62,8 +62,8 @@ print(w.to_le_bytes().read_bf16_le(0))
 // From JSON.
 struct Weights { a: f16, b: bf16 }
 match Weights::decode("{\"a\": 0.1, \"b\": 0.1}") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }
 
 // The smallest `f16`, written as JavaScript writes the double it is.

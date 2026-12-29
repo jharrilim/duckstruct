@@ -11,10 +11,10 @@ f tell(e: FileError) = match e { FileError::Odd { why } => why, FileError::NotFo
 for e in [FileError::Odd { why: "odd" }, FileError::NotFound] { print(tell(e)) }
 print(NetError { port: 80 }.port)
 for path in ["no/such/file.txt", "nor/this.txt"] {
-  print(match read(path).await { Result::Ok { value } => value, Result::Err { error } => error.message() })
-  print(match sync read(path) { Result::Ok { value } => value, Result::Err { error } => error.message() })
+  print(match read(path).await { Result::Ok(value) => value, Result::Err(error) => error.message() })
+  print(match sync read(path) { Result::Ok(value) => value, Result::Err(error) => error.message() })
 }
 print(match (Client {}).get("ftp://example.com").await {
-  Result::Ok { value } => "a response",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "a response",
+  Result::Err(error) => error.message(),
 })

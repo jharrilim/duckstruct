@@ -17,12 +17,12 @@ print(page.text().await?.length() > 100)
 
 // One that doesn't work: a server that isn't there, and a page that isn't JSON.
 match window.fetch("http://nowhere.example/").await {
-  Result::Ok { value } => print(value.status),
-  Result::Err { error } => print("${error.name}: ${error.message()}"),
+  Result::Ok(value) => print(value.status),
+  Result::Err(error) => print("${error.name}: ${error.message()}"),
 }
 match window.fetch(".").await?.json().await {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.name),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.name),
 }
 
 // Options are an object, with names in snake_case.
@@ -55,11 +55,11 @@ if data is object { print(data.name) }
 
 // A method that throws stops the program, unless it's asked not to.
 match attempt(f() = document.query_selector("a[")) {
-  Result::Ok { value } => print(value is Option::Some),
-  Result::Err { error } => print(error.name),
+  Result::Ok(value) => print(value is Option::Some),
+  Result::Err(error) => print(error.name),
 }
 print(match attempt(f() = URL::new("https://a.example/b?c=d").search) {
-  Result::Ok { value } => value,
+  Result::Ok(value) => value,
   _ => "",
 })
 for (name, value) in URL::new("https://a.example/b?c=d&e=f").search_params {
@@ -71,8 +71,8 @@ let stop = AbortController::new()
 let waiting = window.fetch(".", { signal: stop.signal })
 stop.abort()
 match waiting.await {
-  Result::Ok { value } => print(value.ok),
-  Result::Err { error } => print(error.name),
+  Result::Ok(value) => print(value.ok),
+  Result::Err(error) => print(error.name),
 }
 
 // Bytes, both ways.

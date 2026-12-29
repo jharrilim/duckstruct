@@ -10,7 +10,7 @@ use sample::{ Sample }
 use time::{ monotonic }
 
 f number(text: string): i32 = match text.to_number() {
-  Option::Some { value } => value as i32,
+  Option::Some(value) => value as i32,
   Option::None => 0,
 }
 
@@ -61,12 +61,12 @@ print("found ${found} of ${queries.length() * 10}")
 
 let start = monotonic()
 match disk::save(built, path).await {
-  Result::Ok { value } => print("ms save ${monotonic() - start}"),
-  Result::Err { error } => print(error),
+  Result::Ok(value) => print("ms save ${monotonic() - start}"),
+  Result::Err(error) => print(error),
 }
 let start = monotonic()
 match disk::load(path).await {
-  Result::Ok { value: Option::Some { value } } => {
+  Result::Ok(Option::Some(value)) => {
     print("ms load ${monotonic() - start}")
     print("vectors ${index::count(value)}")
   },

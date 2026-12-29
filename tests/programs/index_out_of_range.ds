@@ -4,8 +4,8 @@
 // 5, which the checker doesn't decode.
 struct Input { n: number }
 let n = match Input::decode("{\"n\": 5}") {
-  Result::Ok { value } => value.n,
-  Result::Err { error } => 4,
+  Result::Ok(value) => value.n,
+  Result::Err(error) => 4,
 }
 let xs = [1, 2, 3]
 print(xs[n - 4])

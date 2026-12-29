@@ -7,5 +7,5 @@ pub f encode(data: string | bytes, url: boolean = false, padding: boolean = true
 // The bytes `text` encodes, as a string or as bytes (which can only be ASCII).
 pub f decode(text: string | bytes, url: boolean = false): Result<bytes, Base64Error> = {
   let fast = __b64_decode(text, url)
-  if fast.length() > 0 { Result::Ok { value: fast } } else { __decode(text, url) }
+  if fast.length() > 0 { Result::Ok(fast) } else { __decode(text, url) }
 }

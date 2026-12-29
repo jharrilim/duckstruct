@@ -18,8 +18,8 @@ f describe(text) = match text {
 }
 
 f kind(path) = match load(path).await {
-  Result::Ok { value } => describe(value),
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => describe(value),
+  Result::Err(error) => error.message(),
 }
 
 write("a.txt", "  hello  ").await?
@@ -35,8 +35,8 @@ print(await kind("b.txt"))
 print(await kind("missing.txt"))
 print((sync load("b.txt"))?)
 print(match sync read("missing.txt") {
-  Result::Ok { value } => "read " + value,
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "read " + value,
+  Result::Err(error) => error.message(),
 })
 let shout = f (path) = load(path).await? + "!"
 print(shout("a.txt").await?)

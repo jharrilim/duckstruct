@@ -4,7 +4,7 @@ use http::{ Response, send, text }
 use web
 
 pub f file(path: string): Response = match web::file(path) {
-  Option::Some { value } => send(200, value.body, value.kind),
+  Option::Some(value) => send(200, value.body, value.kind),
   Option::None => text(404, "there's no ${path}"),
 }
 

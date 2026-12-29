@@ -75,7 +75,7 @@ f __mp3(data: bytes): Result<Sound, AudioError> = {
     let size = 2 * channels
     let from = if is_tag && skip * size < pcm.length() { skip * size } else { 0 }
     let to = if end > skip && (end as f64) * (size as f64) < (pcm.length() as f64) { end * size } else { pcm.length() }
-    if pcm.length() == 0 { __bad("it has no samples") } else { Result::Ok { value: Sound { rate, channels, pcm: pcm.slice(from, to) } } }
+    if pcm.length() == 0 { __bad("it has no samples") } else { Result::Ok(Sound { rate, channels, pcm: pcm.slice(from, to) }) }
   }
 }
 

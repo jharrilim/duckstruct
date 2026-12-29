@@ -2,7 +2,7 @@
 0 a
 1 b
 2 c
-(2, Result::Ok { value: 7 }, Result::Err { error: BrowserError { name: "RangeError", message: "a dry pond" } })
+(2, Result::Ok(7), Result::Err(BrowserError { name: "RangeError", message: "a dry pond" }))
 (3, "hello them")
 ("a pond of 3", "no pond")
 (3, 9)

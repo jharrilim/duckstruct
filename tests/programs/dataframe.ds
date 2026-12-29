@@ -4,7 +4,7 @@ use dataframe::{ DataFrame, DataFrameError, Column, Kind }
 struct Input { names: [string], ages: [i64], scores: [Option<f64>] }
 let input = Input::decode("{\"names\": [\"Daisy\", \"Dönald\", \"\", \"a\\tb\\nc\\\\\", \"a name that is rather longer than forty characters are\"], \"ages\": [3, -12, 0, 41, 7], \"scores\": [1.5, null, 0, null, -22.25]}")?
 
-f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+f why(r) = match r { Result::Ok(value) => "ok", Result::Err(error) => error.message() }
 
 let ducks = DataFrame::new([
   ("name", Column::strings(input.names)),

@@ -4,8 +4,8 @@ struct E { r: string }
 enum Tree { Leaf { n: i32 }, Fork { left: Tree, right: Tree } }
 impl Tree {
   f total(self): Result<i32, E> = match self { Tree::Leaf { n } => self.checked(n)?, Tree::Fork { left, right } => left.total()? + right.total()? }
-  f checked(self, n: i32): Result<i32, E> = if n < 0 { Result::Err { error: E { r: "below 0" } } } else { Result::Ok { value: n } }
-  f first(self): Option<i32> = match self { Tree::Leaf { n } => if n == 0 { Option::None } else { Option::Some { value: n } }, Tree::Fork { left, right } => left.first() }
+  f checked(self, n: i32): Result<i32, E> = if n < 0 { Result::Err(E { r: "below 0" }) } else { Result::Ok(n) }
+  f first(self): Option<i32> = match self { Tree::Leaf { n } => if n == 0 { Option::None } else { Option::Some(n) }, Tree::Fork { left, right } => left.first() }
   f next(self): Option<i32> = self.first()? + 1
 }
 let t = Tree::Fork { left: Tree::Leaf { n: 3 }, right: Tree::Leaf { n: 4 } }
@@ -15,7 +15,7 @@ print(t.next())
 print(Tree::Leaf { n: 0 }.next())
 struct Held<T> { x: T }
 impl Held {
-  f a(self): Result<i32, E> = Result::Ok { value: 1 }
+  f a(self): Result<i32, E> = Result::Ok(1)
   f b(self): Result<i32, E> = self.a()? + 1
 }
 print(Held { x: 1 }.b())

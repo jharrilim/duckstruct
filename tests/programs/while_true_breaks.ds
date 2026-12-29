@@ -3,8 +3,8 @@
 // condition can be false gives its state, or a `break`'s value.
 struct Input { start: number, limit: number }
 let input = match Input::decode("{\"start\": 1, \"limit\": 100}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { start: 1, limit: 100 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { start: 1, limit: 100 },
 }
 
 let found: string = while true |input.start| |n| { if n > 40 { break "passed 40 at " + n }; n * 3 }

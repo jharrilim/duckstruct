@@ -7,7 +7,7 @@ use json::{ Json, stringify }
 struct Input { none: string }
 
 // Read when it runs, so the checker can't work out what the texts are.
-let input = match Input::decode("{\"none\": \"\"}") { Result::Ok { value } => value, Result::Err { error } => Input { none: "" } }
+let input = match Input::decode("{\"none\": \"\"}") { Result::Ok(value) => value, Result::Err(error) => Input { none: "" } }
 let none = input.none
 
 // Each document read, written, and read back the same.
@@ -46,15 +46,15 @@ let good = for text in [
 ] { text + none }
 for text in good {
   match yaml::parse(text) {
-    Result::Ok { value } => {
+    Result::Ok(value) => {
       print(stringify(value))
       let written = yaml::stringify(value)
       match yaml::parse(written) {
-        Result::Ok { value: again } => print(if stringify(again) == stringify(value) { "read back the same" } else { "read back as " + stringify(again) + " from:\n" + written }),
-        Result::Err { error } => print("can't read back: " + error.message() + "\n" + written),
+        Result::Ok(again) => print(if stringify(again) == stringify(value) { "read back the same" } else { "read back as " + stringify(again) + " from:\n" + written }),
+        Result::Err(error) => print("can't read back: " + error.message() + "\n" + written),
       }
     },
-    Result::Err { error } => print(error.message()),
+    Result::Err(error) => print(error.message()),
   }
 }
 
@@ -67,8 +67,8 @@ let alls = for text in [
 ] { text + none }
 for text in alls {
   match yaml::parse_all(text) {
-    Result::Ok { value } => print(stringify(Json::Array { items: value })),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(stringify(Json::Array { items: value })),
+    Result::Err(error) => print(error.message()),
   }
 }
 
@@ -109,8 +109,8 @@ let bad = for text in [
 ] { text + none }
 for text in bad {
   match yaml::parse(text) {
-    Result::Ok { value } => print("read: " + stringify(value)),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print("read: " + stringify(value)),
+    Result::Err(error) => print(error.message()),
   }
 }
 
@@ -127,15 +127,15 @@ let outs = for text in [
 ] { text + none }
 for text in outs {
   match json::parse(text) {
-    Result::Ok { value } => {
+    Result::Ok(value) => {
       let written = yaml::stringify(value)
       print(written + "--")
       match yaml::parse(written) {
-        Result::Ok { value: again } => if stringify(again) != stringify(value) { print("read back as " + stringify(again)) },
-        Result::Err { error } => print("can't read back: " + error.message()),
+        Result::Ok(again) => if stringify(again) != stringify(value) { print("read back as " + stringify(again)) },
+        Result::Err(error) => print("can't read back: " + error.message()),
       }
     },
-    Result::Err { error } => print(error.message()),
+    Result::Err(error) => print(error.message()),
   }
 }
 
@@ -144,9 +144,9 @@ struct Owner { name: string, since: i32 }
 struct Config { name: string, port: i32, debug: Option<boolean>, tags: [string], owner: Owner }
 let config = "name: duck\nport: 8080\ntags: [a, b]\nowner:\n  name: Tom\n  since: 2020\n" + none
 match yaml::parse(config) {
-  Result::Ok { value } => match Config::from_json(value) {
-    Result::Ok { value } => print(value),
-    Result::Err { error } => print(error.message()),
+  Result::Ok(value) => match Config::from_json(value) {
+    Result::Ok(value) => print(value),
+    Result::Err(error) => print(error.message()),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }

@@ -17,10 +17,10 @@ let all = [Named { name: "dot", shape: Shape::Dot }, Named { name: "box", shape:
 
 f first_of(name: string) = {
   let r = match all.find(f(n) = n.name == name) {
-    Option::Some { value } => value.shape.first(),
+    Option::Some(value) => value.shape.first(),
     Option::None => Option::None,
   }
-  match r { Option::Some { value } => value, Option::None => -1 }
+  match r { Option::Some(value) => value, Option::None => -1 }
 }
 
 print(first_of("box"))

@@ -17,8 +17,8 @@ f later(texts: [string], n: number): Task<Result<number, Error>> = {
   if P::decode(texts[n])?.n > 0 { later(texts, n + 1).await? } else { n }
 }
 f shown<T>(r: Result<T, Error>): string = match r {
-  Result::Ok { value } => "ok ${value}",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok ${value}",
+  Result::Err(error) => error.message(),
 }
 
 let good = ["{\"n\": 3}", "{\"n\": 2}", "{\"n\": 0}"]
@@ -37,8 +37,8 @@ print(shown(run(f(x): Result<number, Error> = { let p = P::decode(good[1])?; p.n
 f told(text: string) = { let p = P::decode(text)?; print(p.n) }
 for text in bad {
   match told(text) {
-    Result::Ok { value } => print("told"),
-    Result::Err { error } => print("couldn't"),
+    Result::Ok(value) => print("told"),
+    Result::Err(error) => print("couldn't"),
   }
 }
 

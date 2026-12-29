@@ -1,25 +1,25 @@
-Option::Some { value: 2 }
-(Result::Ok { value: { done: false, value: "a" } }, Result::Ok { value: { done: true, value: undefined } })
-Result::Ok { value: undefined }
+Option::Some(2)
+(Result::Ok({ done: false, value: "a" }), Result::Ok({ done: true, value: undefined }))
+Result::Ok(undefined)
 true
-Result::Ok { value: undefined }
+Result::Ok(undefined)
 4
-Result::Ok { value: { done: false, value: b"\x00\x00" } }
-Option::Some { value: 0 }
-Result::Ok { value: { done: false, value: b"\x01\x02\x03" } }
+Result::Ok({ done: false, value: b"\x00\x00" })
+Option::Some(0)
+Result::Ok({ done: false, value: b"\x01\x02\x03" })
 true
-Option::Some { value: 0 }
-(Result::Ok { value: { done: false, value: "one" } }, Result::Ok { value: { done: false, value: "end" } }, Result::Ok { value: { done: true, value: undefined } })
+Option::Some(0)
+(Result::Ok({ done: false, value: "one" }), Result::Ok({ done: false, value: "end" }), Result::Ok({ done: true, value: undefined }))
 true
-Result::Ok { value: { done: false, value: b"hi" } }
+Result::Ok({ done: false, value: b"hi" })
 false
 stopped: why not
-Result::Ok { value: undefined }
+Result::Ok(undefined)
 true
-Result::Ok { value: undefined }
+Result::Ok(undefined)
 true
 (9, 4)
-(true, Result::Ok { value: b"words" }, Result::Ok { value: "words" })
+(true, Result::Ok(b"words"), Result::Ok("words"))
 ["a=1", "b=2"]
 ("sha256-abc", "")
 asked
@@ -32,4 +32,4 @@ given up
 ended
 reading
 (3, 3)
-Option::Some { value: "abc" }
+Option::Some("abc")

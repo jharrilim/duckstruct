@@ -49,7 +49,8 @@ let point = Point::from_json(value)?      // from a `Json`
    would see.
 6. **Enums are tagged inside the object**: `{ "type": "Circle", "r": 1 }`, and a variant
    without fields may be just its name, `"Red"`. That's how hand-written JSON and
-   TypeScript usually write them, rather than `{ "Circle": { "r": 1 } }`.
+   TypeScript usually write them, rather than `{ "Circle": { "r": 1 } }`. Fields without
+   names go in `"value"` (see [tuple-structs.md](tuple-structs.md)).
 7. **Errors say where**: `JsonError` has a `path` (`points[2].x`), and `at` is -1 for an
    error in reading a value rather than parsing text. `message()` gives
    `expected a number at points[2].x`. One error type means `?` passes on either.

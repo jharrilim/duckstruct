@@ -3,8 +3,8 @@
 use json::{ parse, stringify }
 
 f show(text: string) = match parse(text) {
-  Result::Ok { value } => print(stringify(value)),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(stringify(value)),
+  Result::Err(error) => print(error.message()),
 }
 
 // The fast path.

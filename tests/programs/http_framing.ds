@@ -11,7 +11,7 @@ f say(listener: Listener, answer: string) = while true |0| |n| {
   let conn = listener.accept().await?
   let asked = while true |""| |line| {
     match conn.read_line().await? {
-      Option::Some { value } => if value == "" { break line } else { value },
+      Option::Some(value) => if value == "" { break line } else { value },
       Option::None => break line,
     }
   }

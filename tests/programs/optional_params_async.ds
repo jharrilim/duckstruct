@@ -5,8 +5,8 @@ use file::{ read }
 
 struct Input { n: number, text: string }
 let input = match Input::decode("{\"n\": 3, \"text\": \"duck\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, text: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, text: "" },
 }
 f tick(s: string): Task<string> {
   let nothing = read("no/such/file").await

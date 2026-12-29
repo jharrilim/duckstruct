@@ -23,12 +23,12 @@ print((
   PushManager::supported_content_encodings.contains("aes128gcm"),
 ))
 print(match await push.permission_state({ user_visible_only: true }) {
-  Result::Ok { value } => value != "granted",
+  Result::Ok(value) => value != "granted",
   Result::Err => true,
 })
 print((Notification::permission != "granted", (await ours.get_notifications())?.length()))
 print(match await ours.show_notification("no") {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   _ => "shown",
 })
 

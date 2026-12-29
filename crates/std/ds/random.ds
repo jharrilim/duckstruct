@@ -52,7 +52,7 @@ pub f float(): f64 = {
 
 // A random element of `xs`, or `None` when it's empty.
 pub f choice<T>(xs: [T]): Option<T> =
-  if xs.length() == 0 { Option::None } else { Option::Some { value: xs[int(0, xs.length())] } }
+  if xs.length() == 0 { Option::None } else { Option::Some(xs[int(0, xs.length())]) }
 
 // `xs`'s elements in a random order, each order as likely. Fisher-Yates on the positions,
 // from the last down: `moved` holds the positions that changed.

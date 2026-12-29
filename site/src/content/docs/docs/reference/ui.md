@@ -368,8 +368,8 @@ let (ui, file) = ui.begin_row().menu("File", ["Open", "Save", "Quit"])
 let (ui, edit) = ui.menu("Edit", ["Undo", "Redo"])
 let ui = ui.end_row()
 match file {
-  Option::Some { value: "Quit" } => { win.close() },
-  Option::Some { value: "Save" } => { save(app) },
+  Option::Some("Quit") => { win.close() },
+  Option::Some("Save") => { save(app) },
   _ => {},
 }
 ```

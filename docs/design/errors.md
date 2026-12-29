@@ -15,8 +15,8 @@ gives `""`, which can't be told apart from an empty file.
 - **`Result<T, E>` and `Option<T>` are ordinary generic enums** in the standard library:
 
   ```duckstruct
-  enum Result<T, E> { Ok { value: T }, Err { error: E } }
-  enum Option<T> { Some { value: T }, None }
+  enum Result<T, E> { Ok(T), Err(E) }
+  enum Option<T> { Some(T), None }
   ```
 
   Wrapping the success value (rather than returning a union like `string | FileError`)
@@ -116,8 +116,7 @@ their results directly now needs `?` or a `match`.
 - Two fixes found on the way: a module's private functions are now emitted in its
   JavaScript (they were left out), and a call is async because its function is, not
   because an argument awaits (`show(read(p).await)` was typed as a task).
-- Since then, a part of a pattern can name a type (`Result::Err { error:
-  FileError::NotFound { path } }`), and the checker counts such cases toward covering
+- Since then, a part of a pattern can name a type (`Result::Err(FileError::NotFound { path })`), and the checker counts such cases toward covering
   the value: a `match` of `Ok` and each `FileError` variant needs no other case.
 
 ## Steps

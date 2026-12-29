@@ -267,7 +267,7 @@ typedef struct done {
 } done;
 
 /* Something for a loop's inbox. It's the start of whatever it's about, and `thread.c`, `channel.c`,
- * `files.c`, `crypto.c` and `io.rs` know what's in it. */
+ * `files.c`, `crypto.c`, `hid.c`, `usb.c` and `io.rs` know what's in it. */
 typedef struct letter {
   struct letter *next;
   void (*run)(struct letter *);  /* a helper's: does the work, on the helper's thread */
@@ -292,7 +292,7 @@ typedef struct {
   letter *head, *tail;
   int started;
 } helper;
-enum { LOOKUPS, FILES, HASHES, READS, HELPERS };
+enum { LOOKUPS, FILES, HASHES, READS, DEVICES, HELPERS };
 
 /* A name lookup for the helper thread. */
 enum lookup_for { FOR_CONNECT, FOR_CONNECT_TLS, FOR_LISTEN, FOR_LOOKUP, FOR_BIND };
@@ -318,6 +318,16 @@ void ds_process_drop(void *task);
 #ifdef DS_FILES
 /* Folders and paths (`files.c`): giving up on a task a job has. */
 void ds_files_drop(void *task);
+#endif
+
+#ifdef DS_HID
+/* Input devices (`hid.c`): the same, for its jobs and its reads. */
+void ds_hid_drop(void *task);
+#endif
+
+#ifdef DS_USB
+/* USB devices (`usb.c`): the same. */
+void ds_usb_drop(void *task);
 #endif
 
 #ifdef DS_CRYPTO
@@ -2605,8 +2615,8 @@ void ds_net_done(void *task, int ok) { ready(task, ok, 0, NULL, 0, ""); }
  * over. */
 void ds_net_release(void) { pending--; }
 
-#if defined(DS_FILES) || defined(DS_CRYPTO)
-/* For `files.c` and `crypto.c`: the same, with a number, a copy of `len` bytes at `data` (which may be
+#if defined(DS_FILES) || defined(DS_CRYPTO) || defined(DS_HID) || defined(DS_USB)
+/* For `files.c`, `crypto.c`, `hid.c` and `usb.c`: the same, with a number, a copy of `len` bytes at `data` (which may be
  * NULL when there are none), and a copy of `text`. */
 void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_t len,
                           const char *text) {
@@ -2740,6 +2750,12 @@ void ds_net_drop(void *task) {
 #endif
 #ifdef DS_CRYPTO
   ds_crypto_drop(task);
+#endif
+#ifdef DS_HID
+  ds_hid_drop(task);
+#endif
+#ifdef DS_USB
+  ds_usb_drop(task);
 #endif
 #ifdef DS_CHANNELS
   if (ds_chan_drop(task)) fail(task, "");

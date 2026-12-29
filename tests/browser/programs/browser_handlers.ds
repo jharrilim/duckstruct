@@ -15,7 +15,7 @@ print(el.onclick is Option::Some)
 el.onclick = Option::None
 el.click()
 print(el.onclick is Option::Some)
-el.onclick = Option::Some { value: told }
+el.onclick = Option::Some(told)
 el.click()
 
 // A constant has the name it has in JavaScript.

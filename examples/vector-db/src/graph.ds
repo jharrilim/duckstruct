@@ -103,14 +103,14 @@ pub f search(
   most: i32,
   is_wanted: f(i32): boolean,
 ): Option<[Match]> = if graph.layers.length() == 0 {
-  Option::Some { value: [] }
+  Option::Some([])
 } else {
   let start = descended(graph, vectors, query, 0)
   let walk = walked(graph.layers[0], graph.same, vectors, query, start, width, most, is_wanted)
   if goes_on(walk, width) {
     Option::None
   } else {
-    Option::Some { value: best_first(walk.best) }
+    Option::Some(best_first(walk.best))
   }
 }
 
@@ -255,7 +255,7 @@ f found_of(vectors: Rows<f32>, queries: [[f32]], is_wanted: f(i32): boolean): i3
     let nearest = exact::search(vectors, query, 10, is_wanted)
     let most = vectors.length()
     let found = match search(graph, vectors, query, 50, most, is_wanted) {
-      Option::Some { value } => value.slice(0, 10),
+      Option::Some(value) => value.slice(0, 10),
       Option::None => [],
     }
     sum + found.count(f(one) = nearest.contains(one))
@@ -276,7 +276,7 @@ test "finds as many as it's asked for of the same vector" {
   let vectors = rows(for at in 0..400 { sample::vector(made, if at % 2 == 0 { 0 } else { at }) })
   let found = search(of(vectors), vectors, vectors.row(0), 200, 400, any)
   assert(match found {
-    Option::Some { value } => value.count(f(one) = one.place % 2 == 0) == 200,
+    Option::Some(value) => value.count(f(one) = one.place % 2 == 0) == 200,
     Option::None => false,
   })
 }

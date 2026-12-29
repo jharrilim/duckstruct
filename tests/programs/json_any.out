@@ -15,7 +15,7 @@ true
 {}
 {"first":"a","second":[1]}
 {"label":"r","kids":[{"label":"k","kids":[]}]}
-{"type":"Err","error":"bad"}
+{"type":"Err","value":"bad"}
 ["a",1]
 ["tab\there","nul\u0001\u001f"]
 1

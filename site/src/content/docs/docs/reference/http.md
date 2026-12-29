@@ -151,7 +151,7 @@ let serving = Server {}
 
 let raw = Client { base: "http://" + listener.address(), decompress: false }
 let res = raw.with_header("accept-encoding", "gzip").get("/").await?
-print(res.header("content-encoding"))   // Option::Some { value: "gzip" }
+print(res.header("content-encoding"))   // Option::Some("gzip")
 print(res.body.length())                // 52
 listener.close()
 ```
@@ -434,7 +434,7 @@ let said = with let res = (client.open("GET", "/words").await?) {
   print(res.status)   // 200
   while true |""| |text| {
     match res.next_event().await? {
-      Option::Some { value } => if text == "" { value.data } else { text + " " + value.data },
+      Option::Some(value) => if text == "" { value.data } else { text + " " + value.data },
       Option::None => break text,
     }
   }
@@ -602,9 +602,9 @@ let silent = listen("127.0.0.1:0").await?
 
 let hasty = Client { timeout: 100 }
 match hasty.get("http://" + silent.address()).await {
-  Result::Ok { value } => print(value.status),
-  Result::Err { error: HttpError::Network { error: NetError::TimedOut { address } } } => print("too slow"),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.status),
+  Result::Err(HttpError::Network { error: NetError::TimedOut { address } }) => print("too slow"),
+  Result::Err(error) => print(error.message()),
 }   // too slow
 silent.close()
 ```
@@ -696,7 +696,7 @@ let req = Request {
   method: "GET", target: "/", path: "/", query: [], body: b"", params: [], remote: "",
   headers: [Pair { name: "cookie", value: "theme=dark; lang=en" }],
 }
-print(req.cookie("lang"))            // Option::Some { value: "en" }
+print(req.cookie("lang"))            // Option::Some("en")
 print(req.cookies().length())        // 2
 ```
 
@@ -1082,12 +1082,12 @@ let server = Server {}
 f ask(path: string) {
   let req = Request { method: "GET", target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
   match server.handler()(req).await {
-    Result::Ok { value } => print(value.header("access-control-allow-origin")),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value.header("access-control-allow-origin")),
+    Result::Err(error) => print(error.message()),
   }
 }
-ask("/").await         // Option::Some { value: "*" }
-ask("/nowhere").await  // Option::Some { value: "*" }
+ask("/").await         // Option::Some("*")
+ask("/nowhere").await  // Option::Some("*")
 ```
 
 #### `Server.delete`
@@ -1206,7 +1206,7 @@ use http::{ Server, text, Request, Pair }
 f signed_in(req: Request) =
   if !req.path.starts_with("/admin") { req }
   else match req.header("authorization") {
-    Option::Some { value } => req,
+    Option::Some(value) => req,
     Option::None => text(401, "sign in"),
   }
 
@@ -1217,8 +1217,8 @@ let server = Server {}
 f status(headers: [Pair]) {
   let req = Request { method: "GET", target: "/admin", path: "/admin", query: [], headers, body: b"", params: [], remote: "test" }
   match server.handler()(req).await {
-    Result::Ok { value } => print(value.status),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value.status),
+    Result::Err(error) => print(error.message()),
   }
 }
 status([]).await                                                // 401
@@ -1414,8 +1414,8 @@ let req = Request {
   query: [], headers: [], body: b"", params: [], remote: "test",
 }
 match server.handler()(req).await {
-  Result::Ok { value } => print(value.status),
-  Result::Err { error } => print("error: " + error.message()),   // error: file not found: notes/today.txt
+  Result::Ok(value) => print(value.status),
+  Result::Err(error) => print("error: " + error.message()),   // error: file not found: notes/today.txt
 }
 ```
 
@@ -1446,8 +1446,8 @@ let server = Server {}
 f status(method: string, path: string) {
   let req = Request { method, target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
   match server.handler()(req).await {
-    Result::Ok { value } => print(method + " " + path + ": " + value.status + " " + value.body.to_text_lossy()),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(method + " " + path + ": " + value.status + " " + value.body.to_text_lossy()),
+    Result::Err(error) => print(error.message()),
   }
 }
 status("GET", "/users/7").await        // GET /users/7: 200 user 7
@@ -1472,15 +1472,15 @@ use http::{ Server, Client, text, Request, Response }
 use net::{ listen }
 
 let upload = f (req: Request): Response = match req.multipart() {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let files = value.length()
     text(200, "got ${files} parts, the first named ${value[0].name}")
   },
-  Result::Err { error } => text(400, error.message()),
+  Result::Err(error) => text(400, error.message()),
 }
 let login = f (req: Request): Response = match req.form() {
-  Result::Ok { value } => text(200, "fields: " + (for p in value { p.name }).join(", ")),
-  Result::Err { error } => text(400, error.message()),
+  Result::Ok(value) => text(200, "fields: " + (for p in value { p.name }).join(", ")),
+  Result::Err(error) => text(400, error.message()),
 }
 
 let listener = listen("127.0.0.1:0").await?
@@ -1608,8 +1608,8 @@ use http::{ Client }
 
 let github = Client { base: "https://api.github.com" }.with_header("user-agent", "ducks")
 match github.get("/zen").await {
-  Result::Ok { value } => print(value.status),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.status),
+  Result::Err(error) => print(error.message()),
 }
 ```
 

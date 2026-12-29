@@ -19,6 +19,7 @@ Duckstruct.Lib.Window =
   (function () {
     var KEY_DOWN = 1, KEY_UP = 2, TEXT = 3, POINTER_MOVED = 4, POINTER_DOWN = 5, POINTER_UP = 6, SCROLL = 7;
     var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12, COMPOSING = 13, ASKED = 14, PREFERENCES_CHANGED = 15;
+    var PAD_CONNECTED = 16, PAD_DISCONNECTED = 17, PAD_DOWN = 18, PAD_UP = 19, PAD_MOVED = 20;
     // The pointer's shapes, in SDL's order, by CSS's names.
     var CURSORS = ["default", "text", "wait", "crosshair", "progress", "nwse-resize", "nesw-resize", "ew-resize", "ns-resize", "move", "not-allowed", "pointer"];
 
@@ -45,6 +46,9 @@ Duckstruct.Lib.Window =
         latest: size,
         preferred: [0, 0, 1],
         latestPreferred: [0, 0, 1],
+        // By their numbers, from 1.
+        pads: [],
+        latestPads: [],
         shown: null,
         copied: "",
         described: "",
@@ -120,6 +124,101 @@ Duckstruct.Lib.Window =
       }
       if (e.shiftKey && e.key === "Insert") return false;
       return !typesText && !/^(F5|F11|F12|Dead|Unidentified)$/.test(e.key);
+    }
+
+    // ---- Gamepads ----
+
+    // As window.c has them: a gamepad's number, its buttons (a bit for each) and its axes. The browser's list is only as it was
+    // when it was asked for, and has no events for buttons.
+    var PADS = 16, BUTTONS = 30, AXES = 6, LEFT_TRIGGER = 28, REST = 0.15;
+    // SDL's number for each of the browser's buttons, when it knows which is which. Those after these have no names.
+    var STANDARD = [0, 1, 2, 3, 9, 10, LEFT_TRIGGER, LEFT_TRIGGER + 1, 4, 6, 7, 8, 11, 12, 13, 14, 5, 15, 16, 17, 18, 19];
+
+    function atRest() {
+      return { held: 0, axes: [0, 0, 0, 0, 0, 0] };
+    }
+    function pressPad(s, i, button, down) {
+      var pad = s.latestPads[i];
+      if (down === !!((pad.held >> button) & 1)) return;
+      pad.held ^= 1 << button;
+      put(s, down ? PAD_DOWN : PAD_UP, [i + 1, button]);
+    }
+    function tellPad(s, i, now) {
+      for (var b = 0; b < BUTTONS; b++) pressPad(s, i, b, !!((now.held >> b) & 1));
+      var was = s.latestPads[i].axes;
+      for (var a = 0; a < AXES; a++) {
+        if (now.axes[a] === was[a]) continue;
+        was[a] = now.axes[a];
+        put(s, PAD_MOVED, [i + 1, a, now.axes[a]]);
+      }
+    }
+    // No stick comes back to just the middle: near it is the middle, and what's left goes from there to 1.
+    function settled(x, y) {
+      var far = Math.sqrt(x * x + y * y);
+      var to = far > REST ? Math.min(1, (far - REST) / (1 - REST)) : 0;
+      return to > 0 ? [(x * to) / far, (y * to) / far] : [0, 0];
+    }
+    function readPad(pad, held) {
+      var trigger = function (n) {
+        return pad.buttons[n] ? pad.buttons[n].value : 0;
+      };
+      var axes = settled(pad.axes[0] || 0, pad.axes[1] || 0).concat(settled(pad.axes[2] || 0, pad.axes[3] || 0), trigger(6), trigger(7));
+      var now = 0;
+      STANDARD.forEach(function (button, n) {
+        var bit = 1 << button;
+        var isDown = n === 6 || n === 7 ? trigger(n) >= (held & bit ? 0.4 : 0.5) : pad.buttons[n] && pad.buttons[n].pressed;
+        if (isDown) now |= bit;
+      });
+      return { held: now, axes: axes };
+    }
+    // Whether what's done with them is for this window: it has the keyboard, or the page does and no other window in it.
+    function hasPads(s) {
+      if (!document.hasFocus()) return false;
+      if (isFocused(s)) return true;
+      return !Array.from(windows.values()).some(function (other) {
+        return other.canvas && isFocused(other);
+      });
+    }
+    function connected() {
+      try {
+        return navigator.getGamepads ? navigator.getGamepads() : [];
+      } catch (e) {
+        // (The page that this one is in doesn't let it.)
+        return [];
+      }
+    }
+    function tellPads(s) {
+      var all = connected();
+      for (var i = 0; i < PADS; i++) {
+        var pad = all[i];
+        // One that the browser doesn't know can have its buttons in any order.
+        if (!pad || !pad.connected || pad.mapping !== "standard") pad = null;
+        var was = s.latestPads[i];
+        if (was && (!pad || was.name !== pad.id)) {
+          tellPad(s, i, atRest());
+          put(s, PAD_DISCONNECTED, [i + 1]);
+          was = s.latestPads[i] = undefined;
+        }
+        if (!pad) continue;
+        if (!was) {
+          was = s.latestPads[i] = Object.assign(atRest(), { name: pad.id });
+          put(s, PAD_CONNECTED, [i + 1], { text: pad.id });
+        }
+        tellPad(s, i, hasPads(s) ? readPad(pad, was.held) : atRest());
+      }
+    }
+    // Keeps `pads` as they are after `e`.
+    function holdPad(s, e) {
+      var i = e.fields[0] - 1;
+      if (!(i >= 0 && i < PADS)) return;
+      if (e.kind === PAD_CONNECTED) s.pads[i] = Object.assign(atRest(), { name: e.text });
+      else if (e.kind === PAD_DISCONNECTED) s.pads[i] = undefined;
+      var pad = s.pads[i];
+      var part = e.fields[1];
+      if (!pad || !(part >= 0)) return;
+      if (e.kind === PAD_MOVED && part < AXES) pad.axes[part] = e.fields[2];
+      else if (e.kind === PAD_DOWN && part < BUTTONS) pad.held |= 1 << part;
+      else if (e.kind === PAD_UP && part < BUTTONS) pad.held &= ~(1 << part);
     }
 
     // ---- How the user has their system set ----
@@ -820,6 +919,7 @@ Duckstruct.Lib.Window =
       if (s.canvas) {
         var now = preferences(s);
         if (now.join() !== s.latestPreferred.join()) put(s, PREFERENCES_CHANGED, (s.latestPreferred = now));
+        tellPads(s);
       }
       return s.queue.length;
     }
@@ -836,6 +936,7 @@ Duckstruct.Lib.Window =
       }
       if (e.kind === FOCUS && !e.fields[0]) s.down.clear();
       if (e.kind === PREFERENCES_CHANGED) s.preferred = e.fields;
+      if (e.kind >= PAD_CONNECTED && e.kind <= PAD_MOVED) holdPad(s, e);
       if (e.size) s.size = e.size;
       else if (e.kind === RESIZED) s.size = sized(e.fields[0], e.fields[1], s.size.scale);
       else if (e.kind === RESCALED) s.size = sized(s.size.w, s.size.h, e.fields[0]);
@@ -1039,6 +1140,32 @@ Duckstruct.Lib.Window =
       },
       system: function () {
         return 0;
+      },
+      pad: function (handle, which, part) {
+        var s = windows.get(handle);
+        var pad = s && s.pads[which - 1];
+        if (!pad) return 0;
+        return part === 0 ? 1 : part === 1 ? pad.held : pad.axes[part - 2] || 0;
+      },
+      pad_name: function (handle, which) {
+        var s = windows.get(handle);
+        var pad = s && s.pads[which - 1];
+        return pad ? pad.name : "";
+      },
+      rumble: function (handle, which, strong, weak, ms) {
+        var s = windows.get(handle);
+        if (!s || !s.pads[which - 1]) return 0;
+        if (!s.canvas) return 1;
+        var pad = connected()[which - 1];
+        var motors = pad && pad.vibrationActuator;
+        if (!motors || !motors.playEffect) return 0;
+        var part = function (n, most) {
+          return n > 0 ? Math.min(n, most) : 0;
+        };
+        // (No browser does it for longer than 5 seconds.)
+        var how = { startDelay: 0, duration: part(ms, 5000), strongMagnitude: part(strong, 1), weakMagnitude: part(weak, 1) };
+        motors.playEffect("dual-rumble", how).catch(function () {});
+        return 1;
       },
       size: function (handle, which) {
         var s = windows.get(handle);

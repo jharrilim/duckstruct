@@ -20,7 +20,7 @@ impl MediaTypeParts for MediaType {
   f param(self, name: string): Option<string> = {
     let lower = name.to_lowercase()
     match self.params.find(f (p: Pair) = p.name == lower) {
-      Option::Some { value } => Option::Some { value: value.value },
+      Option::Some(value) => Option::Some(value.value),
       Option::None => Option::None,
     }
   }
@@ -183,13 +183,13 @@ f __media(cs: [string], start: number): Result<Parsed, MimeError> = {
   let i = __skip(cs, start)
   let type_end = __token_end(cs, i)
   let sub_end = if type_end < n && cs[type_end] == "/" { __token_end(cs, type_end + 1) } else { type_end }
-  if type_end == i { Result::Err { error: __error("no media type", cs, i) } }
-  else if type_end >= n || cs[type_end] != "/" { Result::Err { error: __error("no `/` after the type", cs, type_end) } }
-  else if sub_end == type_end + 1 { Result::Err { error: __error("no subtype", cs, sub_end) } }
+  if type_end == i { Result::Err(__error("no media type", cs, i)) }
+  else if type_end >= n || cs[type_end] != "/" { Result::Err(__error("no `/` after the type", cs, type_end)) }
+  else if sub_end == type_end + 1 { Result::Err(__error("no subtype", cs, sub_end)) }
   else {
     let scan = __params(cs, sub_end)
-    if scan.problem != "" { Result::Err { error: __error(scan.problem, cs, scan.at) } }
-    else { Result::Ok { value: Parsed { media: MediaType { kind: __text(cs, i, sub_end).to_lowercase(), params: scan.params }, end: scan.at } } }
+    if scan.problem != "" { Result::Err(__error(scan.problem, cs, scan.at)) }
+    else { Result::Ok(Parsed { media: MediaType { kind: __text(cs, i, sub_end).to_lowercase(), params: scan.params }, end: scan.at }) }
   }
 }
 
@@ -217,10 +217,10 @@ pub f __token_params(text: string): Result<MediaType, MimeError> = {
   let i = __skip(cs, 0)
   let end = __token_end(cs, i)
   let scan = __params(cs, end)
-  if end == i { Result::Err { error: __error("no value", cs, i) } }
-  else if scan.problem != "" { Result::Err { error: __error(scan.problem, cs, scan.at) } }
-  else if scan.at < cs.length() { Result::Err { error: __error("more than one value", cs, scan.at) } }
-  else { Result::Ok { value: MediaType { kind: __text(cs, i, end).to_lowercase(), params: scan.params } } }
+  if end == i { Result::Err(__error("no value", cs, i)) }
+  else if scan.problem != "" { Result::Err(__error(scan.problem, cs, scan.at)) }
+  else if scan.at < cs.length() { Result::Err(__error("more than one value", cs, scan.at)) }
+  else { Result::Ok(MediaType { kind: __text(cs, i, end).to_lowercase(), params: scan.params }) }
 }
 
 // The parameter at `k`, after `params`: where parsing goes on from, or the problem.
@@ -253,10 +253,10 @@ f __quoted_at(cs: [string], i: number): Quoted =
 pub f parse(text: string): Result<MediaType, MimeError> = {
   let cs = text.chars()
   match __media(cs, 0) {
-    Result::Ok { value } =>
-      if value.end < cs.length() { Result::Err { error: __error("more than one media type", cs, value.end) } }
-      else { Result::Ok { value: value.media } },
-    Result::Err { error } => Result::Err { error },
+    Result::Ok(value) =>
+      if value.end < cs.length() { Result::Err(__error("more than one media type", cs, value.end)) }
+      else { Result::Ok(value.media) },
+    Result::Err(error) => Result::Err(error),
   }
 }
 
@@ -272,13 +272,13 @@ pub f parse_list(text: string): Result<[MediaType], MimeError> = {
     else if cs[j] == "," { Listing { at: j + 1, list: l.list, error: Option::None } }
     else {
       match __media(cs, j) {
-        Result::Ok { value } => Listing { at: value.end, list: l.list.push(value.media), error: Option::None },
-        Result::Err { error } => break Listing { at: j, list: l.list, error: Option::Some { value: error } },
+        Result::Ok(value) => Listing { at: value.end, list: l.list.push(value.media), error: Option::None },
+        Result::Err(error) => break Listing { at: j, list: l.list, error: Option::Some(error) },
       }
     }
   }
   match done.error {
-    Option::Some { value } => Result::Err { error: value },
-    Option::None => Result::Ok { value: done.list },
+    Option::Some(value) => Result::Err(value),
+    Option::None => Result::Ok(done.list),
   }
 }

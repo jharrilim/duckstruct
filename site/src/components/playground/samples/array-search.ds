@@ -8,7 +8,7 @@ print(scores.all(passed))
 
 // `find` and `position` give an `Option`: `Some` with a value, or `None`.
 f show(found) = match found {
-  Option::Some { value } => "found " + value,
+  Option::Some(value) => "found " + value,
   Option::None => "none",
 }
 

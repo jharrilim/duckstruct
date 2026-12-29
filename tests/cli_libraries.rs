@@ -63,11 +63,11 @@ fn project(dir: &Path, libraries: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 const MOOFILE_OUTPUT: &str = "a collection needs a name, not ``
-Result::Ok { value: true }
-Result::Ok { value: true }
+Result::Ok(true)
+Result::Ok(true)
 there's already a document at `mallard`
 2
-Option::Some { value: \"blue wing\" }
+Option::Some(\"blue wing\")
 Option::None
 ";
 
@@ -190,7 +190,7 @@ print(filled.c)
 print(filled.inside)
 print(filled.tag.to_bytes().to_text_lossy())
 print(filled.d)
-print(match filled.name { Option::Some { value } => unsafe { value.text() }, Option::None => "NULL" })
+print(match filled.name { Option::Some(value) => unsafe { value.text() }, Option::None => "NULL" })
 let two = calloc(2, 56)
 unsafe { two.offset(1).write(given) }
 print(awkward_check_second(two))
@@ -384,7 +384,7 @@ const CALC_DS: &str = r#"extern "c" from "calc" {
   f calc_get_api(version: u32): Option<Ptr<CalcApi>>
 }
 match calc_get_api(3) {
-  Option::Some { value } => {
+  Option::Some(value) => {
     let api = unsafe { value.read() }
     print(api.version)
     print(unsafe { api.add.call(40, 2) })
@@ -393,7 +393,7 @@ match calc_get_api(3) {
     let (status, session) = unsafe { api.open.call(10) }
     print(status)
     match session {
-      Option::Some { value } => {
+      Option::Some(value) => {
         print(unsafe { api.plus.call(value, 5) })
         unsafe { api.close.call(value) }
         print(value.taken())
@@ -493,7 +493,7 @@ let address = listener.address()
 // A server that answers once the toolkit has had its third click.
 let serving = Server {}
   .get("/wait", f(req: Request) = match clicked.recv().await {
-    Option::Some { value } => text(200, "answered after click ${value}"),
+    Option::Some(value) => text(200, "answered after click ${value}"),
     Option::None => text(500, "no click"),
   })
   .listen_on(listener)
@@ -550,7 +550,7 @@ fn a_bindings_handle_used_after_its_closed() {
   let root = moofile(dir.path());
   std::fs::write(
     root.join("src/main.ds"),
-    "use moofile::{ open, Documents }\nmatch open(\"ducks\") {\n  Result::Ok { value } => {\n    value.close()\n    print(value.count())\n  },\n  Result::Err { error } => print(error),\n}\n",
+    "use moofile::{ open, Documents }\nmatch open(\"ducks\") {\n  Result::Ok(value) => {\n    value.close()\n    print(value.count())\n  },\n  Result::Err(error) => print(error),\n}\n",
   )
   .unwrap();
   let out = ds(&root, &["run"]);
@@ -572,13 +572,13 @@ fn a_dependency_brings_its_library() {
     &format!("[dependencies]\nmoofile = {{ path = \"{}\" }}\n", moofile.display()),
     &[(
       "src/main.ds",
-      "use moofile::moofile::{ open, Documents }\nmatch open(\"geese\") {\n  Result::Ok { value } => with let geese = value {\n    geese.insert(\"canada\", \"honk\")\n    print(geese.find(\"canada\"))\n  },\n  Result::Err { error } => print(error),\n}\n",
+      "use moofile::moofile::{ open, Documents }\nmatch open(\"geese\") {\n  Result::Ok(value) => with let geese = value {\n    geese.insert(\"canada\", \"honk\")\n    print(geese.find(\"canada\"))\n  },\n  Result::Err(error) => print(error),\n}\n",
     )],
   );
   let out = ds(&root, &["run"]);
   assert_eq!(
     text(&out.stdout),
-    "Option::Some { value: \"honk\" }\n",
+    "Option::Some(\"honk\")\n",
     "{}",
     text(&out.stderr)
   );

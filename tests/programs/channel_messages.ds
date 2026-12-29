@@ -16,7 +16,7 @@ f produce(events: Channel<Event>, names: [string]) = {
 
 f collect(events: Channel<Event>, seen: [string]) =
   match events.recv().await {
-    Option::Some { value } => collect(events, seen.push(value.name + value.tags[0])).await,
+    Option::Some(value) => collect(events, seen.push(value.name + value.tags[0])).await,
     Option::None => seen,
   }
 
@@ -40,7 +40,7 @@ print(numbers.length())
 
 // Several waiting: each value goes to one, the first to wait first.
 f wait_for(words: Channel<string>, who: string) = match words.recv().await {
-  Option::Some { value } => "${who} got ${value}",
+  Option::Some(value) => "${who} got ${value}",
   Option::None => "${who} got nothing",
 }
 let words: Channel<string> = channel()
@@ -59,7 +59,7 @@ print(third.await)
 struct Ask { n: number, answer: Channel<number> }
 
 f doubler(asks: Channel<Ask>) = match asks.recv().await {
-  Option::Some { value } => {
+  Option::Some(value) => {
     value.answer.send(value.n * 2)
     doubler(asks).await
   },

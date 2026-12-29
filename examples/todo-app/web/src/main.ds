@@ -20,7 +20,7 @@ f row(item: Item): HTMLElement {
 
   let remove = document.create_element("button")
   remove.text_content = "Remove"
-  remove.aria_label = Option::Some { value: "Remove ${item.text}" }
+  remove.aria_label = Option::Some("Remove ${item.text}")
   remove.add_event_listener("click", f() { changes.send(Change::Removed { id: item.id }) })
 
   let row = document.create_element("li")
@@ -47,7 +47,7 @@ match (by_id("new"), by_id("text")) {
 draw(List::decode(window.fetch("/api/list").await?.text().await?)?)
 while true {
   match await changes.recv() {
-    Option::Some { value } => {
+    Option::Some(value) => {
       let sent = { method: "POST", body: Change::encode(value) }
       draw(List::decode(window.fetch("/api/changes", sent).await?.text().await?)?)
     },

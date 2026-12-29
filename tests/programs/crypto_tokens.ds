@@ -6,8 +6,8 @@ use crypto::{ sign_token, verify_token, TokenError }
 use time::{ sleep }
 
 f shown(r: Result<string, TokenError>): string = match r {
-  Result::Ok { value } => "ok: " + value,
-  Result::Err { error } => (if error.expired { "expired: " } else { "error: " }) + error.message(),
+  Result::Ok(value) => "ok: " + value,
+  Result::Err(error) => (if error.expired { "expired: " } else { "error: " }) + error.message(),
 }
 
 f main() = {

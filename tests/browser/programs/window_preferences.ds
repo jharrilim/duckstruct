@@ -7,7 +7,7 @@ print(win.preferences())
 print("(turn dark, with more contrast)")
 // (One of the two may be seen before the other.)
 let last = f(events: [Event], was: Option<Event>): Option<Event> = for e in events |was| |was| match e {
-  Event::PreferencesChanged => Option::Some { value: e },
+  Event::PreferencesChanged => Option::Some(e),
   _ => was,
 }
 let told: Option<Event> = Option::None

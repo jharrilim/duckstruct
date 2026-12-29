@@ -19,16 +19,16 @@ f until_stopped(stop: Stop, name: string): number = {
   checks
 }
 f endless(name: string): Task<number> = thread(f(stop) = until_stopped(stop, name))
-f endless_ok(name: string): Task<Result<number, Problem>> = thread(f(stop) = Result::Ok { value: until_stopped(stop, name) })
+f endless_ok(name: string): Task<Result<number, Problem>> = thread(f(stop) = Result::Ok(until_stopped(stop, name)))
 // Fails once the thread beside it has begun.
 f broken_later(): Task<Result<string, Problem>> = {
   begun.recv().await
-  Result::Err { error: Problem { why: "broken failed" } }
+  Result::Err(Problem { why: "broken failed" })
 }
 f quick(name: string, fails: boolean): Task<Result<string, Problem>> = thread(f(stop) = if fails {
-  Result::Err { error: Problem { why: name + " failed" } }
+  Result::Err(Problem { why: name + " failed" })
 } else {
-  Result::Ok { value: name }
+  Result::Ok(name)
 })
 
 f main() = {
@@ -40,8 +40,8 @@ f main() = {
 
   // So does a `within` that runs out.
   match within(200, endless("timed")).await {
-    Result::Ok { value } => print("too fast"),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print("too fast"),
+    Result::Err(error) => print(error.message()),
   }
   begun.recv().await
 

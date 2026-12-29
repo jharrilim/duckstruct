@@ -2,7 +2,7 @@
 // the fields it gives, with the names the struct's own place has.
 
 struct Input { size: number }
-let input = match Input::decode("{\"size\": 5}") { Result::Ok { value } => value, Result::Err { error } => Input { size: 0 } }
+let input = match Input::decode("{\"size\": 5}") { Result::Ok(value) => value, Result::Err(error) => Input { size: 0 } }
 let limit = input.size
 
 f noted(what: string, n: number): number {
@@ -24,7 +24,7 @@ struct Options {
 trait Show { f show(self): string }
 impl Show for Options {
   f show(self): string {
-    let nick = match self.nick { Option::Some { value } => value, Option::None => "no nick" }
+    let nick = match self.nick { Option::Some(value) => value, Option::None => "no nick" }
     "${self.name}: ${self.first} ${self.second} ${self.inner.depth} ${self.inner.names.length()} ${self.grow(1)} ${nick}"
   }
 }
@@ -35,7 +35,7 @@ let made = make(input.size + 4)
 print(made.show())
 
 // The fields given come first, and a default that isn't needed isn't worked out.
-let given = Options { second: noted("my second", input.size), name: "given", inner: Inner { names: ["a", "b"] }, nick: Option::Some { value: "g" } }
+let given = Options { second: noted("my second", input.size), name: "given", inner: Inner { names: ["a", "b"] }, nick: Option::Some("g") }
 print(given.show())
 
 // Every field has a default.

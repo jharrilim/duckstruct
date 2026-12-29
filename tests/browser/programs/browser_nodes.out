@@ -1,19 +1,19 @@
-(Option::Some { value: "b" }, "birds", Option::Some { value: "http://example.com/birds" }, "public", "system")
-(Option::Some { value: "2" }, true, false)
-(Option::Some { value: "b" }, "legs", Option::Some { value: "http://example.com/birds" })
-(Option::Some { value: "b" }, Option::Some { value: "http://example.com/birds" }, false)
+(Option::Some("b"), "birds", Option::Some("http://example.com/birds"), "public", "system")
+(Option::Some("2"), true, false)
+(Option::Some("b"), "legs", Option::Some("http://example.com/birds"))
+(Option::Some("b"), Option::Some("http://example.com/birds"), false)
 (Option::None, 1)
 (1, 1, "<raw>")
 (2, "id", "x y")
-(Option::Some { value: "t" }, "t", false)
+(Option::Some("t"), "t", false)
 (true, true, true)
-(2, Option::Some { value: "text" }, 0, 0)
-(Option::Some { value: "other" }, true, 1)
+(2, Option::Some("text"), 0, 0)
+(Option::Some("other"), true, 1)
 (1, 1, 1)
 (true, true, true)
-(Option::Some { value: "y" }, true, false)
+(Option::Some("y"), true, false)
 (0, 1, true, false, true)
-("b", Option::Some { value: "b" }, -1)
+("b", Option::Some("b"), -1)
 (true, 0, -1)
 1
 <p id="one" class="x y">a</p><p id="two" name="n"><b>c</b></p><i>d</i>
@@ -23,7 +23,7 @@
 (true, true, false, 4, Option::None)
 ("P", false, true, Option::None)
 (true, "a")
-Option::Some { value: "d" }
+Option::Some("d")
 ("x", true, true, false)
 ("y", [1])
 true
@@ -31,5 +31,5 @@ AbortError
 (1, "manual", true, true, Option::None)
 <template shadowrootmode="closed" shadowrootserializable="" shadowrootslotassignment="manual" shadowrootclonable=""><slot></slot></template><i></i>
 ("childList", true, true, true, Option::None)
-("attributes", false, false, false, Option::Some { value: "http://example.com/birds" })
+("attributes", false, false, false, Option::Some("http://example.com/birds"))
 slotted

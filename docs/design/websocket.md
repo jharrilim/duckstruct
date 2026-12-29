@@ -88,12 +88,12 @@ something regularly. This is the Discord bot's, which has to send a heartbeat:
 
 ```duckstruct nocheck
 match within(s.beat_at - now(), ws.receive()).await {
-  Result::Ok { value } => match value? {
+  Result::Ok(value) => match value? {
     Message::Text { text } => on_event(s, text),
     Message::Binary { data } => s,
     Message::Closed { code, reason } => over(s, "${code} ${reason}"),
   },
-  Result::Err { error } => beat(ws, s).await?,
+  Result::Err(error) => beat(ws, s).await?,
 }
 ```
 

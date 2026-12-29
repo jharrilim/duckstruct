@@ -33,7 +33,7 @@ impl ToString for Url {
     let info = if self.user == "" && self.password == "" { "" }
       else if self.password == "" { encode(self.user) + "@" }
       else { encode(self.user) + ":" + encode(self.password) + "@" }
-    let port = match self.port { Option::Some { value } => ":" + value, Option::None => "" }
+    let port = match self.port { Option::Some(value) => ":" + value, Option::None => "" }
     let authority = if __has_authority(self) { "//" + info + self.host + port } else { "" }
     let query = if self.query == "" { "" } else { "?" + self.query }
     let fragment = if self.fragment == "" { "" } else { "#" + self.fragment }
@@ -49,7 +49,7 @@ impl UrlParts for Url {
 // port, and any `file:` URL (`file:///etc/hosts`).
 f __has_authority(u: Url): boolean =
   u.host != "" || u.user != "" || u.password != "" || u.scheme == "file"
-    || match u.port { Option::Some { value } => true, Option::None => false }
+    || match u.port { Option::Some(value) => true, Option::None => false }
 
 // Bytes by what they are (checked a byte at a time, which makes no strings).
 f __letter(b: number): boolean = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
@@ -78,7 +78,7 @@ f __scheme_end(text: string): number = {
 f __printable(text: string): boolean =
   for b in text.to_bytes() |true| |ok| if b <= 32 || b == 127 { break false } else { ok }
 
-f __error(reason: string, url: string): Result<Url, UrlError> = Result::Err { error: UrlError { reason, url } }
+f __error(reason: string, url: string): Result<Url, UrlError> = Result::Err(UrlError { reason, url })
 
 // `text` taken apart: a scheme, then a `:`, then the rest (`//` and a host, a path, a query
 // and a fragment).
@@ -155,15 +155,15 @@ f __authority(text: string, whole: string): Result<Authority, UrlError> = {
   let after = hostport.slice(host_end)
   let port_text = after.slice(1)
   let port = __digits(port_text)
-  if bracketed && (close < 0 || !__ip6(host)) { Result::Err { error: UrlError { reason: "a host that can't be one", url: whole } } }
-  else if !bracketed && !(for b in host.to_bytes() |true| |ok| if __host_byte(b) { ok } else { break false }) { Result::Err { error: UrlError { reason: "a host that can't be one", url: whole } } }
-  else if after != "" && !after.starts_with(":") { Result::Err { error: UrlError { reason: "a host that can't be one", url: whole } } }
-  else if port_text != "" && (port < 0 || port > 65535) { Result::Err { error: UrlError { reason: "a port that isn't a number from 0 to 65535", url: whole } } }
+  if bracketed && (close < 0 || !__ip6(host)) { Result::Err(UrlError { reason: "a host that can't be one", url: whole }) }
+  else if !bracketed && !(for b in host.to_bytes() |true| |ok| if __host_byte(b) { ok } else { break false }) { Result::Err(UrlError { reason: "a host that can't be one", url: whole }) }
+  else if after != "" && !after.starts_with(":") { Result::Err(UrlError { reason: "a host that can't be one", url: whole }) }
+  else if port_text != "" && (port < 0 || port > 65535) { Result::Err(UrlError { reason: "a port that isn't a number from 0 to 65535", url: whole }) }
   else {
-    Result::Ok { value: Authority {
+    Result::Ok(Authority {
       user, password, host,
-      port: if port_text == "" { Option::None } else { Option::Some { value: port } },
-    } }
+      port: if port_text == "" { Option::None } else { Option::Some(port) },
+    })
   }
 }
 

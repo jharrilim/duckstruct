@@ -782,7 +782,7 @@ impl VariableDef {
   }
 
   /// A pattern only a `let ... else` (or a `match`) can have, which a value may not match:
-  /// a type (`Option::Some { value }`, `number n`), or a literal (`true` when it is one).
+  /// a type (`Option::Some(value)`, `number n`), or a literal (`true` when it is one).
   pub fn case_pattern(&self) -> Option<(TextRange, bool)> {
     self
       .0
@@ -1114,7 +1114,7 @@ impl LetElse {
       .unwrap_or_else(|| self.span())
   }
 
-  /// The pattern's type, as a `match` case has one (`Option::Some { value }`, `number n`).
+  /// The pattern's type, as a `match` case has one (`Option::Some(value)`, `number n`).
   pub fn ty(&self) -> Option<crate::ty::TypeExpr> {
     self
       .case_pattern()?

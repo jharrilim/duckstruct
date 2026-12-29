@@ -18,7 +18,7 @@ use dataframe::{
 }
 struct Input { shop: [Option<string>], n: [Option<i64>], price: [Option<f64>] }
 let input = Input::decode("{\"shop\": [\"Oslo\", \"Bergen\", \"Oslo\", null, \"Bergen\", null, \"Moss\"], \"n\": [3, 1, null, 4, 1, 5, null], \"price\": [2.5, 4, 1.5, 7, 0.1, 0.2, null]}")?
-f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+f why(r) = match r { Result::Ok(value) => "ok", Result::Err(error) => error.message() }
 let t = DataFrame::new([
   ("shop", Column::optional_strings(input.shop)),
   ("n", Column::optional_i64s(input.n)),
@@ -84,7 +84,7 @@ print(odd.group_by(["k"], [sum("x"), max("x", called="most"), min("x", called="l
 // Whole numbers far apart, and past what a double holds exactly.
 let big = for x in input.price {
   match x {
-    Option::Some { value } => 9007199254740993i64 + ((value * 10.0) as i64),
+    Option::Some(value) => 9007199254740993i64 + ((value * 10.0) as i64),
     Option::None => -9000000000000000000i64,
   }
 }

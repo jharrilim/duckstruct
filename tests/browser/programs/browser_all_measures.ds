@@ -7,7 +7,7 @@ f unit(name: string, of: CSSUnitValue) = check(name, of.value == 2 && of.unit.to
 
 let older = window.performance.timing
 match window.performance.get_entries_by_type("navigation").get(0) {
-  Option::Some { value: PerformanceNavigationTiming page } => {
+  Option::Some(PerformanceNavigationTiming page) => {
     check("dom_complete", page.dom_complete >= 0)
     check("dom_content_loaded_event_end", page.dom_content_loaded_event_end >= 0)
     check("dom_content_loaded_event_start", page.dom_content_loaded_event_start >= 0)

@@ -33,7 +33,7 @@ print(ages["bo"])                         // 27
 print(older.length())                     // 2
 
 match ages.get("cy") {
-  Option::Some { value } => print(value),
+  Option::Some(value) => print(value),
   Option::None => print("no cy"),
 }
 
@@ -45,7 +45,7 @@ let none: Map<string, number> = [:]
 |---|---|
 | `["a": 1, "b": 2]`, `[:]` | A map with these keys; an empty one |
 | `m[k]` | The value at `k`. If there's none, the program stops, as for an index out of range |
-| `m.get(k)` | `Option::Some { value }`, or `Option::None` |
+| `m.get(k)` | `Option::Some(value)`, or `Option::None` |
 | `m.get_or(k, other)` | The value at `k`, or `other` |
 | `m.has(k)` | Whether there's a value at `k` |
 | `m.set(k, v)` | A map with `v` at `k`, in place of any value there |

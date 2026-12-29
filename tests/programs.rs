@@ -699,15 +699,15 @@ fn javascript_builds_arrays_in_linear_time() {
     ("hex::decode", |n| {
       format!(
         "use hex\n{ZERO}match hex::decode(\"ab\".repeat(z + {n})) {{\n\
-         Result::Ok {{ value }} => print(value.length()),\n\
-         Result::Err {{ error }} => print(error.message()),\n}}"
+         Result::Ok(value) => print(value.length()),\n\
+         Result::Err(error) => print(error.message()),\n}}"
       )
     }),
     ("csv::parse", |n| {
       format!(
         "use csv\n{ZERO}match csv::parse(\"a,\\\"b\\\"\\n\".repeat(z + {n})) {{\n\
-         Result::Ok {{ value }} => print(value.length()),\n\
-         Result::Err {{ error }} => print(error.message()),\n}}"
+         Result::Ok(value) => print(value.length()),\n\
+         Result::Err(error) => print(error.message()),\n}}"
       )
     }),
     ("toml::parse", |n| {
@@ -715,8 +715,8 @@ fn javascript_builds_arrays_in_linear_time() {
         "use toml\nuse json::{{ Json }}\n{ZERO}\
          let keys = for i in z..z + {n} |\"\"| |s| s + \"k\" + i + \" = 1\\n\"\n\
          match toml::parse(\"a = [\" + \"1, \".repeat(z + {n}) + \"2]\\n\" + keys) {{\n\
-         Result::Ok {{ value }} => print(json::stringify(value).length()),\n\
-         Result::Err {{ error }} => print(error.message()),\n}}"
+         Result::Ok(value) => print(json::stringify(value).length()),\n\
+         Result::Err(error) => print(error.message()),\n}}"
       )
     }),
     ("yaml::parse", |n| {
@@ -725,8 +725,8 @@ fn javascript_builds_arrays_in_linear_time() {
          let keys = for i in z..z + {n} |\"\"| |s| s + \"k\" + i + \": 1\\n\"\n\
          let text = \"a:\\n\" + \"  - 1\\n\".repeat(z + {n}) + \"b: [\" + \"1, \".repeat(z + {n}) + \"2]\\n\" + keys\n\
          match yaml::parse(text) {{\n\
-         Result::Ok {{ value }} => print(json::stringify(value).length()),\n\
-         Result::Err {{ error }} => print(error.message()),\n}}"
+         Result::Ok(value) => print(json::stringify(value).length()),\n\
+         Result::Err(error) => print(error.message()),\n}}"
       )
     }),
     ("each character's code", |n| {
@@ -811,8 +811,8 @@ fn javascript_builds_arrays_in_linear_time() {
   // `json`'s `parse` (and with it `decode`) is the engine's `JSON.parse` there.
   let source = format!(
     "use json\n{ZERO}match json::parse(\"[\" + z + \"]\") {{\n\
-     Result::Ok {{ value }} => print(json::stringify(value)),\n\
-     Result::Err {{ error }} => print(error.message()),\n}}"
+     Result::Ok(value) => print(json::stringify(value)),\n\
+     Result::Err(error) => print(error.message()),\n}}"
   );
   fs::write(dir.path().join("main.ds"), source).expect("write program");
   Compiler::new()
@@ -1111,7 +1111,7 @@ fn threads_refuse_what_the_tasks_share() {
       "can't use `win`, which has a window",
     ),
     (
-      "use task::{ channel }\nuse net::{ Connection, connect }\nf go(): Task<number> = {\n  let c: Channel<Connection> = channel()\n  thread(f(stop) = c.length()).await\n}\nprint(go().await)\nprint(match connect(\"127.0.0.1:1\").await { Result::Ok { value } => 1, Result::Err { error } => 2 })",
+      "use task::{ channel }\nuse net::{ Connection, connect }\nf go(): Task<number> = {\n  let c: Channel<Connection> = channel()\n  thread(f(stop) = c.length()).await\n}\nprint(go().await)\nprint(match connect(\"127.0.0.1:1\").await { Result::Ok(value) => 1, Result::Err(error) => 2 })",
       "can't capture `c`, which has a connection",
     ),
     (
@@ -1177,11 +1177,11 @@ fn threads_refuse_what_the_tasks_share() {
 fn received_values_are_checked() {
   let cases = [
     (
-      "print(match c.recv().await { Option::Some { value } => want(value), Option::None => 0 })",
+      "print(match c.recv().await { Option::Some(value) => want(value), Option::None => 0 })",
       "`value` doesn't fit `want`'s `n` parameter",
     ),
     (
-      "f go(c: Channel<Size>) = match c.recv().await { Option::Some { value } => value.nope, Option::None => 0 }\nprint(go(c).await)",
+      "f go(c: Channel<Size>) = match c.recv().await { Option::Some(value) => value.nope, Option::None => 0 }\nprint(go(c).await)",
       "struct `Size` has no field `nope`",
     ),
     (
@@ -1189,7 +1189,7 @@ fn received_values_are_checked() {
       "this argument doesn't fit `want`'s `n` parameter",
     ),
     (
-      "print(match Size::decode(5) { Result::Ok { value } => 1, Result::Err { error } => 0 })",
+      "print(match Size::decode(5) { Result::Ok(value) => 1, Result::Err(error) => 0 })",
       "this argument doesn't fit `Size::decode`'s `text` parameter",
     ),
     // One whose versions have no end: with a number, and without.
@@ -1236,8 +1236,8 @@ let address = listener.address()
 
 let none: [Connection] = []
 let open = for _ in 0..100 |none| |acc, i| match connect(address).await {
-  Result::Ok { value } => acc.push(value),
-  Result::Err { error } => break acc,
+  Result::Ok(value) => acc.push(value),
+  Result::Err(error) => break acc,
 }
 print(if open.length() < 100 { "ran out" } else { "never ran out" })
 for c in open |0| |n, i| {
@@ -1248,7 +1248,7 @@ for c in open |0| |n, i| {
 let conn = connect(address).await?
 conn.write_text("GET / HTTP/1.1\r\nConnection: close\r\n\r\n").await?
 match conn.read_line().await? {
-  Option::Some { value } => print(value),
+  Option::Some(value) => print(value),
   Option::None => print("closed"),
 }
 conn.close()
@@ -1345,15 +1345,15 @@ let l = listen("127.0.0.1:0").await?
 
 // Hangs up on everyone.
 f refuse(): Task<number> = match l.accept().await {
-  Result::Ok { value } => { value.close(); refuse().await },
-  Result::Err { error } => 0,
+  Result::Ok(value) => { value.close(); refuse().await },
+  Result::Err(error) => 0,
 }
 
 let _ = refuse()
 print(for i in 0..300 |0| |n| match ask(l.address()).await {
-  Result::Ok { value } => n,
-  Result::Err { error: NetError::Closed } => n + 1,
-  Result::Err { error } => { print(error.message()); n },
+  Result::Ok(value) => n,
+  Result::Err(NetError::Closed) => n + 1,
+  Result::Err(error) => { print(error.message()); n },
 })
 l.close()
 "#;
@@ -1397,9 +1397,9 @@ fn programs_have_only_what_they_use_of_a_module() {
     let calls = |leaf: &str| ir.contains(&format!("@ds_net_{}(", leaf));
     (calls("connect"), calls("connect_tls"), calls("listen"))
   };
-  let server = "use http::{ Server, text, Request }\nlet app = Server {}.get(\"/\", f(req: Request) = text(200, \"hi\"))\nprint(match app.listen(\"127.0.0.1:0\").await { Result::Ok { value } => \"done\", Result::Err { error } => error.message() })\n";
-  let client = "use http::{ Client }\nlet got = (Client {}).get(\"http://127.0.0.1:9/\").await\nprint(match got { Result::Ok { value } => \"ok\", Result::Err { error } => error.message() })\n";
-  let plain = "use net::{ connect }\nprint(match connect(\"127.0.0.1:9\").await { Result::Ok { value } => \"ok\", Result::Err { error } => error.message() })\n";
+  let server = "use http::{ Server, text, Request }\nlet app = Server {}.get(\"/\", f(req: Request) = text(200, \"hi\"))\nprint(match app.listen(\"127.0.0.1:0\").await { Result::Ok(value) => \"done\", Result::Err(error) => error.message() })\n";
+  let client = "use http::{ Client }\nlet got = (Client {}).get(\"http://127.0.0.1:9/\").await\nprint(match got { Result::Ok(value) => \"ok\", Result::Err(error) => error.message() })\n";
+  let plain = "use net::{ connect }\nprint(match connect(\"127.0.0.1:9\").await { Result::Ok(value) => \"ok\", Result::Err(error) => error.message() })\n";
   let tls = plain.replace("connect", "connect_tls");
   let neither = "use http::{ text }\nprint(text(200, \"a b\").status)\n";
   assert_eq!(uses("server", server), (false, false, true));
@@ -1429,7 +1429,7 @@ f later(n: number) = { sleep(1).await; exit(n) }
 f maybe(n: number) = { sleep(1).await; if n > 1 { exit(n) }; n }
 f call(g: f(number): number, n: number) = g(n)
 f number(s: string): number = match s.to_number() {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => die("not a number: " + s),
 }
 
@@ -1524,8 +1524,8 @@ use time::{ sleep }
 
 f send(name: string) = {
   match await run("sh", ["-c", "kill -" + name + " $PPID"]) {
-    Result::Ok { value } => if !value.ok() { print(value.exit) },
-    Result::Err { error } => print("sh: " + error.message()),
+    Result::Ok(value) => if !value.ok() { print(value.exit) },
+    Result::Err(error) => print("sh: " + error.message()),
   }
   await sleep(50)
 }
@@ -1627,8 +1627,8 @@ use os::{ args, stdin, is_tty, spawn, Stdio }
 use time::{ sleep }
 
 f show(r: Result<Option<string>, ProcessError>): string = match r {
-  Result::Ok { value } => match value { Option::Some { value } => "line: " + value, Option::None => "the end" },
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => match value { Option::Some(value) => "line: " + value, Option::None => "the end" },
+  Result::Err(error) => "error: " + error.message(),
 }
 
 let what = args()[0]
@@ -1637,7 +1637,7 @@ if what == "lines" {
   let n = while true |0| |n| {
     let line = stdin().read_line().await
     print(show(line))
-    match line { Result::Ok { value: Option::Some { value } } => n + 1, _ => break }
+    match line { Result::Ok(Option::Some(value)) => n + 1, _ => break }
   }
   print(n)
 }
@@ -1648,7 +1648,7 @@ if what == "mixed" {
 }
 if what == "chunks" {
   let total = while true |0| |n| match stdin().read().await? {
-    Option::Some { value } => n + value.length(),
+    Option::Some(value) => n + value.length(),
     Option::None => break,
   }
   print(total)
@@ -1657,7 +1657,7 @@ if what == "answer" {
   let input = stdin()
   print("ready")
   let _ = while true |0| |n| match input.read_line().await? {
-    Option::Some { value } => { print("you said " + value); n + 1 },
+    Option::Some(value) => { print("you said " + value); n + 1 },
     Option::None => break,
   }
   print("bye")
@@ -1916,7 +1916,7 @@ for _ in 0..50 { let _ = run("surely-not-there").await }
 print(run("sh", ["-c", "wc -w < /proc/$PPID/task/$PPID/children"]).await?.text().trim())
 // With one running, there's no room for another's pipes, until it has ended.
 let first = run("sleep", ["0.2"])
-print(match run("true").await { Result::Ok { value } => "ran", Result::Err { error } => error.message() })
+print(match run("true").await { Result::Ok(value) => "ran", Result::Err(error) => error.message() })
 print(first.await?.ok())
 print(run("true").await?.ok())
 "#;
@@ -2193,7 +2193,7 @@ f {name}_of(text: string): {number} = match text {{
   }
   source += &format!(
     "let (type, op, x, y, rest) = (args()[0], args()[1], args()[3], args()[4], args()[5])
-f whole(text: string): i32 = match text.to_number() {{ Option::Some {{ value }} => value as i32, _ => 0 }}
+f whole(text: string): i32 = match text.to_number() {{ Option::Some(value) => value as i32, _ => 0 }}
 let (at, by) = (whole(args()[2]), whole(args()[6]))
 match type {{\n{calls}  _ => print(\"none\")\n}}\n"
   );
@@ -2747,16 +2747,16 @@ f send_slowly(server: Listener) = with let conn = server.accept().await? {
 
 // One `within` in another, so that what's read has further to go. The one that's due first gives up.
 f read_soon(conn: Connection, ms: number) = match within(ms, conn.read()).await {
-  Result::Ok { value } => value?,
-  Result::Err { error } => Option::Some { value: b"" },
+  Result::Ok(value) => value?,
+  Result::Err(error) => Option::Some(b""),
 }
 
 let server = listen("127.0.0.1:0").await?
 let sent = send_slowly(server)
 let conn = connect(server.address()).await?
 let got = while true |{ bytes: b"", inner: 0, outer: 0, n: 0 }| |s| match within(1, read_soon(conn, if s.n % 2 == 0 { 1 } else { 3 })).await {
-  Result::Ok { value } => match value? {
-    Option::Some { value } => {
+  Result::Ok(value) => match value? {
+    Option::Some(value) => {
       bytes: s.bytes + value,
       inner: if value.length() == 0 { s.inner + 1 } else { s.inner },
       outer: s.outer,
@@ -2764,7 +2764,7 @@ let got = while true |{ bytes: b"", inner: 0, outer: 0, n: 0 }| |s| match within
     },
     Option::None => break s,
   },
-  Result::Err { error } => { bytes: s.bytes, inner: s.inner, outer: s.outer + 1, n: s.n + 1 },
+  Result::Err(error) => { bytes: s.bytes, inner: s.inner, outer: s.outer + 1, n: s.n + 1 },
 }
 print(sent.await?)
 print(got.bytes.length())
@@ -2860,6 +2860,334 @@ print(win.preferences())
   }
 }
 
+/// Runs `source` with a stand-in for the system's devices, `stand_in`, loaded before its own libraries. `class` is the folder that
+/// `folder` names, for what the system says of them. It's the snapshot `name`, and with none it starts with `none`.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+fn uses_devices(name: &str, source: &str, stand_in: &str, folder: &str, class: &Path, none: &str) {
+  let program = Program {
+    name: name.to_string(),
+    modules: Vec::new(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let library = dir.path().join("stand_in.so");
+  let built = Command::new("cc")
+    .args(["-shared", "-fPIC", "-pthread", "-o"])
+    .arg(&library)
+    .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(stand_in))
+    .arg("-ldl")
+    .status()
+    .expect("run cc");
+  assert!(built.success(), "{} doesn't compile", stand_in);
+  let run = |exe: &Path, class: &Path| {
+    let out = Command::new(exe)
+      .env("LD_PRELOAD", &library)
+      .env(folder, class)
+      // (It takes an empty array that a global has for a leak. The first build counts what's left.)
+      .env("ASAN_OPTIONS", "detect_leaks=0")
+      .output()
+      .expect("run the program");
+    (String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr)).into_owned()
+  };
+  let build = |compiler| build_llvm(compiler, &program, dir.path()).expect("builds");
+  let counted = run(&build(Compiler::new().with_memory_report(true)), &class);
+  let (expected, counts) = counted.split_once("ds-memory: ").expect("a memory report");
+  assert!(counts.starts_with("live=0 "), "{}", counts);
+  let exe = build(Compiler::new());
+  insta::assert_snapshot!(name, expected);
+  // With no devices, nor a folder for them.
+  let without = run(&exe, &dir.path().join("nowhere"));
+  assert!(without.starts_with(none), "{}", without);
+  // A device has a thread of its own: it and the program's share nothing that's not theirs to, and use nothing freed.
+  let clang = Command::new("clang-22").arg("--version").output();
+  if !clang.is_ok_and(|o| o.status.success()) {
+    eprintln!("no clang-22, which has the sanitizers for our LLVM: not run with them");
+    return;
+  }
+  for compiler in [
+    Compiler::new().with_thread_sanitizer(true),
+    Compiler::new().with_address_sanitizer(true),
+  ] {
+    assert_eq!(run(&build(compiler), &class), expected);
+  }
+}
+
+/// `hid` with a stand-in for the system's devices (`tests/hid/hidraw.c`): listing them, reports and features to and from one,
+/// giving up on a read, one that's taken out or closed while it's read, and why others can't be opened.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn hid_uses_devices() {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let class = dir.path().join("class");
+  let mouse: &[u8] = b"\x05\x01\x09\x02\xa1\x01\xc0";
+  for (n, says, about) in [
+    (0, "HID_ID=0003:00001209:000005DC\nHID_NAME=Echo \u{1f}gadget 🦆\nHID_PHYS=usb-1/input0\nHID_UNIQ=A1\n", mouse),
+    (1, "DRIVER=hid-generic\nHID_ID=0005:0000046D:0000C077\nHID_NAME=\n", mouse),
+    (10, "HID_ID=0003:0000046D:00000001\nHID_NAME=The last", b""),
+    (2, "HID_ID=0003:0000046D:00000002\nHID_NAME=In use\n", b""),
+    (3, "HID_ID=0003:0000046D:00000003\nHID_NAME=Not one\n", b""),
+    (4, "HID_NAME=It doesn't say\n", b""),
+  ] {
+    let at = class.join(format!("hidraw{n}")).join("device");
+    fs::create_dir_all(&at).expect("a folder");
+    fs::write(at.join("uevent"), says).expect("write");
+    fs::write(at.join("report_descriptor"), about).expect("write");
+  }
+  fs::create_dir_all(class.join("hidraw")).expect("a folder");
+  uses_devices(
+    "hid_uses_devices",
+    r#"use hid::{ devices, open, Device, DeviceInfo, Report, HidError }
+use time::{ within, sleep }
+
+f show(r: Result<Report, HidError>): string = match r { Result::Ok(value) => "${value.id} ${value.data.to_text_lossy()}", Result::Err(error) => error.message() }
+
+let all = devices().await
+for d in all { print((d.path, d.vendor, d.product, d.name, d.serial, d.usages, d.descriptor.length())) }
+for d in all { match d.open().await { Result::Ok => print("${d.path} opened"), Result::Err(error) => print((error, error.message())) } }
+match open(0x46d, 0xffff).await { Result::Ok => print("opened"), Result::Err(error) => print(error.message()) }
+
+let gadget = open(0x1209, 0x5dc).await?
+print(gadget.info().usages)
+let read = gadget.read()
+print(gadget.write(b"hello", id=1).await)
+print(show(read.await))
+
+// Many, both ways, with none lost.
+let sent = for i in 0..300 { gadget.write([(i % 256) as u8, (i / 256) as u8].to_bytes(), id=1).await }
+let came = for i in 0..300 |0| |came| match gadget.read().await {
+  Result::Ok(value) => if value.id == 1 && value.data[0] == (i % 256) as u8 { came + 1 } else { came },
+  Result::Err => came,
+}
+print((sent.all(f(r) = r == Result::Ok(true)), came))
+
+print(gadget.feature(2).await)
+gadget.set_feature(b"abcdef", id=2).await?
+gadget.set_feature(b"!", id=3).await?
+print((show(gadget.feature(2).await), show(gadget.feature(3).await)))
+
+// Giving up on a read, and then all that has come at once.
+print(within(20, gadget.read()).await)
+gadget.write(b"twice", id=1).await?
+let first = gadget.read().await
+sleep(20).await
+print((show(first), gadget.waiting().await, gadget.waiting().await))
+
+// Taken out, while two wait.
+let waits = [gadget.read(), gadget.read()]
+gadget.write(b"unplug").await?
+print((show(waits[0].await), show(waits[1].await), gadget.waiting().await))
+print([gadget.close(), gadget.close()])
+
+// Closed, while one waits; and one that's left open.
+let again = open(0x1209, 0x5dc).await?
+let read = again.read()
+again.close()
+print((show(read.await), again.write(b"x").await))
+open(0x1209, 0x5dc).await?
+"#,
+    "tests/hid/hidraw.c",
+    "HID_DIR",
+    &class,
+    "device 046d:ffff isn't connected\n",
+  );
+}
+
+/// `usb` with a stand-in for the system's devices (`tests/usb/usbfs.c`): listing them, claiming, transfers, giving up on some, one
+/// that stalls, one that's taken out or closed while it's read, and why others can't be opened.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn usb_uses_devices() {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let class = dir.path().join("class");
+  // Of its two configurations it's in the second, which has an interface with two forms and a hidden one after something unknown.
+  let gadget: &[u8] = &[
+    18, 1, 0, 2, 0, 0, 0, 64, 0x09, 0x12, 0xdc, 0x05, 0, 1, 1, 2, 3, 2, //
+    9, 2, 25, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 1, 3, 1, 1, 0, 7, 5, 0x85, 3, 8, 0, 10, //
+    9, 2, 71, 0, 2, 2, 0, 0x80, 50, 9, 4, 0, 0, 0, 255, 0, 0, 0, 9, 4, 0, 1, 2, 255, 0, 0,
+    0, //
+    7, 5, 0x81, 2, 0, 2, 0, 7, 5, 0x02, 2, 0, 2, 0, 5, 36, 1, 2, 3, //
+    9, 4, 1, 0, 1, 3, 1, 1, 0, 7, 5, 0x83, 3, 64, 0, 1,
+  ];
+  let same_place: &[u8] = &[
+    18, 1, 0, 2, 9, 0, 0, 64, 0x01, 0, 0x02, 0, 0, 1, 1, 2, 3, 1, 9, 2, 255,
+  ];
+  for (folder, says, about) in [
+    ("1-1", "001/2 1209 05dc 2 Echo\u{1f}gadget Ducks A1", gadget),
+    // The same place as the first, by the time it's opened.
+    ("1-1.4", "001/2 0001 0002 1 Gone", same_place),
+    ("1-2", "001/3 046d c077 1", b""),
+    ("usb1", "001/1 1d6b 0002 1 A_hub Linux", same_place),
+    ("2-1", "002/10 046d c078  ", b""),
+    ("1-1:1.0", "001/9 1209 05dc 1", b""),
+  ] {
+    let at = class.join(folder);
+    fs::create_dir_all(&at).expect("a folder");
+    let mut says = says.split(' ');
+    let (bus, number) = says.next().expect("a place").split_once('/').expect("two");
+    fs::write(at.join("busnum"), format!("{bus}\n")).expect("write");
+    fs::write(at.join("devnum"), format!("{number}\n")).expect("write");
+    for file in [
+      "idVendor",
+      "idProduct",
+      "bConfigurationValue",
+      "product",
+      "manufacturer",
+      "serial",
+    ] {
+      if let Some(is) = says.next() {
+        fs::write(at.join(file), format!("{is}\n")).expect("write");
+      }
+    }
+    fs::write(at.join("descriptors"), about).expect("write");
+  }
+  fs::create_dir_all(class.join("not one")).expect("a folder");
+  uses_devices(
+    "usb_uses_devices",
+    r#"use usb::{ devices, open, UsbError }
+use time::{ within, sleep }
+
+f show(r: Result<bytes, UsbError>): string = match r { Result::Ok(value) => value.to_text_lossy(), Result::Err(error) => error.message() }
+match open(0x46d, 0xffff).await { Result::Ok => print("opened"), Result::Err(error) => print(error.message()) }
+let every = devices().await
+for d in every { print(d) }
+for d in every { match d.open().await { Result::Ok(value) => print(("opened", value.close())), Result::Err(error) => print((error, error.message())) } }
+
+let gadget = open(0x1209, 0x5dc).await?
+print(show(gadget.read(0x81).await))
+print((gadget.claim(2).await, gadget.claim(1).await, gadget.claim(1, force=true).await, gadget.claim().await, gadget.claim().await))
+print((gadget.set_alternate(0, 1).await, gadget.set_alternate(0, 2).await))
+print((gadget.control_in(1, 100, value=0x1234, index=0xfedc).await, gadget.control_in(1, 5).await, gadget.control_in(9, 5).await))
+
+// A read that waits, and as many as there are.
+let read = gadget.read(0x81)
+print(gadget.write(0x02, b"hello").await)
+print(show(read.await))
+let reads = for i in 0..20 { gadget.read(0x81) }
+for i in 0..20 { gadget.write(0x02, "${i}".to_bytes()).await? }
+print(for r in reads { show(r.await) })
+let large = (for i in 0..100000 { (i % 251) as u8 }).to_bytes()
+print(gadget.write(0x02, large).await)
+let none = b""
+let got = for i in 0..2 |none| |got| { got + gadget.read(0x81, 100000).await? }
+print(got == large)
+gadget.write(0x02, b"too long").await?
+print((gadget.read(0x81, 3).await, gadget.read(0x81, 3).await))
+
+// Giving up on the first of two: what it had is the other's, and what comes then the next one's.
+gadget.control_out(2).await?
+let short = within(20, gadget.read(0x81, 100))
+let long = gadget.read(0x81, 200)
+print(short.await)
+print(show(long.await))
+gadget.write(0x02, b"after").await?
+print(show(gadget.read(0x81).await))
+print((within(5, gadget.read(0x81)).await, within(5, gadget.read(0x83)).await))
+
+// An endpoint that stalls.
+print((gadget.write(0x02, b"stall").await, gadget.write(0x02, b"x").await))
+print((gadget.clear_halt(0x02).await, gadget.write(0x02, b"x").await, show(gadget.read(0x81).await)))
+
+// Released while one waits, with what had come for it.
+gadget.control_out(2).await?
+let left = gadget.read(0x81)
+sleep(5).await
+print(gadget.release().await)
+print(show(left.await))
+gadget.claim().await?
+print(within(20, gadget.read(0x81)).await)
+
+// Closed while some wait. One that's opened again waits until it's done.
+let waits = [gadget.read(0x81), gadget.read(0x81), gadget.read(0x81, 3)]
+sleep(5).await
+print([gadget.close(), gadget.close()])
+print((for w in waits { show(w.await) }, gadget.write(0x02, b"").await))
+let again = open(0x1209, 0x5dc).await?
+again.claim().await?
+
+// Taken out, while two wait.
+let last = [again.read(0x81), again.read(0x81)]
+again.control_out(3).await?
+print((show(last[0].await), show(last[1].await), show(again.read(0x81).await), again.control_out(3).await))
+print(again.close())
+sleep(20).await
+"#,
+    "tests/usb/usbfs.c",
+    "USB_DIR",
+    &class,
+    "device 046d:ffff isn't connected\n",
+  );
+}
+
+/// What `window` makes of SDL's gamepads, by the same stand-in as `window_calls_sdl`: one that's used, in a window with the
+/// keyboard and one without, and others that come and go. And that a program does without them where SDL can't have them.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn window_reads_gamepads() {
+  let program = Program {
+    name: "window_reads_gamepads".to_string(),
+    modules: Vec::new(),
+    source: r#"use window::{ Window }
+
+let win = Window::open("one", 320, 240)?
+let other = Window::open("two", 64, 64)?
+let _ = for n in 1..=8 {
+  print("-- ${n}")
+  for e in win.events() { print(e) }
+  for pad in win.gamepads() { print((pad.id, pad.held, pad.left, pad.right, pad.right_trigger)) }
+  if n == 2 { print([win.rumble(1, 1, 0.5, 250), win.rumble(1, 7, -1, -1), win.rumble(2, 1, 1, 1)]) }
+}
+print("-- the other")
+for e in other.events() { print(e) }
+print(for pad in other.gamepads() { pad.name })
+"#
+    .to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let built = Command::new("cc")
+    .args(["-shared", "-fPIC", "-o"])
+    .arg(dir.path().join("libSDL3.so.0"))
+    .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sdl/sdl3.c"))
+    .status()
+    .expect("run cc");
+  assert!(built.success(), "sdl3.c doesn't compile");
+  let log = dir.path().join("log.txt");
+  let run = |env: &str| {
+    let _ = fs::remove_file(&log);
+    let out = Command::new(&exe)
+      .env("LD_LIBRARY_PATH", dir.path())
+      .env("SDL_LOG", &log)
+      .env("SDL_PADS", "1")
+      .env(env, "1")
+      .env_remove("DBUS_SESSION_BUS_ADDRESS")
+      .env_remove("XDG_RUNTIME_DIR")
+      .output()
+      .expect("run the program");
+    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    let log = fs::read_to_string(&log).unwrap_or_default();
+    let of_pads = |l: &&str| {
+      ["gamepad", "rumble", "init", "quit"]
+        .iter()
+        .any(|w| l.contains(w))
+    };
+    let log: Vec<_> = log.lines().filter(of_pads).collect();
+    format!("{}--- SDL ---\n{}", said, log.join("\n"))
+  };
+  insta::assert_snapshot!("window_reads_gamepads", run("SDL_PADS"));
+  let none = run("SDL_NO_PADS");
+  assert!(
+    !none.contains("Pad") && none.contains("-- the other\n[]\n"),
+    "{}",
+    none
+  );
+}
+
 /// `window` with a stand-in for SDL (`tests/sdl/sdl3.c`), which a program loads as it would the
 /// real one: what it's asked for to open windows and show images in them, and what its events
 /// become. Then what the program says with no screen, with an SDL that has too little, and on a
@@ -2876,8 +3204,8 @@ use thread::{ thread }
 use os::{ args }
 
 f on_a_thread() = thread(f(stop) = match Window::open("thread's", 1, 1) {
-  Result::Ok { value } => "opened",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "opened",
+  Result::Err(error) => error.message(),
 })
 
 f report(win: Window) {
@@ -2887,7 +3215,7 @@ f report(win: Window) {
 
 if args().length() > 0 { print(on_a_thread().await) } else {
   match Window::open("one 🦆", 320, 240, resizable=true) {
-    Result::Ok { value: win } => {
+    Result::Ok(win) => {
       let other = Window::open("two", 64, 64)?
       print((win.size(), win.scale(), win.pixels()))
       win.text_input(true)
@@ -2924,7 +3252,7 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       print(other.preferences())
       print((other.events(), other.preferences(), unseen.events(), win.preferences()))
     },
-    Result::Err { error } => print(error.message()),
+    Result::Err(error) => print(error.message()),
   }
 }
 "#
@@ -2989,7 +3317,7 @@ if args().length() > 0 { print(on_a_thread().await) } else {
     first
       .lines()
       .filter(shown)
-      .take(46)
+      .take(47)
       .collect::<Vec<_>>()
       .join("\n")
   };
@@ -3071,16 +3399,16 @@ use thread::{ thread }
 use os::{ args }
 
 f open(name: string) = match Speakers::open(name) {
-  Result::Ok { value } => "opened",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "opened",
+  Result::Err(error) => error.message(),
 }
 
 f listen(name: string) = match Microphone::open(name, rate=16000).await {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print((value.listen(0.25).await, value.read().duration()))
     print([value.hear([0.5]), value.is_open(), value.close(), value.is_open()])
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 
 if args().length() > 0 { print(thread(f(stop) = open("")).await) } else {
@@ -3177,7 +3505,7 @@ use os::{ args, exit }
 use time::{ sleep }
 
 f echo_keys(): Task<number> = match keys().await {
-  Option::Some { value } => if value.contains(Key::Ctrl { c: "q" }) { 0 } else {
+  Option::Some(value) => if value.contains(Key::Ctrl { c: "q" }) { 0 } else {
     print(value)
     echo_keys().await
   },
@@ -3186,7 +3514,7 @@ f echo_keys(): Task<number> = match keys().await {
 
 print(size())
 match raw() {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print("raw")
     if args().length() == 0 {
       let _ = echo_keys().await
@@ -3199,7 +3527,7 @@ match raw() {
       sleep(60000).await
     }
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 "#
     .to_string(),
@@ -3324,7 +3652,7 @@ match raw() {
   assert!(status.success(), "{:?}", status);
   assert_eq!(
     output.join().expect("reads"),
-    "Option::Some { value: Size { rows: 24, cols: 80 } }\nraw\n[Key::Char { c: \"a\" }]\n[Key::Up]\n[Key::Ctrl { c: \"c\" }]\n[Key::Esc]\n[Key::Char { c: \"é\" }]\n[Key::Paste { text: \"paste\" }]\n[Key::Mouse { mouse: Mouse { action: MouseAction::Press, button: 0, row: 1, col: 2, shift: false, ctrl: false, alt: false } }]\n[Key::Mod { key: Key::Up, shift: false, ctrl: true, alt: false }]\ntrue\nfalse\n"
+    "Option::Some(Size { rows: 24, cols: 80 })\nraw\n[Key::Char { c: \"a\" }]\n[Key::Up]\n[Key::Ctrl { c: \"c\" }]\n[Key::Esc]\n[Key::Char { c: \"é\" }]\n[Key::Paste { text: \"paste\" }]\n[Key::Mouse { mouse: Mouse { action: MouseAction::Press, button: 0, row: 1, col: 2, shift: false, ctrl: false, alt: false } }]\n[Key::Mod { key: Key::Up, shift: false, ctrl: true, alt: false }]\ntrue\nfalse\n"
   );
 
   // Put back when it exits in raw mode, and when a signal ends it, with the mouse and marked

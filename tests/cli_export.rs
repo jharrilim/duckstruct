@@ -67,10 +67,10 @@ export f duck_version(): u32 = 3
 export f duck_sum(a: i32, b: i32): i32 = a + b
 export f duck_greeting(name: string): string = greeting + name
 export f duck_find(name: string): Option<string> =
-  if name == "dot" { Option::Some { value: "Dot the duck" } } else { Option::None }
+  if name == "dot" { Option::Some("Dot the duck") } else { Option::None }
 export f duck_is_long(name: string): boolean = name.length() > 4
 export f duck_name_or(name: Option<string>): string = match name {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "nobody",
 }
 export f duck_area(p: Point): i32 = p.x * p.y
@@ -186,13 +186,13 @@ fn a_duckstruct_program_loads_a_duckstruct_library() {
 }}
 
 match dlopen("{}", 2) {{
-  Option::Some {{ value }} => {{
+  Option::Some(value) => {{
     match sum_in(value, "duck_sum") {{
-      Option::Some {{ value }} => print(unsafe {{ value.call(2, 3) }}),
+      Option::Some(value) => print(unsafe {{ value.call(2, 3) }}),
       Option::None => print("no duck_sum"),
     }}
     match is_long_in(value, "duck_is_long") {{
-      Option::Some {{ value }} => print(unsafe {{ value.call("mallard") }}),
+      Option::Some(value) => print(unsafe {{ value.call("mallard") }}),
       Option::None => print("no duck_is_long"),
     }}
     print(sum_in(value, "ds_ffi_block"))
@@ -250,15 +250,15 @@ export f store_open(path: string, db: out Option<Store>): i32 =
   if path.length() == 0 {
     (1, Option::None)
   } else {
-    (0, Option::Some { value: Store { path, rows: ["a", "b"] } })
+    (0, Option::Some(Store { path, rows: ["a", "b"] }))
   }
 
 export f store_new(path: string): Store = Store { path, rows: [] }
 export f store_find(path: string): Option<Store> =
-  if path == "none" { Option::None } else { Option::Some { value: Store { path, rows: ["x"] } } }
+  if path == "none" { Option::None } else { Option::Some(Store { path, rows: ["x"] }) }
 export f store_count(db: Store): i32 = db.rows.length()
 export f store_path(db: Option<Store>): string = match db {
-  Option::Some { value } => value.path,
+  Option::Some(value) => value.path,
   Option::None => "(none)",
 }
 export f store_parts(db: Store, first: out string, count: out i32) = (db.rows[0], db.rows.length())
@@ -452,7 +452,7 @@ use store::geo
 export f store_version(): i32 = 3
 
 export f store_open(path: string, db: out Option<Store>): i32 = match open(path) {
-  Option::Some { value } => (0, Option::Some { value }),
+  Option::Some(value) => (0, Option::Some(value)),
   Option::None => (1, Option::None),
 }
 "#;
@@ -465,7 +465,7 @@ pub f open(path: string): Option<Store> =
   if path.length() == 0 {
     Option::None
   } else {
-    Option::Some { value: Store { path, rows: ["a", "b"] } }
+    Option::Some(Store { path, rows: ["a", "b"] })
   }
 
 export f store_count(db: Store): i32 = db.rows.length()
@@ -555,11 +555,11 @@ const BLOB_DS: &str = r#"export f blob_sum(data: bytes): i32 = data.length()
 export f blob_echo(data: bytes): bytes = data
 
 export f blob_maybe(data: Option<bytes>): i32 = match data {
-  Option::Some { value } => value.length(),
+  Option::Some(value) => value.length(),
   Option::None => -1,
 }
 
-export f blob_pick(n: i32): Option<bytes> = if n == 0 { Option::None } else { Option::Some { value: "duck".to_bytes() } }
+export f blob_pick(n: i32): Option<bytes> = if n == 0 { Option::None } else { Option::Some("duck".to_bytes()) }
 
 export f blob_split(data: bytes, head: out bytes): i32 = (data.length(), data.slice(0, 1))
 "#;
@@ -674,7 +674,7 @@ export f tally_name(t: Tally): string = t.name
 
 export f tally_bump(): i64 {
   let now = match counter.get(0) {
-    Option::Some { value } => value + 1,
+    Option::Some(value) => value + 1,
     Option::None => 0,
   }
   counter.set(0, now)
@@ -682,7 +682,7 @@ export f tally_bump(): i64 {
 }
 
 export f tally_total(): i64 = match counter.get(0) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => -1,
 }
 
@@ -769,34 +769,34 @@ export type MooFileCollection = Collection
 export type MooFileCursor = Cursor
 
 f count(b: Buffer<i64>): i64 = match b.get(0) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => 0,
 }
 
 export f moofile_open(path: string, config_json: string, err_out: out Option<string>): Option<Collection> =
   if path.length() == 0 {
-    (Option::None, Option::Some { value: "no path" })
+    (Option::None, Option::Some("no path"))
   } else {
-    (Option::Some { value: Collection { path, next: Buffer::filled(0i64, 1) } }, Option::None)
+    (Option::Some(Collection { path, next: Buffer::filled(0i64, 1) }), Option::None)
   }
 
 export f moofile_insert(db: Collection, doc_json: string, err_out: out Option<string>): Option<string> =
   if doc_json.length() == 0 {
-    (Option::None, Option::Some { value: "empty document" })
+    (Option::None, Option::Some("empty document"))
   } else {
     let id = count(db.next) + 1
     db.next.set(0, id)
-    (Option::Some { value: "{\"_id\": ${id}}" }, Option::None)
+    (Option::Some("{\"_id\": ${id}}"), Option::None)
   }
 
 export f moofile_find(db: Collection, filter_json: string, err_out: out Option<string>): Option<Cursor> =
-  (Option::Some { value: Cursor { docs: ["{\"n\": 1}", "{\"n\": 2}"], at: Buffer::filled(0i64, 1) } }, Option::None)
+  (Option::Some(Cursor { docs: ["{\"n\": 1}", "{\"n\": 2}"], at: Buffer::filled(0i64, 1) }), Option::None)
 
 export f moofile_cursor_next(c: Cursor, err_out: out Option<string>): Option<string> {
   let at = count(c.at)
   c.at.set(0, at + 1)
   match c.docs.get(at as i32) {
-    Option::Some { value } => (Option::Some { value }, Option::None),
+    Option::Some(value) => (Option::Some(value), Option::None),
     Option::None => (Option::None, Option::None),
   }
 }
@@ -804,7 +804,7 @@ export f moofile_cursor_next(c: Cursor, err_out: out Option<string>): Option<str
 export f moofile_cursor_free(c: take Option<Cursor>) {}
 
 export f moofile_close(db: take Collection, err_out: out Option<string>): i32 =
-  if db.path == "busy" { (1, Option::Some { value: "still busy" }) } else { (0, Option::None) }
+  if db.path == "busy" { (1, Option::Some("still busy")) } else { (0, Option::None) }
 
 export f moofile_free_string(s: take Option<string>) {}
 "#;

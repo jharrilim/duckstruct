@@ -176,7 +176,7 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   (
     "plain let with a variant pattern",
-    "f g(x) {\n  let Option::Some { value } = x\n  value\n}\nprint(g(Option::Some { value: 1 }))",
+    "f g(x) {\n  let Option::Some(value) = x\n  value\n}\nprint(g(Option::Some(1)))",
   ),
   (
     "unknown field on an object literal",
@@ -395,11 +395,11 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   (
     "whole enum in a mismatch",
-    "enum E { A, B }\nf g(n: number): Result<number, E> = if n > 0 { Result::Ok { value: n } } else { Result::Err { error: E::A } }\nf h(n: number) {\n  let x: number = g(n)\n  x\n}",
+    "enum E { A, B }\nf g(n: number): Result<number, E> = if n > 0 { Result::Ok(n) } else { Result::Err(E::A) }\nf h(n: number) {\n  let x: number = g(n)\n  x\n}",
   ),
   (
     "match missing a variant inside a field",
-    "enum E { A, B }\nf g(r: Result<number, E>) = match r {\n  Result::Ok { value } => value,\n  Result::Err { error: E::A } => 0,\n}",
+    "enum E { A, B }\nf g(r: Result<number, E>) = match r {\n  Result::Ok(value) => value,\n  Result::Err(E::A) => 0,\n}",
   ),
   (
     "typed part in a let pattern",
@@ -428,15 +428,15 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   (
     "question marks on a Result and an Option in one function",
-    "f r(n: number): Result<number, string> = Result::Ok { value: n }\nf o(n: number): Option<number> = Option::Some { value: n }\nf g(n: number) = r(n)? + o(n)?",
+    "f r(n: number): Result<number, string> = Result::Ok(n)\nf o(n: number): Option<number> = Option::Some(n)\nf g(n: number) = r(n)? + o(n)?",
   ),
   (
     "question mark on an Option at the top level",
-    "f o(n: number): Option<number> = Option::Some { value: n }\nprint(o(1)?)",
+    "f o(n: number): Option<number> = Option::Some(n)\nprint(o(1)?)",
   ),
   (
     "question mark at the top level on an error without a message",
-    "struct Oops { why: string }\nf r(n: number): Result<number, Oops> = Result::Ok { value: n }\nprint(r(1)?)",
+    "struct Oops { why: string }\nf r(n: number): Result<number, Oops> = Result::Ok(n)\nprint(r(1)?)",
   ),
   (
     "a prelude method that gives what the program's own `Option` hides",
@@ -452,17 +452,17 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   (
     "an `Ok` around what a function with `?` gives",
-    "f half(n: i32): Result<i32, string> = if n % 2 == 0 { Result::Ok { value: n / 2 } } else { Result::Err { error: \"odd\" } }\n\
+    "f half(n: i32): Result<i32, string> = if n % 2 == 0 { Result::Ok(n / 2) } else { Result::Err(\"odd\") }\n\
      f quarter(n: i32): Result<i32, string> {\n  let h = half(n)?\n  half(h)\n}\n\
-     f first(xs: [i32]): Option<i32> {\n  let x = xs.find(f(x) = x > 0)?\n  Option::Some { value: x }\n}",
+     f first(xs: [i32]): Option<i32> {\n  let x = xs.find(f(x) = x > 0)?\n  Option::Some(x)\n}",
   ),
   (
     "`?` at the top level with an `Error` of the program's own",
-    "trait Error { f message(self): string; f code(self): number; }\nstruct Oops { why: string }\nimpl Error for Oops { f message(self) = self.why f code(self) = 1 }\nf r(n: number): Result<number, Oops> = Result::Ok { value: n }\nprint(r(1)?)",
+    "trait Error { f message(self): string; f code(self): number; }\nstruct Oops { why: string }\nimpl Error for Oops { f message(self) = self.why f code(self) = 1 }\nf r(n: number): Result<number, Oops> = Result::Ok(n)\nprint(r(1)?)",
   ),
   (
     "ignored Result",
-    "f r(n: number): Result<number, string> = Result::Ok { value: n }\nr(1)\nlet _ = r(2)",
+    "f r(n: number): Result<number, string> = Result::Ok(n)\nr(1)\nlet _ = r(2)",
   ),
   ("wrong number of type arguments", "struct Pair<A, B> { first: A, second: B }\nf g(p: Pair<number>) = p"),
   ("type arguments on a struct without parameters", "struct Point { x: number }\nf h(p: Point<number>) = p"),
@@ -572,7 +572,52 @@ const MISTAKES: &[(&str, &str)] = &[
   ("tuple of the wrong types", "let t: (i32, string) = (\"a\", 1)"),
   (
     "match on two values missing a case",
-    "f g(a: Option<i32>, b: boolean): string = match (a, b) {\n  (Option::Some { value }, true) => \"x\",\n  (Option::None, _) => \"y\",\n}",
+    "f g(a: Option<i32>, b: boolean): string = match (a, b) {\n  (Option::Some(value), true) => \"x\",\n  (Option::None, _) => \"y\",\n}",
+  ),
+  // Tuple structs.
+  (
+    "tuple struct of the wrong type",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet m = Meters(\"no\")\nlet p = Pair(\"a\", \"b\")",
+  ),
+  (
+    "tuple struct with too many values",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet m = Meters(1, 2)",
+  ),
+  (
+    "tuple struct built with braces",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet m = Meters { value: 1 }",
+  ),
+  (
+    "tuple struct's value given by name",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet m = Meters(value=1)",
+  ),
+  (
+    "tuple struct's constructor kept",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet make = Meters\nprint(make(2))",
+  ),
+  (
+    "tuple struct's pattern of another length",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet Meters(a, b) = Meters(1)",
+  ),
+  (
+    "tuple struct's pattern for another struct",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet Pair(a, b) = Meters(1)",
+  ),
+  (
+    "tuple struct's pattern that may not match",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nf g(o: Out) {\n  let Out::Good(n) = o\n  n\n}",
+  ),
+  (
+    "tuple pattern for a struct with named fields",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nstruct P { x: number }\nlet (a) = P { x: 1 }",
+  ),
+  (
+    "variant without its value",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet o = Out::Good",
+  ),
+  (
+    "match missing a variant with a value",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nf g(o: Out) = match o { Out::Bad => 0, Out::Odd { n } => n }",
   ),
   ("tuple key with an array in it", "let m = [(1, [2]): 3]"),
   (
@@ -996,6 +1041,11 @@ fn error_messages() {
 
 /// Syntax mistakes, named, with a program that makes each.
 const SYNTAX_MISTAKES: &[(&str, &str)] = &[
+  ("tuple struct without a type", "struct Unit()\nprint(1)"),
+  (
+    "tuple struct with a named field",
+    "struct Meters(x: number)\nprint(1)",
+  ),
   (
     "`|` between two patterns",
     "match s { S::A { x } | S::B { x } => x, _ => 0 }",
@@ -1108,7 +1158,7 @@ const BROWSER_MISTAKES: &[(&str, &str)] = &[
   ("a property of another type", "el.text_content = 5"),
   (
     "a property that isn't an Option",
-    "el.title = Option::Some { value: \"x\" }",
+    "el.title = Option::Some(\"x\")",
   ),
   ("too few arguments", "el.set_attribute(\"a\")"),
   (

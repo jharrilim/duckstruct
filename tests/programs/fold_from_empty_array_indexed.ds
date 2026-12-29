@@ -1,7 +1,7 @@
 // A fold that starts from `[]`, whose body reads its accumulator: by index (`acc[i]`) or
 // through the prelude (`slice`, `reverse`), the elements are those it has built so far.
 struct Input { text: string }
-let input = match Input::decode("{\"text\": \"/a/b/../c\"}") { Result::Ok { value } => value, Result::Err { error } => Input { text: "" } }
+let input = match Input::decode("{\"text\": \"/a/b/../c\"}") { Result::Ok(value) => value, Result::Err(error) => Input { text: "" } }
 
 let kept = for s in input.text.split("/") |[]| |acc| {
   if s == ".." { if acc.length() > 1 { acc.slice(0, acc.length() - 1) } else { acc } }

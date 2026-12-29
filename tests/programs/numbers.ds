@@ -20,8 +20,8 @@ show(1.0)
 
 struct Input { one: f64, seven: f64, ten: f64, tenth: f64, i7: i32, i10: i32 }
 let { one, seven, ten, tenth, i7, i10 } = match Input::decode("{\"one\": 1, \"seven\": 7, \"ten\": 10, \"tenth\": 0.1, \"i7\": 7, \"i10\": 10}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { one: 0, seven: 0, ten: 0, tenth: 0, i7: 0, i10: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { one: 0, seven: 0, ten: 0, tenth: 0, i7: 0, i10: 0 },
 }
 print(one + 2 * 3)
 print(ten / 4)

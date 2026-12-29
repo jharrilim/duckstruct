@@ -2,7 +2,7 @@
 // comparing them as `f64`s would make neighbours equal. With values known while compiling,
 // and with ones made as the program runs.
 struct Input { zero: i32 }
-let zero = match Input::decode("{\"zero\": 0}") { Result::Ok { value } => value.zero, Result::Err { error } => 1 }
+let zero = match Input::decode("{\"zero\": 0}") { Result::Ok(value) => value.zero, Result::Err(error) => 1 }
 
 print("known while compiling")
 print([9007199254740993i64, 9007199254740992i64].sort())
@@ -38,7 +38,7 @@ let rows = [
   Row { id: signed[7], size: unsigned[5], name: "e" },
 ]
 f names(rs: [Row]) = (for r in rs { r.name }).join(" ")
-f name(r: Option<Row>) = match r { Option::Some { value } => value.name, Option::None => "none" }
+f name(r: Option<Row>) = match r { Option::Some(value) => value.name, Option::None => "none" }
 print(names(rows.sort_by(f(r) = r.id)))
 print(names(rows.sort_by(f(r) = r.id, descending=true)))
 print(names(rows.sort_by(f(r) = r.size)))

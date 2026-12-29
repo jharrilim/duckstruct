@@ -4,8 +4,8 @@
 use net::{ connect, listen, Listener }
 
 f describe(r) = match r {
-  Result::Ok { value } => "ok",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok",
+  Result::Err(error) => error.message(),
 }
 
 for address in ["nowhere", "127.0.0.1", "127.0.0.1:", "127.0.0.1:http", "127.0.0.1:65536", "[::1:80", "a:b:1"] |0| |n, i| {
@@ -35,8 +35,8 @@ let served = serve(server)
 let conn = connect(taken).await?
 print(describe(conn.read_line().await))
 print(match conn.read_line().await {
-  Result::Ok { value } => "ok",
-  Result::Err { error } => match error {
+  Result::Ok(value) => "ok",
+  Result::Err(error) => match error {
     NetError::NotText { at } => "not text from byte " + at,
     _ => "some other error",
   },

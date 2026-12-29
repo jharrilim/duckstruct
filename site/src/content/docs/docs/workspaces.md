@@ -119,7 +119,7 @@ use web
 use http::{ Server, Request, send, text }
 
 f file(path: string) = match web::file(path) {
-  Option::Some { value } => send(200, value.body, value.kind),
+  Option::Some(value) => send(200, value.body, value.kind),
   Option::None => text(404, "there's no ${path}"),
 }
 

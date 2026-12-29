@@ -12,7 +12,7 @@ use browser::{
 
 let body = document.body.expect("a page has one")
 body.style.margin = "0"
-f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+f same(found, one) = match found { Option::Some(value) => value == one, _ => false }
 let box = document.create_element("div")
 box.style.css_text = "position: absolute; left: 10px; top: 20px; width: 100px; height: 50px; padding: 5px; border: 2px solid; overflow: scroll; scrollbar-width: none"
 box.inner_html = "<div style='width: 300px; height: 400px'></div>"
@@ -91,7 +91,7 @@ print((slide.current_time, window.get_computed_style(box).left, slide.play_state
 slide.playback_rate = 2
 print((slide.playback_rate, slide.replace_state))
 match slide.effect {
-  Option::Some { value: KeyframeEffect effect } => {
+  Option::Some(KeyframeEffect effect) => {
     print((
       same(effect.target, box),
       effect.composite,

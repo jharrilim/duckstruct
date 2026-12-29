@@ -17,7 +17,7 @@ f grid(): [[i32]] = for r in 0..n { for i in 0..3 { i + r } }
 f row(r: i32): Row = Row {
   cells: [r, r + 1],
   name: "r${r}",
-  next: if r > 2 { Option::Some { value: row(r - 1) } } else { Option::None },
+  next: if r > 2 { Option::Some(row(r - 1)) } else { Option::None },
 }
 f rows(): [Row] = for r in 0..n { row(r) }
 f shapes(): [Shape] = for r in 0..n {
@@ -149,9 +149,9 @@ f waits(): Task<[[i32]]> = for x in grid() {
 }
 
 f small(x: [i32]): Result<[i32], string> = if x[0] == 4 {
-  Result::Err { error: "four, of ${x.length()}" }
+  Result::Err("four, of ${x.length()}")
 } else {
-  Result::Ok { value: x.push(2) }
+  Result::Ok(x.push(2))
 }
 f early(xs: [[i32]]): Result<[[i32]], string> = for x in xs { small(x)? }
 

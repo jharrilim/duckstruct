@@ -28,8 +28,8 @@ print(line)
 // A boolean and a number-or-string only known when it runs: the checker doesn't decode.
 struct Input { size: number }
 let size = match Input::decode("{\"size\": 5}") {
-  Result::Ok { value } => value.size,
-  Result::Err { error } => 0,
+  Result::Ok(value) => value.size,
+  Result::Err(error) => 0,
 }
 let big = size > 3
 print("size ${size}, big: ${big}, either: ${either(big)} ${either(!big)}")

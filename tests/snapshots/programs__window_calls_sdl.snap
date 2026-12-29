@@ -40,7 +40,7 @@ Event::CloseRequested
 [true, false, true, true, true]
 [true, true, true]
 [false, false, true, true, true]
-(1, Option::Some { value: SystemWindow::X11 { display: 139637976731755, window: 107 } })
+(1, Option::Some(SystemWindow::X11 { display: 139637976731755, window: 107 }))
 [false, true, true]
 [true, false, true]
 Option::None
@@ -52,6 +52,7 @@ hint SDL_QUIT_ON_LAST_WINDOW_CLOSE=0
 hint SDL_KEYCODE_OPTIONS=hide_numpad,french_numbers,latin_letters
 hint SDL_IME_IMPLEMENTED_UI=composition
 init 20
+init 2000
 window 7 one 🦆 320x240 2020
 renderer 7 any
 window 8 two 64x64 2000
@@ -120,5 +121,6 @@ destroy renderer 8
 destroy window 8
 destroy renderer 9
 destroy window 9
+quit 2000
 quit 20
 quit

@@ -1,8 +1,8 @@
 // A `Set`, or a generic struct, takes what it's declared to hold, whatever it's known to.
 struct Input { n: number }
 let input = match Input::decode("{\"n\": 3}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 f add(s: Set<number | string>, x: number | string): Set<number | string> = s.add(x)
 print(add([1].to_set(), "x" + input.n))

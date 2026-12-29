@@ -58,12 +58,12 @@ let end = while !s.over |start| |s| {
     { over: false, beat_at: now() + 30000 }
   } else {
     match within(s.beat_at - now(), ws.receive()).await {
-      Result::Ok { value } => match value? {
+      Result::Ok(value) => match value? {
         Message::Text { text } => { print(text); s },
         Message::Binary { data } => s,
         Message::Closed { code, reason } => { over: true, beat_at: s.beat_at },
       },
-      Result::Err { error } => s,
+      Result::Err(error) => s,
     }
   }
 }
@@ -103,7 +103,7 @@ with let ws = connect("wss://example.com/chat", protocols=["chat.v1"]).await? {
       { over: false, closed: false, beat_at: now() + 30000 }
     } else {
       match within(s.beat_at - now(), ws.receive()).await {
-        Result::Ok { value } => match value? {
+        Result::Ok(value) => match value? {
           Message::Text { text } => {
             print(text)
             if text == "bye" { { over: true, closed: false, beat_at: s.beat_at } } else { s }
@@ -111,7 +111,7 @@ with let ws = connect("wss://example.com/chat", protocols=["chat.v1"]).await? {
           Message::Binary { data } => s,
           Message::Closed { code, reason } => { over: true, closed: true, beat_at: s.beat_at },
         },
-        Result::Err { error } => s,
+        Result::Err(error) => s,
       }
     }
   }

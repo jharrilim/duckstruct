@@ -9,7 +9,7 @@ The user docs are `site/src/content/docs/docs/reference/window.md`.
 
 `gfx` draws pixels, but nothing showed them: a program could write a PNG. Games, and a GUI
 toolkit ([#46](https://github.com/jharrilim/duckstruct/issues/46)), need a window on the screen,
-what's done with the keyboard and mouse in it, and a picture shown in it many times a second.
+what's done with the keyboard, mouse and gamepads in it, and a picture shown in it many times a second.
 They also need tests that run with no screen.
 
 ## Decisions
@@ -211,6 +211,20 @@ Natively SDL says light or dark. It has nothing for contrast or the size of text
 On X11, GNOME puts the size of text into the screen's dots per inch (`Xft.dpi`), and SDL takes that for the window's scale. So all is larger there already, and `text_scale` stays 1, or text would be
 larger twice.
 
+### 16. Gamepads are the window's, as keys are
+
+Asked for in [#51](https://github.com/jharrilim/duckstruct/issues/51), which is about USB devices in general. SDL and browsers both have the same "standard" gamepad already, and what's done with one goes with what's done
+with keys: to whichever window has the keyboard, in order with the rest, as of the last `events()`, and sent to a hidden window by a test. So they're `window`'s, and not a module of their own.
+
+- **They're always on.** Starting SDL's gamepads took 2 to 5 ms with none there, and a look at each `events()` less than 1 µs. A call to ask for them would be one to forget.
+- **What happened is worked out from how they are.** A browser has no events for buttons, only a list of how each gamepad is now. So `window.js` compares that with what it has told, and `window.c` does the same, which
+  gives both the same rules: losing the keyboard lets go of everything, and a stick moves at most once for each `events()`. SDL has events for buttons too, and those are taken first, so that a button pressed and let go of
+  within a frame isn't missed. In a page it would be.
+- **Buttons are by where they are,** with SDL's names (`South`), since A is on the right of a Nintendo's and at the bottom of an Xbox's.
+- **The dead zone is the module's.** Every game needs one, and one that forgets drifts. It's round, not one for each axis, so a stick pushed nearly straight up isn't pulled to it, and what's left is stretched to 0 to 1.
+- **Its number is the first that's free,** as browsers do it, rather than SDL's, which goes up each time one is connected.
+- **One the browser has no mapping for is left out,** as SDL leaves out what it doesn't know as a gamepad. Its buttons could be in any order.
+
 ## How it works
 
 - **`window.c`:** a table of windows with generations, as `sqlite.c` has of databases. Linked,
@@ -238,6 +252,9 @@ larger twice.
 - `tests/browser/programs/window_preferences.ds`: the browser turned dark with more contrast while a page is open. `window_calls_sdl` has the system's look turned.
 - `tests/browser/programs/window_touched.ds`: what's found at a place, a real press of it, and a screen reader's. By hand, in Chromium: every widget of `ui` found by asking over Linux's accessibility
   bus what's at its place, and pressed, dragged and typed into by the mouse, and by a finger as a phone has it. Not on a phone, nor with VoiceOver or TalkBack.
+- `tests/programs/window_gamepads.ds`: every button and axis sent and read back, and gamepads that come and go. `window_reads_gamepads`: the stand-in's, with a button pressed and let go of within a frame, sticks at rest,
+  a trigger near half way, the keyboard lost, and one in another's place. `tests/browser/programs/window_gamepads.ds`: a page's, with a made-up `navigator.getGamepads`, as Chromium has none here.
+- By hand: a virtual gamepad of SDL 3.4.22's own, connected, used, shaken and taken away while a program ran. Not with a real one, on any system or in any browser.
 - By hand, in Chromium: a larger size of text, and forced colours. With SDL 3.4.22 on a virtual X11 display, and on a virtual Wayland one (Weston), and a script in place of the desktop portal: dark, more contrast and larger text from the start, and changed while a window is open. Not on macOS, where only
   the call to a made-up Objective-C runtime was tried, nor with a real desktop.
 - `window_asks_the_desktop`: a stand-in for libdbus and the desktop (`tests/sdl/dbus.c`), on Wayland and X11, and a desktop that knows nothing or never answers.
@@ -252,6 +269,7 @@ larger twice.
 
 ## Later
 
+- A gamepad's lights, touchpad and tilt, and what's written on its buttons, for a game to show. Going about in `ui` with one.
 - Pictures on the clipboard, pointers of a program's own, full screen, and hiding or holding the mouse.
 - Drawing while a window is being resized, which on macOS holds up the loop.
 - Copying in Safari, which may only allow it while the key is being handled, and not at the next frame.

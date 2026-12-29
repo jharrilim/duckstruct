@@ -6,7 +6,7 @@
 // program itself run again with the environment each case needs.
 use os::{ args, run, home, config_dir, cache_dir, data_dir, temp_dir, username, pid, hostname, platform, arch, which, absolute, shell_quote, chdir }
 
-f opt(o: Option<string>): string = match o { Option::Some { value } => value, Option::None => "none" }
+f opt(o: Option<string>): string = match o { Option::Some(value) => value, Option::None => "none" }
 
 // `xs` then `ys`.
 f both(xs: [string], ys: [string]): [string] = for y in ys |xs| |all| all.push(y)

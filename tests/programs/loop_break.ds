@@ -4,10 +4,10 @@
 // parameters, so the loops run, rather than being worked out while compiling.
 
 f first_big(xs) =
-  for x in xs |Option::None| |acc, i| if x > 10 { break Option::Some { value: x } } else { acc }
+  for x in xs |Option::None| |acc, i| if x > 10 { break Option::Some(x) } else { acc }
 
 f show(found) = match found {
-  Option::Some { value } => "found " + value,
+  Option::Some(value) => "found " + value,
   Option::None => "none",
 }
 

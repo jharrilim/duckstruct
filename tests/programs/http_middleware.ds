@@ -19,14 +19,14 @@ f logged(req: Request) = {
 f signed_in(req: Request) =
   if req.path != "/admin" { req }
   else match req.header("authorization") {
-    Option::Some { value } => req,
+    Option::Some(value) => req,
     Option::None => text(401, "sign in"),
   }
 
 // Passes on a changed request: adds who's asking, for the handlers to read.
 f named(req: Request) = {
   let who = match req.header("authorization") {
-    Option::Some { value } => value,
+    Option::Some(value) => value,
     Option::None => "guest",
   }
   Request {
@@ -52,7 +52,7 @@ f checked(req: Request) = {
 }
 
 f user(req: Request): string = match req.header("x-user") {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "nobody",
 }
 
@@ -68,8 +68,8 @@ let handle = Server {}
 f show(req: Request) = {
   print(req.method + " " + req.path + ":")
   match handle(req).await {
-    Result::Ok { value } => print("  -> " + value.status + " " + value.body.to_text_lossy()),
-    Result::Err { error } => print("  -> error " + error.message()),
+    Result::Ok(value) => print("  -> " + value.status + " " + value.body.to_text_lossy()),
+    Result::Err(error) => print("  -> error " + error.message()),
   }
 }
 
@@ -83,6 +83,6 @@ show(request("POST", "/", [])).await
 // A server with no middleware routes as before.
 let plain = Server {}.get("/", f (req: Request) = text(200, "plain")).handler()
 match plain(request("GET", "/", [])).await {
-  Result::Ok { value } => print("plain: " + value.body.to_text_lossy()),
-  Result::Err { error } => print("plain: error"),
+  Result::Ok(value) => print("plain: " + value.body.to_text_lossy()),
+  Result::Err(error) => print("plain: error"),
 }

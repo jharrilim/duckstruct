@@ -33,7 +33,7 @@ true
 true
 true
 [(0, 0): "0", (1, 7): "1", (2, 14): "2"]
-Option::Some { value: "1" }
+Option::Some("1")
 Option::None
 true
 [("a", 1): 2, ("b", 1): 1]

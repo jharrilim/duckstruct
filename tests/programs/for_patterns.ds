@@ -22,9 +22,9 @@ for { name: who, langs: [main, ...others] } in people {
 }
 
 // `break` with the pattern's names.
-f first_wide(boxes) = for { w, h } in boxes |Option::None| |acc, i| if w > h { break Option::Some { value: w } } else { acc }
+f first_wide(boxes) = for { w, h } in boxes |Option::None| |acc, i| if w > h { break Option::Some(w) } else { acc }
 f show(o: Option<number>) = match o {
-  Option::Some { value } => "wide: " + value,
+  Option::Some(value) => "wide: " + value,
   Option::None => "none wide",
 }
 print(show(first_wide([{ w: 1, h: 2 }, { w: 5, h: 3 }, { w: 9, h: 1 }])))

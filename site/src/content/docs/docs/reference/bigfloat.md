@@ -178,8 +178,8 @@ It's exact when `precision` is 53 or more, so 0.1 shows what a float makes of it
 ```duckstruct
 use bigfloat::{ BigFloat }
 
-print(BigFloat::from_f64(0.5))     // Option::Some { value: 0.5 }
-print(BigFloat::from_f64(0.1))     // Option::Some { value: 0.1000000000000000055511151231257827021181583404541015625 }
+print(BigFloat::from_f64(0.5))     // Option::Some(0.5)
+print(BigFloat::from_f64(0.1))     // Option::Some(0.1000000000000000055511151231257827021181583404541015625)
 ```
 
 #### `BigFloat::from_rational`
@@ -465,8 +465,8 @@ Says why text isn't a number. `reason` is what's wrong, and `at` is at which cha
 use bigfloat::{ BigFloat }
 
 match BigFloat::parse("1.2.3") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),     // `.` isn't a digit at character 3
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),     // `.` isn't a digit at character 3
 }
 ```
 

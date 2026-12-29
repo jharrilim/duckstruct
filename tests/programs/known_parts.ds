@@ -5,7 +5,7 @@ struct In { a: boolean, xs: [number] }
 f say(x: boolean) { print("ran"); x }
 
 // The prelude's `get` reads an element only if the index is a whole number, so this is fine.
-f half(xs: [number]) = match xs.get(0.5) { Option::Some { value } => value, Option::None => "none" }
+f half(xs: [number]) = match xs.get(0.5) { Option::Some(value) => value, Option::None => "none" }
 
 // Nothing says what `[]` would hold, and the body never runs.
 f last(xs: [string]): string = for x in xs |"none"| |acc| x
@@ -14,7 +14,7 @@ f either(a: boolean, xs: [number], ys: [number]): number = for x in (if a { xs }
 f rest(xs: [number]): number = for x in (match xs { [] => xs, [first, ...r] => r }) |1| |acc| x
 
 match In::decode("{\"a\": true, \"xs\": [4, 2]}") {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let a = value.a
     print(half(value.xs))
     // What decides it is on the right, but the left still runs.
@@ -26,7 +26,7 @@ match In::decode("{\"a\": true, \"xs\": [4, 2]}") {
     print(either(a, value.xs, []))
     print(rest(value.xs))
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 print(last([]))
 print(last(["a", "b"]))

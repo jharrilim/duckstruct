@@ -1,0 +1,7 @@
+// Tuple structs of a module's: one anyone can build, one only it can, and an enum with some.
+pub struct Meters(f64)
+pub opaque struct Id(i32)
+pub enum Reading<T> { Good(T), Bad(string) }
+pub f id(n: i32): Id = Id(n)
+pub f next(Id(n)) = Id(n + 1)
+pub f number({ n }: { n: i32 }): i32 = n

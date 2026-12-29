@@ -2,7 +2,7 @@
 struct Input { zs: [i32] }
 struct P { x: i32, y: i32 }
 // (Decoding isn't worked out when compiling, so the loops run.)
-let zs = match Input::decode("{\"zs\": [1, 2, 3, 4]}") { Result::Ok { value } => value.zs, Result::Err { error } => [] }
+let zs = match Input::decode("{\"zs\": [1, 2, 3, 4]}") { Result::Ok(value) => value.zs, Result::Err(error) => [] }
 
 let (sum, product) = for z in zs |(0, 1)| |(sum, all)| (sum + z, all * z)
 print("${sum} ${product}")

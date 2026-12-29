@@ -38,11 +38,11 @@ service.oncontrollerchange = f(_) = heard.send("in control")
 print((service.register(beside("offline.js"), { type: "module" }).await) is Result::Ok)
 print(heard.recv().await)
 match window.fetch(beside("duck")).await {
-  Result::Ok { value } => print((value.status, value.text().await)),
-  Result::Err { error } => print(error.message),
+  Result::Ok(value) => print((value.status, value.text().await)),
+  Result::Err(error) => print(error.message),
 }
 match service.controller {
-  Option::Some { value } => value.post_message("the page"),
+  Option::Some(value) => value.post_message("the page"),
   Option::None => print("no worker"),
 }
 print(heard.recv().await)
@@ -55,10 +55,10 @@ steps.port.onmessage = hears
 let louder = AudioWorkletNode::new(context, "louder", { parameter_data: ["times": 4.0] })
 let _ = steps.connect(louder).connect(context.destination)
 match context.start_rendering().await {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let sound = value.get_channel_data(0)
     print((sound[0], sound[127], sound[128], sound[255], sound[256], sound[383]))
   },
-  Result::Err { error } => print(error.message),
+  Result::Err(error) => print(error.message),
 }
 print(heard.recv().await)

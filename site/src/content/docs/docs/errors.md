@@ -12,8 +12,8 @@ Every program has two generic enums without importing anything, from the
 [prelude](../reference/prelude/):
 
 ```duckstruct
-enum Result<T, E> { Ok { value: T }, Err { error: E } }
-enum Option<T> { Some { value: T }, None }
+enum Result<T, E> { Ok(T), Err(E) }
+enum Option<T> { Some(T), None }
 ```
 
 A `Result` is either a value or an error; an `Option` is a value or nothing. Handle one
@@ -23,20 +23,21 @@ with `match`:
 enum ParseError { Empty, NotADigit { text: string } }
 
 f digit(s: string): Result<number, ParseError> {
-  if s == "" { Result::Err { error: ParseError::Empty } }
-  else if s == "1" { Result::Ok { value: 1 } }
-  else { Result::Err { error: ParseError::NotADigit { text: s } } }
+  if s == "" { Result::Err(ParseError::Empty) }
+  else if s == "1" { Result::Ok(1) }
+  else { Result::Err(ParseError::NotADigit { text: s }) }
 }
 
 match digit("x") {
-  Result::Ok { value } => print(value),
-  Result::Err { error: ParseError::NotADigit { text } } => print(text + " isn't a digit"),
-  Result::Err { error } => print("couldn't read it"),
+  Result::Ok(value) => print(value),
+  Result::Err(ParseError::NotADigit { text }) => print(text + " isn't a digit"),
+  Result::Err(error) => print("couldn't read it"),
 }
 ```
 
-A part of a pattern can name a variant, as `error: ParseError::NotADigit { text }` does
-here: the case matches only that error.
+The name in a pattern is yours to choose: `Result::Ok(count)` calls the value `count`. A part of
+a pattern can also be a variant, as `ParseError::NotADigit { text }` is here: the case matches
+only that error.
 
 ## Passing errors on with `?`
 
@@ -47,7 +48,7 @@ away:
 enum ParseError { Empty, NotADigit { text: string } }
 
 f digit(s: string): Result<number, ParseError> =
-  if s == "1" { Result::Ok { value: 1 } } else { Result::Err { error: ParseError::Empty } }
+  if s == "1" { Result::Ok(1) } else { Result::Err(ParseError::Empty) }
 
 f sum(a, b) = digit(a)? + digit(b)?
 
@@ -55,8 +56,8 @@ f sum(a, b) = digit(a)? + digit(b)?
 f total(a, b): Result<number, ParseError> = digit(a)? + digit(b)?
 
 match sum("1", "1") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print("no sum"),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print("no sum"),
 }
 ```
 
@@ -75,7 +76,7 @@ On an `Option`, `?` gives the `Some` value or returns `None`, and the function g
 
 `?` is a guard for errors: it gives up when there's an error to pass on. To give up
 with an ordinary value instead, use a [guard](../syntax/#guards):
-`let Result::Ok { value } = parse(input) else { 0 }`.
+`let Result::Ok(value) = parse(input) else { 0 }`.
 
 ## Error messages
 
@@ -98,7 +99,7 @@ impl Error for ParseError {
 }
 
 f digit(s: string): Result<number, ParseError> =
-  if s == "1" { Result::Ok { value: 1 } } else { Result::Err { error: ParseError::NotADigit { text: s } } }
+  if s == "1" { Result::Ok(1) } else { Result::Err(ParseError::NotADigit { text: s }) }
 
 print(digit("1")?)
 ```
@@ -114,7 +115,7 @@ A `Result` nobody looks at is a warning, since its error would go unnoticed:
 
 ```duckstruct
 f check(n: number): Result<number, string> =
-  if n > 0 { Result::Ok { value: n } } else { Result::Err { error: "not positive" } }
+  if n > 0 { Result::Ok(n) } else { Result::Err("not positive") }
 
 check(2)          // warning: this `Result` is never looked at
 let _ = check(2)  // fine: ignored on purpose

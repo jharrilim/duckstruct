@@ -551,8 +551,8 @@ open any:
 
 ```duckstruct nocheck
 let speakers = match Speakers::open() {
-  Result::Ok { value } => value,
-  Result::Err {} => Speakers::silent(),
+  Result::Ok(value) => value,
+  Result::Err(_) => Speakers::silent(),
 }
 ```
 

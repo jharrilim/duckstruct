@@ -6,8 +6,8 @@ extern "c" {
 }
 struct Input { set: string, name: string }
 let input = match Input::decode("{\"set\": \"DUCKSTRUCT_FFI_SET\", \"name\": \"DUCKSTRUCT_SURELY_NOT_SET\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { set: "", name: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { set: "", name: "" },
 }
 setenv(input.set, "set", 1)
 print(getenv(input.set))

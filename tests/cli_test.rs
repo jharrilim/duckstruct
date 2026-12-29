@@ -330,8 +330,8 @@ fn a_native_test_says_what_it_failed_in() {
     r#"
 struct Input { n: number }
 let n = match Input::decode("{\"n\": 5}") {
-  Result::Ok { value } => value.n,
-  Result::Err { error } => 4,
+  Result::Ok(value) => value.n,
+  Result::Err(error) => 4,
 }
 f dig(xs, d) = if d == 0 { xs[n] } else { dig(xs, d - 1) + 1 }
 

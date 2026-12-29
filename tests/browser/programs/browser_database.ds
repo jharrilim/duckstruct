@@ -54,7 +54,7 @@ f by_name(birds: IDBObjectStore) {
       key.onsuccess = f(_) {
         print((
           key.result,
-          match key.source { Option::Some { value: IDBObjectStore s } => s.name, _ => "?" },
+          match key.source { Option::Some(IDBObjectStore s) => s.name, _ => "?" },
           key.transaction is Option::Some,
         ))
         let _ = birds.clear()
@@ -74,7 +74,7 @@ f undone(db: IDBDatabase) {
     let _ = birds.add({ id: 1, name: "b" })
     twice.onerror = f(_) = print("refused")
     twice.onabort = f(_) {
-      print(match twice.error { Option::Some { value } => value.name, _ => "none" })
+      print(match twice.error { Option::Some(value) => value.name, _ => "none" })
       again(db)
     }
   }
@@ -95,7 +95,7 @@ f again(db: IDBDatabase) {
   next.onupgradeneeded = f(_) = match next.result {
     IDBDatabase db => {
       match next.transaction {
-        Option::Some { value } => value.object_store("birds").delete_index("name"),
+        Option::Some(value) => value.object_store("birds").delete_index("name"),
         _ => print("none"),
       }
       db.delete_object_store("birds")
@@ -125,7 +125,7 @@ opening.onsuccess = f(_) = match opening.result {
   _ => print("no database"),
 }
 print(match await window.indexed_db.databases() {
-  Result::Ok { value } => value.length() <= 1,
+  Result::Ok(value) => value.length() <= 1,
   _ => false,
 })
 print((IDBVersionChangeEvent::new("versionchange", { old_version: 1, new_version: 2 }).new_version))

@@ -11,21 +11,21 @@ impl Error for LoadError {
 }
 
 f describe(r) = match r {
-  Result::Ok { value } => "ok: " + value,
-  Result::Err { error: LoadError::NotFound { path } } => "missing " + path,
-  Result::Err { error: LoadError::Denied { path } } => "denied " + path,
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok: " + value,
+  Result::Err(LoadError::NotFound { path }) => "missing " + path,
+  Result::Err(LoadError::Denied { path }) => "denied " + path,
+  Result::Err(error) => error.message(),
 }
 
 // Which error it is, is only known when the program runs: the checker doesn't decode.
 f load(json: string) = match LoadError::decode(json) {
-  Result::Ok { value } => Result::Err { error: value },
-  Result::Err { error } => Result::Ok { value: "no error" },
+  Result::Ok(value) => Result::Err(value),
+  Result::Err(error) => Result::Ok("no error"),
 }
 print(describe(load("{\"type\": \"NotFound\", \"path\": \"nope.txt\"}")))
-print(describe(Result::Err { error: LoadError::Denied { path: "secret" } }))
-print(describe(Result::Err { error: LoadError::Failed { path: "x" } }))
-print(describe(Result::Ok { value: "hi" }))
+print(describe(Result::Err(LoadError::Denied { path: "secret" })))
+print(describe(Result::Err(LoadError::Failed { path: "x" })))
+print(describe(Result::Ok("hi")))
 
 enum Shape { Circle { r: number }, Square { side: number } }
 struct Labeled { label: string, shape: Shape }
@@ -50,8 +50,8 @@ f first(v) = match v {
 }
 print(first([Shape::Circle { r: 4 }, Shape::Square { side: 1 }]))
 print(first([Shape::Square { side: 5 }]))
-let maybe = Option::Some { value: Shape::Square { side: 2 } }
+let maybe = Option::Some(Shape::Square { side: 2 })
 print(match maybe {
-  Option::Some { value: Shape::Square { side } } => "square " + side,
+  Option::Some(Shape::Square { side }) => "square " + side,
   _ => "something else",
 })

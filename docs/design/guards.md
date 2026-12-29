@@ -9,7 +9,7 @@ when giving up means an error, but not when it means an ordinary value:
 ```duckstruct
 f describe(input) {
   match parse(input) {
-    Result::Ok { value } => if value < 0 { "negative" } else {
+    Result::Ok(value) => if value < 0 { "negative" } else {
       // the real work, two levels deep
     },
     _ => "not a number",
@@ -21,7 +21,7 @@ Guards give the same function a flat shape, without adding `return`:
 
 ```duckstruct
 f describe(input) {
-  let Result::Ok { value } = parse(input) else { "not a number" }
+  let Result::Ok(value) = parse(input) else { "not a number" }
   guard value >= 0 else { "negative" }
   // the real work
 }
@@ -99,7 +99,7 @@ don't reduce nesting, and spread a function's duck constraints over several clau
 
 Built as recommended: no `where`, and nothing after a guard is allowed.
 
-- **A `where` on `let ... else`?** `let Some { value } = x where value > 0 else { 0 }`
+- **A `where` on `let ... else`?** `let Some(value) = x where value > 0 else { 0 }`
   would save a line, but `guard value > 0 else { 0 }` on the next line says the same.
   Recommended: not now.
 - **Nothing after the guard.** `guard c else { e }` as a function body's last statement

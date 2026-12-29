@@ -1,5 +1,5 @@
 //! Standard library `window` module (`use window::{ Window, Event, Key }`): a window on the
-//! screen, what's done with the keyboard and mouse in it, and showing images in it (see
+//! screen, what's done with the keyboard, mouse and gamepads in it, and showing images in it (see
 //! docs/design/window.md): natively SDL's, and in JavaScript a canvas in the page.
 //!
 //! A `Window` is opaque: a handle into the runtime's table of open windows, which only this
@@ -96,6 +96,9 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf("__window_keep_described", || signature("n", 'n')),
     leaf("__window_descriptions", || signature("n", 'n')),
     leaf("__window_system", || signature("nn", 'n')),
+    leaf("__window_pad", || signature("nnn", 'n')),
+    leaf("__window_pad_name", || signature("nn", 's')),
+    leaf("__window_rumble", || signature("nnnnn", 'n')),
     ExternalDescriptor {
       name: "__window_wait",
       backends: BackendSet::LLVM,

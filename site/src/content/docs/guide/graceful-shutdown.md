@@ -42,8 +42,8 @@ f serve() = {
 }
 
 match until_signal([Signal::Int, Signal::Term], serve()).await {
-  Result::Ok { value } => print(value),   // served
-  Result::Err { error } => {
+  Result::Ok(value) => print(value),   // served
+  Result::Err(error) => {
     print("tidying up")
     exit_by(error)
   },
@@ -111,8 +111,8 @@ use time::{ within }
 
 with let worker = spawn("sleep", ["60"])? {
   match until_signal([Signal::Int, Signal::Term], worker.wait()).await {
-    Result::Ok { value } => print("the worker ended"),
-    Result::Err { error } => {
+    Result::Ok(value) => print("the worker ended"),
+    Result::Err(error) => {
       worker.stop()
       let _ = within(2000, worker.wait()).await
       print("stopped the worker")

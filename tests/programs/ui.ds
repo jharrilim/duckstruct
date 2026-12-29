@@ -240,7 +240,7 @@ f tests(face: Font): boolean = {
     for e in send { win.send(e) }
     let (ui, _) = ui.begin(win).button(text)
     let ui = ui.end(win)
-    print(match win.shown() { Option::Some { value } => "${value.width} by ${value.height}", Option::None => "nothing new" })
+    print(match win.shown() { Option::Some(value) => "${value.width} by ${value.height}", Option::None => "nothing new" })
     ui
   }
   let ui = drawn(Ui::new(face), "A", [])
@@ -254,7 +254,7 @@ f tests(face: Font): boolean = {
     let win = Window::hidden(100, 60)
     let (ui, _) = Ui::new(face, theme).begin(win).button("A")
     ui.end(win)
-    match win.shown() { Option::Some { value } => value.rgba.slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 3).to_hex(), Option::None => "" }
+    match win.shown() { Option::Some(value) => value.rgba.slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 3).to_hex(), Option::None => "" }
   }
   print("${colour(Theme::light(), 1, 1)} ${colour(Theme::light(), 18, 20)} ${colour(Theme::dark(), 1, 1)} ${colour(Theme::dark(), 18, 20)}")
   // Larger text, and the button around it: 32 and 6 above and below.
@@ -268,15 +268,15 @@ f tests(face: Font): boolean = {
     let (ui, pressed) = Ui::new(face).begin(win).button("A")
     let ui = ui.end(win)
     let at = f(x: f64, y: f64): string = match win.shown() {
-      Option::Some { value } => { let i = ((y * scale) as i32 * value.width + (x * scale) as i32) * 4; value.rgba.slice(i, i + 3).to_hex() },
+      Option::Some(value) => { let i = ((y * scale) as i32 * value.width + (x * scale) as i32) * 4; value.rgba.slice(i, i + 3).to_hex() },
       Option::None => "",
     }
-    let size = match win.shown() { Option::Some { value } => "${value.width} by ${value.height}", Option::None => "" }
+    let size = match win.shown() { Option::Some(value) => "${value.width} by ${value.height}", Option::None => "" }
     print("${size}, ${pressed}: ${at(5.0, 5.0)} ${at(14.0, 20.0)} ${at(30.0, 38.0)} ${at(30.0, 42.0)}")
     win.send(Event::Rescaled { scale: scale * 2.0 })
     let (ui, _) = ui.begin(win).button("A")
     ui.end(win)
-    print(match win.shown() { Option::Some { value } => "then ${value.width} by ${value.height}", Option::None => "" })
+    print(match win.shown() { Option::Some(value) => "then ${value.width} by ${value.height}", Option::None => "" })
   }
 
   print("-- composing with an input method")
@@ -293,7 +293,7 @@ f tests(face: Font): boolean = {
       let (ui, text) = field(ui.begin(win), text)
       (ui.end(win), text)
     }
-    match win.shown() { Option::Some { value } => value.rgba, Option::None => b"" }
+    match win.shown() { Option::Some(value) => value.rgba, Option::None => b"" }
   }
   let one_line = f(ui: Ui, text: string): (Ui, string) = { let (ui, typed) = ui.text_input("field", text, 68); (ui, typed.text) }
   let area = f(ui: Ui, text: string): (Ui, string) = ui.text_area("field", text, 80, 68)
@@ -351,7 +351,7 @@ f tests(face: Font): boolean = {
   true
 }
 
-match font::parse(match hex::decode(tiny) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }) {
-  Result::Ok { value } => tests(value),
-  Result::Err { error } => { print(error.message()); false },
+match font::parse(match hex::decode(tiny) { Result::Ok(value) => value, Result::Err(error) => "".to_bytes() }) {
+  Result::Ok(value) => tests(value),
+  Result::Err(error) => { print(error.message()); false },
 }

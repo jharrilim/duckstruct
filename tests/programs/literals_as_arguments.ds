@@ -21,7 +21,7 @@ print(pair(1, input.half))
 print(pair(1, "a"))
 print(pair((1, 2), (big, one)))
 print(pair({ a: 1 }, { a: big }))
-print(pair(Option::Some { value: 1 }, Option::Some { value: big }))
+print(pair(Option::Some(1), Option::Some(big)))
 
 // Where which branch runs is known from it.
 f five(a, b) = if a == 5 { a } else { b }

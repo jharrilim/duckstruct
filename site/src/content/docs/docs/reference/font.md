@@ -82,8 +82,8 @@ and never stops the program.
 use font
 
 match font::parse("not a font".to_bytes()) {
-  Result::Ok { value } => print("a font"),
-  Result::Err { error } => print(error.message()),   // not a TrueType or OpenType font
+  Result::Ok(value) => print("a font"),
+  Result::Err(error) => print(error.message()),   // not a TrueType or OpenType font
 }
 ```
 

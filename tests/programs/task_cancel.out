@@ -6,6 +6,6 @@ false
 false
 true
 1
-Option::Some { value: "kept" }
+Option::Some("kept")
 closed other
 true

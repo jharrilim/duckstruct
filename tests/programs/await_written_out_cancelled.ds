@@ -17,8 +17,8 @@ f object(ms: number) = {
   o.x + " " + o.y + " " + o.z
 }
 f shown(text: string, ms: number, task: Task<string>) = match within(ms, task).await {
-  Result::Ok { value } => print(text + ": " + value),
-  Result::Err { error } => print(text + ": " + error.message()),
+  Result::Ok(value) => print(text + ": " + value),
+  Result::Err(error) => print(text + ": " + error.message()),
 }
 
 shown("in time", 2000, array(20, 80)).await

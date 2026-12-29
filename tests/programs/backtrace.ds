@@ -6,8 +6,8 @@
 // 5, which the checker doesn't decode, so the index is only known at run time.
 struct Input { n: number }
 let n = match Input::decode("{\"n\": 5}") {
-  Result::Ok { value } => value.n,
-  Result::Err { error } => 4,
+  Result::Ok(value) => value.n,
+  Result::Err(error) => 4,
 }
 
 struct Shelf { items: [number] }

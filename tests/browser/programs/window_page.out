@@ -1,4 +1,4 @@
-("Ducks", Option::Some { value: "Ducks" }, true)
+("Ducks", Option::Some("Ducks"), true)
 (Size { width: 40, height: 30 }, 1, Size { width: 40, height: 30 }, true)
 Option::None
 true
@@ -44,4 +44,4 @@ Geese
 (Size { width: 0, height: 0 }, [], Option::None, Option::None)
 (Size { width: 60, height: 50 }, Size { width: 40, height: 30 }, 2, "A second")
 (Size { width: 60, height: 50 }, [Event::Resized { width: 80, height: 50 }], Size { width: 80, height: 50 })
-(true, Option::Some { value: "width: 60px; height: 50px" })
+(true, Option::Some("width: 60px; height: 50px"))

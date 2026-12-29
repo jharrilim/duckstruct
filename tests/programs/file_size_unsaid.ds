@@ -5,8 +5,8 @@
 use file::{ read }
 
 f shown(path: string) = match read(path).await {
-  Result::Ok { value } => "${value.length()} characters, ${value.split("\n").length()} lines",
-  Result::Err { error } => "an error",
+  Result::Ok(value) => "${value.length()} characters, ${value.split("\n").length()} lines",
+  Result::Err(error) => "an error",
 }
 let version = read("/proc/version").await?
 print(version.starts_with("Linux version"))

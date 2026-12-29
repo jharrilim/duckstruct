@@ -11,7 +11,7 @@ shared_worker.onconnect = f(e) {
 
 while true |1| |n| {
   match ports.recv().await {
-    Option::Some { value } => {
+    Option::Some(value) => {
       value.onmessage = f(e) = value.post_message(["port ${n} heard", e.data])
       n + 1
     },

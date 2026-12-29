@@ -6,12 +6,12 @@ trait Shows { f shows(self): string; }
 struct Duck { name: string }
 impl Shows for Duck { f shows(self) = "duck " + self.name }
 
-let n = match parse("2") { Result::Ok { value: Json::Number { value } } => value as i32, _ => 0 }
+let n = match parse("2") { Result::Ok(Json::Number { value }) => value as i32, _ => 0 }
 
 f passed<T>(x: T): Task<T> = {
   let c: Channel<T> = channel()
   c.send(x)
-  match c.recv().await { Option::Some { value } => value, Option::None => x }
+  match c.recv().await { Option::Some(value) => value, Option::None => x }
 }
 print(passed(n).await + 1)
 print(passed("a").await + "b")
@@ -50,4 +50,4 @@ f copies<T>(x: T, times: i32): [T] = {
   if times <= 0 { none } else { copies(x, times - 1).push(x) }
 }
 print(copies("a", n))
-print(copies(Option::Some { value: n }, 1))
+print(copies(Option::Some(n), 1))

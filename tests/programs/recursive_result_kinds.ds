@@ -40,11 +40,11 @@ print(show(steps(z + 3, [])))
 f find(xs: [number], i: number) = if i == xs.length() {
   Option::None
 } else if xs[i] > 2 {
-  Option::Some { value: xs[i] }
+  Option::Some(xs[i])
 } else {
   find(xs, i + 1)
 }
-f says(o: Option<number>) = match o { Option::Some { value } => "found ${value}", Option::None => "none" }
+f says(o: Option<number>) = match o { Option::Some(value) => "found ${value}", Option::None => "none" }
 print(says(find([z + 1, 2, 5, 7], 0)))
 print(says(find([z + 1], 0)))
 

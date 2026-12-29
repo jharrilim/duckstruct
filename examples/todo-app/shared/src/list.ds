@@ -52,7 +52,7 @@ test "nothing isn't an item" {
 
 test "a change is read as it was written" {
   match Change::decode(Change::encode(Change::Added { text: "Eggs" })) {
-    Result::Ok { value: Change::Added { text } } => assert(text == "Eggs"),
+    Result::Ok(Change::Added { text }) => assert(text == "Eggs"),
     _ => assert(false),
   }
 }

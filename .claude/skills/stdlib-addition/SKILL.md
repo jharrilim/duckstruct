@@ -123,7 +123,7 @@ Add the trait and impl to `crates/hir/ds/prelude/core.ds`, which `PRELUDE` in
   a literal works on both backends, since the checker can't fold it:
   ```duckstruct
   struct Input { text: string }
-  let input = match Input::decode("{\"text\": \"a|b|12.5\"}") { Result::Ok { value } => value, Result::Err { error } => Input { text: "" } }
+  let input = match Input::decode("{\"text\": \"a|b|12.5\"}") { Result::Ok(value) => value, Result::Err(error) => Input { text: "" } }
   let words = input.text.split("|")
   ```
   Cover edge cases on purpose: `""`, an empty array, non-ASCII text, separators longer than

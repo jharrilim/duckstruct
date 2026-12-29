@@ -10,7 +10,7 @@ print(outer(5))
 
 struct Input { n: number }
 let input = match Input::decode("{\"n\": 7}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 print(outer(input.n))

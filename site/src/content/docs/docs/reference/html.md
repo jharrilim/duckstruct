@@ -27,10 +27,10 @@ let page = Page {
   ducks: [Duck { name: "<dot>", link: "/ducks/dot" }, Duck { name: "mo", link: "javascript:alert(1)" }],
 }
 match Template::parse("<h1>{{ title }}</h1>{{ for duck in ducks }}<a href=\"{{ duck.link }}\">{{ duck.name }}</a>{{ end }}") {
-  Result::Ok { value } => print(value.render(page)),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.render(page)),
+  Result::Err(error) => print(error.message()),
 }
-// Result::Ok { value: "<h1>Ducks &amp; geese</h1><a href=\"/ducks/dot\">&lt;dot&gt;</a><a href=\"#unsafe\">mo</a>" }
+// Result::Ok("<h1>Ducks &amp; geese</h1><a href=\"/ducks/dot\">&lt;dot&gt;</a><a href=\"#unsafe\">mo</a>")
 ```
 
 ## Index
@@ -148,8 +148,8 @@ Reads `text` as a template, and checks that each value is somewhere escaping mak
 use html::{ Template }
 
 match Template::parse("<script>let name = '{{ name }}'</script>") {
-  Result::Ok { value } => print("read"),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print("read"),
+  Result::Err(error) => print(error.message()),
 }
 // `{{ name }}` can't go here: it's inside `<script>`, where escaping for HTML doesn't make JavaScript safe at line 1, column 21
 ```
@@ -179,10 +179,10 @@ too (see [URLs](#urls)).
 use html::{ Template }
 
 match Template::parse("<p>{{ titel }}</p>") {
-  Result::Ok { value } => print(value.render(["title": "Ducks"])),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.render(["title": "Ducks"])),
+  Result::Err(error) => print(error.message()),
 }
-// Result::Err { error: TemplateError { reason: "`titel` isn't in the value given: it has no `titel`", line: 1, column: 4 } }
+// Result::Err(TemplateError { reason: "`titel` isn't in the value given: it has no `titel`", line: 1, column: 4 })
 ```
 
 ### `TemplateError`
@@ -246,10 +246,10 @@ can't change it. To keep a value and the text around it from making a scheme tog
 use html::{ Template }
 
 match Template::parse("<a href=\"{{ to }}\">x</a> <a href=\"/search?q={{ to }}\">y</a>") {
-  Result::Ok { value } => print(value.render(["to": " JavaScript:alert(1)"])),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.render(["to": " JavaScript:alert(1)"])),
+  Result::Err(error) => print(error.message()),
 }
-// Result::Ok { value: "<a href=\"#unsafe\">x</a> <a href=\"/search?q= JavaScript:alert(1)\">y</a>" }
+// Result::Ok("<a href=\"#unsafe\">x</a> <a href=\"/search?q= JavaScript:alert(1)\">y</a>")
 ```
 
 ## See also

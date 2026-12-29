@@ -3,8 +3,8 @@
 
 struct Input { all: [number | string], j: number | string }
 f read(text: string) = match Input::decode(text) {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { all: [], j: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { all: [], j: 0 },
 }
 f show(v: number | string) = match v {
   number => "number " + (v + 1),
@@ -21,16 +21,16 @@ print(read("{\"all\": [1, true], \"j\": 2}").all.length())
 struct Small { n: number }
 struct Odd { text: string }
 f pick(v: number | string) = match v {
-  number => if v > 0 { Result::Ok { value: v * 10 } } else { Result::Err { error: Small { n: v } } },
-  string => if v == "x" { Result::Ok { value: v + v } } else { Result::Err { error: Odd { text: v } } },
+  number => if v > 0 { Result::Ok(v * 10) } else { Result::Err(Small { n: v }) },
+  string => if v == "x" { Result::Ok(v + v) } else { Result::Err(Odd { text: v }) },
 }
 f picked(v: number | string) = {
   let got = pick(v)?
   show(got)
 }
 f told(v: number | string) = match picked(v) {
-  Result::Ok { value } => value,
-  Result::Err { error } => match error {
+  Result::Ok(value) => value,
+  Result::Err(error) => match error {
     Small { n } => "small " + n,
     Odd { text } => "odd " + text,
   },
@@ -40,12 +40,12 @@ for v in mixed { print(told(v)) }
 
 // And with an `Option`, in a loop that builds an array.
 f known(v: number | string) = match v {
-  number => if v > 0 { Option::Some { value: v } } else { Option::None },
-  string => Option::Some { value: v },
+  number => if v > 0 { Option::Some(v) } else { Option::None },
+  string => Option::Some(v),
 }
 f all_known(vs: [number | string]) = for v in vs |[]| |acc| acc.push(known(v)?)
 f count(vs: [number | string]) = match all_known(vs) {
-  Option::Some { value } => value.length(),
+  Option::Some(value) => value.length(),
   Option::None => -1,
 }
 print(count(hit.all))

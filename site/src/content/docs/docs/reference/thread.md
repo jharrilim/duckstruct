@@ -148,7 +148,7 @@ struct Tally { words: Map<string, i32>, total: i32 }
 let tally: Shared<Tally> = shared(Tally { words: [:], total: 0 })
 
 f count(word: string) = tally.change(f(t) = {
-  let seen = match t.words.get(word) { Option::Some { value } => value + 1, Option::None => 1i32 }
+  let seen = match t.words.get(word) { Option::Some(value) => value + 1, Option::None => 1i32 }
   (Tally { words: t.words.set(word, seen), total: t.total + 1 }, seen)
 })
 
@@ -310,7 +310,7 @@ use task::{ channel }
 
 // Squares numbers until the channel's closed, sending each back.
 f squares(jobs: Channel<number>, results: Channel<number>): Task<number> = match jobs.recv().await {
-  Option::Some { value } => {
+  Option::Some(value) => {
     results.send(value * value)
     1 + squares(jobs, results).await
   },
@@ -327,7 +327,7 @@ f run() = {
   [results.recv().await, results.recv().await, worker.await]
 }
 
-print(run().await)   // [Option::Some { value: 9 }, Option::Some { value: 16 }, 2]
+print(run().await)   // [Option::Some(9), Option::Some(16), 2]
 ```
 
 Close the channel when there's nothing more to send, or the thread waits for good, and the program with it.

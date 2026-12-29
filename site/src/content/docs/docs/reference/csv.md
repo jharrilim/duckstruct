@@ -22,11 +22,11 @@ use csv::{ parse, write }
 
 let text = "name,city\nAda,London\n\"Hopper, Grace\",New York\n"
 match parse(text) {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value[2][0])        // Hopper, Grace
     print(write(value) == text)   // true
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -69,11 +69,11 @@ ends a field, a quote in a field that doesn't start with one, or a quote that's 
 ```duckstruct
 use csv::{ parse }
 
-print(parse("a;b\n1;\"2;3\"", separator = ";"))   // Result::Ok { value: [["a", "b"], ["1", "2;3"]] }
+print(parse("a;b\n1;\"2;3\"", separator = ";"))   // Result::Ok([["a", "b"], ["1", "2;3"]])
 
 match parse("a,\"b\"c") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),   // text after the quote that ends a field (a quote in it is written `""`) at line 1, column 6
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),   // text after the quote that ends a field (a quote in it is written `""`) at line 1, column 6
 }
 ```
 
@@ -100,13 +100,13 @@ use csv::{ records }
 struct Person { name: string, age: string }
 
 match records("name,age\nAda,36\nGrace,85\n") {
-  Result::Ok { value } => for r in value {
+  Result::Ok(value) => for r in value {
     match Person::from_json(r) {
-      Result::Ok { value } => print(value.name + " is " + value.age),   // Ada is 36, then Grace is 85
-      Result::Err { error } => print(error.message()),
+      Result::Ok(value) => print(value.name + " is " + value.age),   // Ada is 36, then Grace is 85
+      Result::Err(error) => print(error.message()),
     }
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 

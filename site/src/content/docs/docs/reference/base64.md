@@ -24,8 +24,8 @@ print(encode(b"\x89PNG"))                      // iVBORw==
 print("data:image/png;base64," + encode(b"\x89PNG"))   // data:image/png;base64,iVBORw==
 
 match decode("ZHVjaw==") {
-  Result::Ok { value } => print(value.to_text_lossy()),   // duck
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_text_lossy()),   // duck
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -80,8 +80,8 @@ accept, saying what's wrong and where.
 use base64::{ decode }
 
 f show(text: string) = match decode(text) {
-  Result::Ok { value } => print(value.to_hex()),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_hex()),
+  Result::Err(error) => print(error.message()),
 }
 
 show("Zm9v\nYmFy")   // 666f6f626172

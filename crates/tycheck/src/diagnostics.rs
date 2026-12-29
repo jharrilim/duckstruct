@@ -255,7 +255,7 @@ fn patterns_by_place(mut text: String) -> String {
   text
 }
 
-fn ordinal(n: usize) -> String {
+pub(crate) fn ordinal(n: usize) -> String {
   match n {
     1 => "first".to_string(),
     2 => "second".to_string(),

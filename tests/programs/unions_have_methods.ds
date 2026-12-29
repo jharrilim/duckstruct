@@ -2,8 +2,8 @@
 // have it: any of an enum's variants, or a string or an array.
 struct Input { n: i32 }
 let input = match Input::decode("{\"n\": 3}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 trait Halve { f half(self); }
 enum Size { Small { n: i32 }, Big { n: i64 } }

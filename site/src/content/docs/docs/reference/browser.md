@@ -31,7 +31,7 @@ document.body.expect("the page has no body").append(button)
 while true |0| |count| {
   button.text_content = "clicked ${count} times"
   match await clicks.recv() {
-    Option::Some { value } => count + 1,
+    Option::Some(value) => count + 1,
     Option::None => break count,
   }
 }
@@ -89,7 +89,7 @@ use browser::{ document }
 
 document.title = "Ducks"
 match document.query_selector("#go") {
-  Option::Some { value } => value.set_attribute("class", "ready"),
+  Option::Some(value) => value.set_attribute("class", "ready"),
   Option::None => print("no #go"),
 }
 ```
@@ -145,8 +145,8 @@ use browser::{ document, attempt }
 f find(selector: string) = attempt(f() = document.query_selector(selector))
 
 match find("a[") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.name),   // SyntaxError
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.name),   // SyntaxError
 }
 ```
 
@@ -266,8 +266,8 @@ network.
 use browser::{ window }
 
 match window.fetch("/birds.json").await {
-  Result::Ok { value } => print(value.status),
-  Result::Err { error } => print("no answer: ${error.message()}"),
+  Result::Ok(value) => print(value.status),
+  Result::Err(error) => print("no answer: ${error.message()}"),
 }
 ```
 
@@ -340,8 +340,8 @@ use browser::{ document }
 
 let el = document.create_element("p")
 el.dataset.set("legs", "2")
-print(el.dataset.get("legs"))          // Option::Some { value: "2" }
-print(el.get_attribute("data-legs"))   // Option::Some { value: "2" }
+print(el.dataset.get("legs"))          // Option::Some("2")
+print(el.get_attribute("data-legs"))   // Option::Some("2")
 let _ = el.dataset.delete("legs")
 ```
 
@@ -432,7 +432,7 @@ window.custom_elements.define("x-duck", {
   connected: f(el, _shadow) = { el.title = "a duck" },
   attribute_changed: f(_el, _name, _before, now, shadow) = {
     let sound = shadow.query_selector("b").expect("it's in the HTML")
-    sound.text_content = match now { Option::Some { value } => value, Option::None => "" }
+    sound.text_content = match now { Option::Some(value) => value, Option::None => "" }
   },
 })
 ```

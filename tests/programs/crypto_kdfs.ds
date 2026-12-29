@@ -4,8 +4,8 @@ use crypto::{ pbkdf2_sha256, scrypt, Scrypt }
 
 struct Input { passwd: string, salt: string, password: string, nacl: string, please: string, sodium: string }
 let i = match Input::decode("{\"passwd\": \"passwd\", \"salt\": \"salt\", \"password\": \"password\", \"nacl\": \"NaCl\", \"please\": \"pleaseletmein\", \"sodium\": \"SodiumChloride\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { passwd: "", salt: "", password: "", nacl: "", please: "", sodium: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { passwd: "", salt: "", password: "", nacl: "", please: "", sodium: "" },
 }
 
 f main() = {

@@ -8,8 +8,8 @@ extern "c" {
 }
 struct Input { text: string }
 let input = match Input::decode("{\"text\": \"late\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { text: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { text: "" },
 }
 let file = tmpfile()
 let copy = file

@@ -8,7 +8,7 @@ f why(e: SqliteError): string = match e {
   SqliteError::Mismatch { column, expected } => "mismatch",
   SqliteError::Closed => "closed",
 }
-f ran(r): string = match r { Result::Ok { value } => "ok", Result::Err { error } => why(error) }
+f ran(r): string = match r { Result::Ok(value) => "ok", Result::Err(error) => why(error) }
 
 let db = open(":memory:")?
 db.exec("create table ducks (id integer primary key, name text not null unique, big integer)")?

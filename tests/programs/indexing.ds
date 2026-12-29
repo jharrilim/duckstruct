@@ -31,7 +31,7 @@ print(odds.length())
 
 // `get`: an `Option`, for an index that may not be an element's.
 f describe(o: Option<number>) = match o {
-  Option::Some { value } => "got " + value,
+  Option::Some(value) => "got " + value,
   Option::None => "nothing",
 }
 print(describe(xs.get(1)))

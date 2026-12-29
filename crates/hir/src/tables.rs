@@ -10,7 +10,7 @@ use data_structures::FxHashMap;
 
 use crate::decode::{Decoders, StructInfo};
 use crate::link::own_name;
-use crate::ty::{StructField, TypeExpr};
+use crate::ty::{are_positional, StructField, TypeExpr};
 
 /// The method an array of structs is made a table with, and the one that reads a table.
 pub(crate) const TO: &str = "to_table";
@@ -85,7 +85,7 @@ fn to_table(name: &str, ty: &str, kept: &[Kept]) -> String {
         }
         (true, None) => format!("    Column::optional_{column}(for r in rows {{ r.{field} }}),\n"),
         (true, Some(held)) => format!(
-          "    Column::optional_{column}(for r in rows {{ match r.{field} {{ Option::Some {{ value }} => Option::Some {{ value: value as {held} }}, Option::None => Option::None }} }}),\n"
+          "    Column::optional_{column}(for r in rows {{ match r.{field} {{ Option::Some(value) => Option::Some(value as {held}), Option::None => Option::None }} }}),\n"
         ),
       }
     })
@@ -131,7 +131,7 @@ fn from_table(name: &str, ty: &str, kept: &[Kept]) -> String {
         (_, None) => format!("{field}: __ds_f_{field}[i]"),
         (false, Some(_)) => format!("{field}: __ds_f_{field}[i] as {ty}"),
         (true, Some(_)) => format!(
-          "{field}: match __ds_f_{field}[i] {{ Option::Some {{ value }} => Option::Some {{ value: value as {ty} }}, Option::None => Option::None }}"
+          "{field}: match __ds_f_{field}[i] {{ Option::Some(value) => Option::Some(value as {ty}), Option::None => Option::None }}"
         ),
       }
     })
@@ -156,6 +156,9 @@ fn kept(db: &[StructInfo], option: &str, name: &str) -> Result<Vec<Kept>, String
   }
   if fields.is_empty() {
     return Err(format!("`{}` has no fields to make columns of", own));
+  }
+  if are_positional(fields) {
+    return Err(format!("`{}`'s fields have no names, as columns do", own));
   }
   fields
     .iter()

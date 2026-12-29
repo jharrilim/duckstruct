@@ -882,12 +882,12 @@ fn llvm_loops_of_known_length_allocate_once() {
 fn llvm_loops_left_partway_free_what_they_made() {
   // The array is made its whole size, and released with only some of its strings written.
   let source = "f checked(i: number): Result<string, string> =\n\
-                  if i == 3 { Result::Err { error: \"no \" + i } } else { Result::Ok { value: \"ok \" + i } }\n\
+                  if i == 3 { Result::Err(\"no \" + i) } else { Result::Ok(\"ok \" + i) }\n\
                 f all(n: number): Result<[string], string> {\n\
                   let got = for i in 0..n { checked(i)? }\n\
                   got\n\
                 }\n\
-                f told(n: number) = match all(n) { Result::Ok { value } => value.join(\" \"), Result::Err { error } => error }\n\
+                f told(n: number) = match all(n) { Result::Ok(value) => value.join(\" \"), Result::Err(error) => error }\n\
                 f show(n: number) { print(told(n)); print(told(n - 100)) }\n\
                 show(103)";
   assert_eq!(run_program(source), "no 3\nok 0 ok 1 ok 2\n");

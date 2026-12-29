@@ -5,8 +5,8 @@ use playing::{ start, frame }
 let win = Window::open("Brick breaker", 960, 720, resizable=true)?
 // With nothing to hear it on, the game's as good.
 let speakers = match Speakers::open() {
-  Result::Ok { value } => value,
-  Result::Err {} => Speakers::silent(),
+  Result::Ok(value) => value,
+  Result::Err(_) => Speakers::silent(),
 }
 let _ = while win.is_open() |start()| |playing| {
   let ms = win.next_frame().await

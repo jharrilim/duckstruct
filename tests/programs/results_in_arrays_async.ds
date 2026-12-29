@@ -17,14 +17,14 @@ impl Error for Why {
 struct Out { text: string, n: number }
 
 f told(r: Result<Out, Why>): string = match r {
-  Result::Ok { value } => value.text + value.n,
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value.text + value.n,
+  Result::Err(error) => error.message(),
 }
 
 f work(n: number): Task<Result<Out, Why>> {
   sleep(5).await
-  if n > 1 { Result::Err { error: Why::Missing { name: "m${n}" } } }
-  else { Result::Ok { value: Out { text: "fine", n } } }
+  if n > 1 { Result::Err(Why::Missing { name: "m${n}" }) }
+  else { Result::Ok(Out { text: "fine", n }) }
 }
 
 print("the same call each time")
@@ -64,8 +64,8 @@ print(await many(3))
 print("without saying what it gives")
 f quiet(n: number) {
   sleep(1).await
-  if n > 1 { Result::Err { error: Why::Missing { name: "quiet" } } }
-  else { Result::Ok { value: Out { text: "quiet", n } } }
+  if n > 1 { Result::Err(Why::Missing { name: "quiet" }) }
+  else { Result::Ok(Out { text: "quiet", n }) }
 }
 let q = await for i in 0..3 { quiet(i) }
 for r in q { print(told(r)) }
@@ -80,5 +80,5 @@ let kept = work(2)
 f later(): Task<string> = told(known[1]) + " " + told(await kept)
 print(await later())
 match known[0] {
-  Result::Ok { value } => print(value.text),
+  Result::Ok(value) => print(value.text),
 }

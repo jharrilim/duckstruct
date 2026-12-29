@@ -9,7 +9,7 @@ struct Unsigned { n: u64 }
 struct Small { n: i32 }
 struct Float { n: f64 }
 
-f told(r) = match r { Result::Ok { value } => "${value.n}", Result::Err { error } => error.message() }
+f told(r) = match r { Result::Ok(value) => "${value.n}", Result::Err(error) => error.message() }
 
 for text in [
   "9007199254740991", "9007199254740992", "9007199254740993", "9223372036854775807", "9223372036854775808",
@@ -27,8 +27,8 @@ for text in [
 // Deeper, and in a union, where the next member may fit.
 struct Id { id: i64 | string, seen: [i64], by: Map<string, u64> }
 f read(text: string) = match Id::decode(text) {
-  Result::Ok { value } => Id::encode(value),
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => Id::encode(value),
+  Result::Err(error) => error.message(),
 }
 print(read("{\"id\": 5, \"seen\": [1, 2], \"by\": {\"a\": 3}}"))
 print(read("{\"id\": \"9007199254740993\", \"seen\": [], \"by\": {}}"))
@@ -44,7 +44,7 @@ struct All {
 let wide: [i64] = [9007199254740993, 1]
 let all = All {
   most: 9223372036854775807, least: -9223372036854775807 - 1, list: [9007199254740993, -9007199254740993],
-  pair: (18446744073709551615, "a \"b\"\n"), maybe: Option::Some { value: 9007199254740993 }, none: Option::None,
+  pair: (18446744073709551615, "a \"b\"\n"), maybe: Option::Some(9007199254740993), none: Option::None,
   by: ["a \"key\"": 18446744073709551615, "b": 0], set: wide.to_set(), either: 9007199254740993,
   events: [Event::Made { id: 9007199254740993, at: { z: 9007199254740993, a: 1 } }, Event::Gone],
   float: 0.1, single: 0.5, nan: 0.0 / 0.0, json: Json::Array { items: [Json::Null, Json::Number { value: 1.5 }] },

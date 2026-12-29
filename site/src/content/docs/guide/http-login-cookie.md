@@ -25,7 +25,7 @@ read from the environment, and the program stops if it isn't set:
 use os::{ env, eprint, exit }
 
 let secret = match env("SESSION_SECRET") {
-  Option::Some { value } => value.to_bytes(),
+  Option::Some(value) => value.to_bytes(),
   Option::None => { eprint("SESSION_SECRET isn't set"); exit(1); b"" },
 }
 ```
@@ -41,9 +41,9 @@ use crypto::{ verify_token }
 let week = 604800
 
 f user(req: Request): Option<string> = match req.cookie("session") {
-  Option::Some { value } => match verify_token(value, secret, max_age = week, purpose = "session") {
-    Result::Ok { value } => Option::Some { value },
-    Result::Err { error } => Option::None,
+  Option::Some(value) => match verify_token(value, secret, max_age = week, purpose = "session") {
+    Result::Ok(value) => Option::Some(value),
+    Result::Err(error) => Option::None,
   },
   Option::None => Option::None,
 }
@@ -62,15 +62,15 @@ use crypto::{ sign_token, verify_token }
 use os::{ env, eprint, exit }
 
 let secret = match env("SESSION_SECRET") {   // a long random string, kept out of the source
-  Option::Some { value } => value.to_bytes(),
+  Option::Some(value) => value.to_bytes(),
   Option::None => { eprint("SESSION_SECRET isn't set"); exit(1); b"" },
 }
 let week = 604800
 
 f user(req: Request): Option<string> = match req.cookie("session") {
-  Option::Some { value } => match verify_token(value, secret, max_age = week, purpose = "session") {
-    Result::Ok { value } => Option::Some { value },
-    Result::Err { error } => Option::None,
+  Option::Some(value) => match verify_token(value, secret, max_age = week, purpose = "session") {
+    Result::Ok(value) => Option::Some(value),
+    Result::Err(error) => Option::None,
   },
   Option::None => Option::None,
 }
@@ -84,7 +84,7 @@ let server = Server {}
   })
   .post("/logout", f(req: Request) = redirect(303, "/").clear_cookie("session"))
   .get("/", f(req: Request) = match user(req) {
-    Option::Some { value } => text(200, "hello, " + value),
+    Option::Some(value) => text(200, "hello, " + value),
     Option::None => redirect(303, "/login"),
   })
 ```

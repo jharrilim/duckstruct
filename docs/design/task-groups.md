@@ -17,8 +17,8 @@ match group(f(g: Group<FetchError>) {
   g.start(fetch(b))
   "both"
 }).await {
-  Result::Ok { value } => print(value),    // both ended with `Ok`
-  Result::Err { error } => print(error),   // one failed: the other was cancelled first
+  Result::Ok(value) => print(value),    // both ended with `Ok`
+  Result::Err(error) => print(error),   // one failed: the other was cancelled first
 }
 ```
 

@@ -6,13 +6,13 @@ struct Other { why: string }
 impl Error for Other { f message(self) = "other: " + self.why }
 
 f any(n: i32): Result<i32, Error> =
-  if n == 1 { Result::Err { error: Mine { n } } }
-  else if n == 2 { Result::Err { error: Other { why: "two" } } }
-  else { Result::Ok { value: n } }
+  if n == 1 { Result::Err(Mine { n }) }
+  else if n == 2 { Result::Err(Other { why: "two" }) }
+  else { Result::Ok(n) }
 f own(n: i32): Result<i32, Mine> =
-  if n == 3 { Result::Err { error: Mine { n } } } else { Result::Ok { value: n } }
+  if n == 3 { Result::Err(Mine { n }) } else { Result::Ok(n) }
 f both(n: i32) = { any(n)?; own(n)?; n * 10 }
 
 for n in 0..5 {
-  print(match both(n) { Result::Ok { value } => "ok ${value}", Result::Err { error } => error.message() })
+  print(match both(n) { Result::Ok(value) => "ok ${value}", Result::Err(error) => error.message() })
 }

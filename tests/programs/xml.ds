@@ -9,7 +9,7 @@ use json::{ Json, stringify }
 struct Input { none: string }
 
 // Read when it runs, so the checker can't work out what the texts are.
-let input = match Input::decode("{\"none\": \"\"}") { Result::Ok { value } => value, Result::Err { error } => Input { none: "" } }
+let input = match Input::decode("{\"none\": \"\"}") { Result::Ok(value) => value, Result::Err(error) => Input { none: "" } }
 let none = input.none
 
 f quoted(s: string): string = stringify(Json::String { value: s })
@@ -32,11 +32,11 @@ f shown(doc: Document): string = shown_nodes(doc.prolog, "prolog ") + shown_elem
 
 // What `doc` reads as, written with `stringify` and read back.
 f round_trip(doc: Document): string = match xml::stringify(doc) {
-  Result::Ok { value } => match xml::parse(value) {
-    Result::Ok { value: again } => if shown(again) == shown(doc) { "written and read back the same" } else { "read back differently from:\n" + value },
-    Result::Err { error } => "can't read back: " + error.message() + "\n" + value,
+  Result::Ok(value) => match xml::parse(value) {
+    Result::Ok(again) => if shown(again) == shown(doc) { "written and read back the same" } else { "read back differently from:\n" + value },
+    Result::Err(error) => "can't read back: " + error.message() + "\n" + value,
   },
-  Result::Err { error } => "can't write: " + error.message(),
+  Result::Err(error) => "can't write: " + error.message(),
 }
 
 print("-- documents")
@@ -90,32 +90,32 @@ let dtd = "<!DOCTYPE note [
 let special = "<?xml version='1.0' standalone='yes'?>\r\n<?app run fast?>\r\n<r a='x\r\ny\tz' b=\"&#10;\">line one\r\nline two\rthree<![CDATA[<raw> & ]] stuff]]>&lt;&gt;&apos;&quot;<e/><e></e><e><![CDATA[]]></e></r>\r\n<!-- after -->\r\n<?after?>"
 for text in [atom, plist, svg, dtd, special] {
   match xml::parse(text + none) {
-    Result::Ok { value } => {
+    Result::Ok(value) => {
       print(shown(value))
       print(round_trip(value))
     },
-    Result::Err { error } => print(error.message()),
+    Result::Err(error) => print(error.message()),
   }
 }
 
 print("-- finding things")
 match xml::parse(atom + none) {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let feed = value.element
     print(feed.local + " in " + feed.namespace)
-    match feed.child("title") { Option::Some { value } => print(value.text()), Option::None => print("no title") }
-    match feed.child("subtitle") { Option::Some { value } => print(value.text()), Option::None => print("no subtitle") }
+    match feed.child("title") { Option::Some(value) => print(value.text()), Option::None => print("no title") }
+    match feed.child("subtitle") { Option::Some(value) => print(value.text()), Option::None => print("no subtitle") }
     print(feed.children_named("entry").length())
     for entry in feed.children_named("entry") {
-      let link = match entry.child("link") { Option::Some { value } => value, Option::None => xml::element("link", [], []) }
-      let rel = match link.attribute("rel") { Option::Some { value } => value, Option::None => "(no rel)" }
-      let href = match link.attribute("href") { Option::Some { value } => value, Option::None => "(no href)" }
-      let title = match entry.child("title") { Option::Some { value } => value.text(), Option::None => "(no title)" }
+      let link = match entry.child("link") { Option::Some(value) => value, Option::None => xml::element("link", [], []) }
+      let rel = match link.attribute("rel") { Option::Some(value) => value, Option::None => "(no rel)" }
+      let href = match link.attribute("href") { Option::Some(value) => value, Option::None => "(no href)" }
+      let title = match entry.child("title") { Option::Some(value) => value.text(), Option::None => "(no title)" }
       print(title + ": " + rel + " " + href)
     }
-    match feed.child("author") { Option::Some { value } => print(quoted(value.text())), Option::None => print("no author") }
+    match feed.child("author") { Option::Some(value) => print(quoted(value.text())), Option::None => print("no author") }
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 
 print("-- errors")
@@ -155,8 +155,8 @@ for text in [
   "<!DOCTYPE a [<![INCLUDE[<!ENTITY e 'x'>]]>]><a/>",
 ] {
   match xml::parse(text + none) {
-    Result::Ok { value } => print("read: " + shown(value)),
-    Result::Err { error } => print(quoted(text) + ": " + error.message()),
+    Result::Ok(value) => print("read: " + shown(value)),
+    Result::Err(error) => print(quoted(text) + ": " + error.message()),
   }
 }
 
@@ -192,8 +192,8 @@ for text in [
   "<!DOCTYPE a [<!ENTITY ok 'fine'><!ENTITY ext SYSTEM 'x' NDATA gif>]><a>&ok;</a>",
 ] {
   match xml::parse(text + none) {
-    Result::Ok { value } => print("read: " + shown(value).slice(0, 200)),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print("read: " + shown(value).slice(0, 200)),
+    Result::Err(error) => print(error.message()),
   }
 }
 
@@ -225,8 +225,8 @@ for data in [
   ("<a>\n" + none).to_bytes() + [237, 160, 128].to_bytes() + ("</a>" + none).to_bytes(),
 ] {
   match xml::parse(data) {
-    Result::Ok { value } => print(shown(value).replace("\n", " | ")),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(shown(value).replace("\n", " | ")),
+    Result::Err(error) => print(error.message()),
   }
 }
 
@@ -245,11 +245,11 @@ let built = Document {
   epilog: [Node::Comment { text: "end" }],
 }
 match xml::stringify(built) {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value)
-    match xml::parse(value) { Result::Ok { value: again } => print(shown(again)), Result::Err { error } => print(error.message()) }
+    match xml::parse(value) { Result::Ok(again) => print(shown(again)), Result::Err(error) => print(error.message()) }
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 
 f wrap(children: [Node]): Document = Document { prolog: [], element: xml::element("a", [], children), epilog: [] }
@@ -278,14 +278,14 @@ for doc in [
   Document { prolog: [], element: (for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] |xml::element("x", [], [])| |e| xml::element("x", [], [inside(e)])), epilog: [] },
 ] {
   match xml::stringify(doc) {
-    Result::Ok { value } => print(value),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value),
+    Result::Err(error) => print(error.message()),
   }
 }
 
 // Nested deeper than `parse` reads can't be written either.
 f tower(n: i32): Element = if n == 0 { xml::element("x", [], []) } else { xml::element("x", [], [inside(tower(n - 1))]) }
 match xml::stringify(Document { prolog: [], element: tower(600), epilog: [] }) {
-  Result::Ok { value } => print(value.length()),
-  Result::Err { error } => print(error.message().slice(0, 60)),
+  Result::Ok(value) => print(value.length()),
+  Result::Err(error) => print(error.message().slice(0, 60)),
 }

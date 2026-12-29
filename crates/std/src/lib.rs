@@ -434,6 +434,7 @@ register_stdlib! {
     file => file::DESCRIPTOR;
     flags => flags::DESCRIPTOR;
     hex => hex::DESCRIPTOR;
+    hid => hid::DESCRIPTOR;
     html => html::DESCRIPTOR;
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
@@ -461,6 +462,7 @@ register_stdlib! {
     sqlite => sqlite::DESCRIPTOR;
     testing => testing::DESCRIPTOR;
     url => url::DESCRIPTOR;
+    usb => usb::DESCRIPTOR;
     path => path::DESCRIPTOR;
     stats => stats::DESCRIPTOR;
     plot => plot::DESCRIPTOR;

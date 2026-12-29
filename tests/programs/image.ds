@@ -5,12 +5,12 @@ use gfx::{ Image }
 use compress::{ crc32 }
 
 let said = f(data: bytes) = match decode(data) {
-  Result::Ok { value: { width, height, rgba } } => print("${width} by ${height}: ${crc32(rgba)}"),
-  Result::Err { error: { reason } } => print("no: " + reason),
+  Result::Ok({ width, height, rgba }) => print("${width} by ${height}: ${crc32(rgba)}"),
+  Result::Err({ reason }) => print("no: " + reason),
 }
 let sized = f(data: bytes) = match info(data) {
-  Result::Ok { value: { format, width, height } } => print("${format}, ${width} by ${height}"),
-  Result::Err { error: { reason } } => print("no: " + reason),
+  Result::Ok({ format, width, height }) => print("${format}, ${width} by ${height}"),
+  Result::Err({ reason }) => print("no: " + reason),
 }
 
 print("-- a JPEG with its colours in half as many pixels each way")
@@ -62,13 +62,13 @@ print("-- written and read again")
 let small = Image { width: 3, height: 2, rgba: b"\xff\x00\x00\xff\x00\xff\x00\x80\x00\x00\xff\x00\x09\x09\x09\xff\xfa\xf0\x01\xff\x4d\x4e\x4f\xff" }
 let packed = to_png(small)
 print(packed.to_hex())
-print(match decode(packed) { Result::Ok { value } => value == small, Result::Err { error } => false })
+print(match decode(packed) { Result::Ok(value) => value == small, Result::Err(error) => false })
 match decode(data_5) {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print("${crc32(to_jpeg(value))} ${crc32(to_jpeg(value, 95))} ${crc32(to_jpeg(value, 20))}")
     print(to_png(value, 0).length())
   },
-  Result::Err { error } => print(error.reason),
+  Result::Err(error) => print(error.reason),
 }
 said(to_jpeg(small))
 
@@ -85,4 +85,4 @@ said(data_0.slice(0, data_0.length() - 60))
 said(data_5.slice(0, 60))
 said(data_5.slice(0, 50) + b"!" + data_5.slice(51, data_5.length()))
 said(b"\xff\xd8\xff\xd9")
-match decode(data_5, limit = 98) { Result::Ok { value } => print("read"), Result::Err { error: { reason } } => print("no: " + reason) }
+match decode(data_5, limit = 98) { Result::Ok(value) => print("read"), Result::Err({ reason }) => print("no: " + reason) }

@@ -8,13 +8,13 @@ f hog(ms: number) = { sleep(1).await; busy_until(now() + ms) }
 
 let first = hog(60)
 match within(30, counting()).await {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }
 
 // And one limit inside another that's as late: the inner one's is first.
 let second = hog(60)
 match within(30, within(20, sleep(1000))).await {
-  Result::Ok { value } => print(value is Result::Err),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value is Result::Err),
+  Result::Err(error) => print(error.message()),
 }

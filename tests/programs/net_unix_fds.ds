@@ -63,8 +63,8 @@ print(a_server.take_fds().length())
 
 // What can't be sent: no bytes for them to go with, a closed one, and over TCP.
 f why(r: Result<number, NetError>): string = match r {
-  Result::Ok { value } => "sent ${value}",
-  Result::Err { error } => error.message().replace(path, "PATH"),
+  Result::Ok(value) => "sent ${value}",
+  Result::Err(error) => error.message().replace(path, "PATH"),
 }
 let spare = a.fd()?
 print(why(a.write_with_fds(b"", [spare]).await))
@@ -78,9 +78,9 @@ print(why(tcp_client.write_with_fds(b"x", [tcp_fd]).await).replace(tcp.address()
 tcp_fd.close()
 // And what isn't a socket, or isn't open, as a connection or a file.
 let file_fd = (open(notes).await?).fd().await?
-print(match Connection::from_fd(file_fd) { Result::Ok { value } => "a connection", Result::Err { error } => error.message() }.replace("${file_fd.number()}", "N"))
+print(match Connection::from_fd(file_fd) { Result::Ok(value) => "a connection", Result::Err(error) => error.message() }.replace("${file_fd.number()}", "N"))
 file_fd.close()
-print(match File::from_fd(file_fd).await { Result::Ok { value } => "a file", Result::Err { error } => error.message() }.replace("${file_fd.number()}", "N"))
+print(match File::from_fd(file_fd).await { Result::Ok(value) => "a file", Result::Err(error) => error.message() }.replace("${file_fd.number()}", "N"))
 
 for c in [a, b, a_server, b_server, passed, tcp_client] { c.close() }
 tcp.close()

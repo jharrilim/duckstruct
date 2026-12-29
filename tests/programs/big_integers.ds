@@ -36,7 +36,7 @@ struct Account { owner: string, held: BigInt }
 print(Account { owner: "Dot", held: x })
 
 // SRP-6a's numbers (RFC 5054, appendix B): `B = k v + g^b mod N`, and the shared secret, both ways.
-f hex(text: string): BigInt = match BigInt::parse(text, 16) { Result::Ok { value } => value, _ => BigInt::of(0) }
+f hex(text: string): BigInt = match BigInt::parse(text, 16) { Result::Ok(value) => value, _ => BigInt::of(0) }
 let N = hex("EEAF0AB9ADB38DD69C33F80AFA8FC5E86072618775FF3C0B9EA2314C9C256576D674DF7496EA81D3383B4813D692C6E0E0D5D8E250B98BE48E495C1D6089DAD15DC7D7B46154D6B6CE8EF4AD69B15D4982559B297BCF1885C529F566660E57EC68EDBC3C05726CC02FD4CBF4976EAA9AFD5138FE8376435B9FC61D2FC0EB06E3")
 let g = BigInt::of(2)
 let k = hex("7556AA045AEF2CDD07ABAF0F665C3E818913186F")

@@ -11,8 +11,8 @@ warn(1)
 
 struct Input { high: number, low: number }
 let { high, low } = match Input::decode("{\"high\": 5, \"low\": 1}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { high: 0, low: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { high: 0, low: 0 },
 }
 warn(high)
 warn(low)

@@ -316,8 +316,8 @@ pub(super) fn use_stmt(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::UseStatement)
 }
 
-/// `struct Name { ... }` or `pub struct Name { ... }` (pub consumed here when present),
-/// either perhaps `opaque`: `pub opaque struct Name { ... }`. The `opaque` is its own
+/// `struct Name { ... }`, `struct Name(Type, ...)`, or either with `pub` (consumed here when present),
+/// any perhaps `opaque`: `pub opaque struct Name { ... }`. The `opaque` is its own
 /// node, so the struct's first name is still its own.
 pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
@@ -334,6 +334,10 @@ pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::Identifier);
   p.bump();
   type_params(p, false);
+  if p.at(TokenKind::LeftParenthesis) {
+    positional_fields(p);
+    return m.complete(p, SyntaxKind::StructStatement);
+  }
   p.expect(TokenKind::LeftBrace);
   p.bump();
   loop {
@@ -442,10 +446,52 @@ pub(super) fn enum_definition(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::EnumStatement)
 }
 
-/// `Variant` or `Variant { field: Type, ... }` inside an enum.
+/// `(Type, ...)` after a struct's or a variant's name: fields without names, each a
+/// `StructField` holding only its type. There's at least one.
+fn positional_fields(p: &mut Parser) {
+  p.expect(TokenKind::LeftParenthesis);
+  p.bump();
+  if p.at(TokenKind::RightParenthesis) {
+    p.report(Expectations::NoPositionalFields);
+    p.bump();
+    return;
+  }
+  loop {
+    let field = p.start();
+    type_expr(p);
+    // `(x: number)`: reported, and read as the type alone.
+    if p.at(TokenKind::Colon) {
+      p.report(Expectations::Tokens(vec![
+        TokenKind::Comma,
+        TokenKind::RightParenthesis,
+      ]));
+      p.bump();
+      type_expr(p);
+    }
+    field.complete(p, SyntaxKind::StructField);
+    if p.at(TokenKind::Comma) {
+      p.bump();
+      if !p.at(TokenKind::RightParenthesis) {
+        continue;
+      }
+    }
+    break;
+  }
+  if p.at(TokenKind::RightParenthesis) {
+    p.bump();
+  } else {
+    p.expected(TokenKind::RightParenthesis);
+  }
+}
+
+/// `Variant`, `Variant { field: Type, ... }` or `Variant(Type, ...)` inside an enum.
 fn enum_variant(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   p.bump();
+  if p.at(TokenKind::LeftParenthesis) {
+    positional_fields(p);
+    return m.complete(p, SyntaxKind::EnumVariant);
+  }
   if p.at(TokenKind::LeftBrace) {
     p.bump();
     loop {
@@ -747,6 +793,8 @@ fn parameters(p: &mut Parser, patterns: bool) -> CompletedMarker {
       {
         if at_whole_pattern(kind) {
           whole_pattern(p, kind);
+        } else if patterns && kind == TokenKind::Identifier && tuple_struct_pattern_follows(p) {
+          typed_pattern(p);
         } else {
           if kind != TokenKind::Identifier {
             p.report(Expectations::Tokens(vec![TokenKind::Identifier]));
@@ -811,6 +859,18 @@ fn whole_pattern(p: &mut Parser, kind: TokenKind) -> CompletedMarker {
     TokenKind::LeftBracket => array_pattern(p),
     _ => tuple_pattern(p),
   }
+}
+
+/// Whether the name here starts a tuple struct's pattern, `Meters(x)` or `units::Meters(x)`,
+/// rather than being a name for the whole value.
+fn tuple_struct_pattern_follows(p: &Parser) -> bool {
+  let mut n = 1;
+  while p.source.peek_nth_kind(n) == Some(TokenKind::DoubleColon)
+    && p.source.peek_nth_kind(n + 1) == Some(TokenKind::Identifier)
+  {
+    n += 2;
+  }
+  p.source.peek_nth_kind(n) == Some(TokenKind::LeftParenthesis)
 }
 
 /// Whether a keyword is where a parameter's name goes (`f(is) = ...`): it's read as one once
@@ -921,7 +981,7 @@ pub(super) fn let_stmt(p: &mut Parser) -> CompletedMarker {
   p.bump();
 
   // A name, `{ ... }` or `[ ... ]` as a plain `let` writes them; any other pattern
-  // (`Option::Some { value }`, `number n`, a literal) as a `match` case writes it, for a
+  // (`Option::Some(value)`, `number n`, a literal) as a `match` case writes it, for a
   // `let ... else`.
   let plain_name = p.at(TokenKind::Identifier)
     && matches!(
@@ -1094,6 +1154,7 @@ fn typed_pattern_follows(p: &Parser) -> bool {
     Some(
       TokenKind::DoubleColon
         | TokenKind::LeftBrace
+        | TokenKind::LeftParenthesis
         | TokenKind::LeftBracket
         | TokenKind::Identifier
         | TokenKind::Pipe
@@ -1881,7 +1942,7 @@ fn match_case(p: &mut Parser) {
 }
 
 /// A `match` case's pattern without its literal form: a type, then a name or `{ ... }`
-/// (`Option::Some { value }`, `number n`, `_`, `x`), or an array pattern alone
+/// (`Option::Some(value)`, `number n`, `_`, `x`), or an array pattern alone
 /// (`[a, b]`, which only an array matches). A literal is a `MatchLiteral`.
 fn case_pattern(p: &mut Parser) {
   case_pattern_alone(p);
@@ -1961,6 +2022,9 @@ fn typed_parts(p: &mut Parser) {
     }
     Some(TokenKind::LeftBracket) => {
       array_pattern(p);
+    }
+    Some(TokenKind::LeftParenthesis) => {
+      tuple_pattern(p);
     }
     _ => {}
   }
@@ -2321,6 +2385,9 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
   {
     let m = p.start();
     match p.peek() {
+      Some(TokenKind::Identifier) if tuple_struct_pattern_follows(p) => {
+        typed_pattern(p);
+      }
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::LeftBrace) => {
         struct_pattern(p);

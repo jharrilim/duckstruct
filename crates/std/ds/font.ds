@@ -71,7 +71,7 @@ f __table(data: bytes, start: i32, name: string): Table = {
   }
 }
 
-f __failed(reason: string): Result<Font, FontError> = Result::Err { error: FontError { reason } }
+f __failed(reason: string): Result<Font, FontError> = Result::Err(FontError { reason })
 
 // The font in `data`, the bytes of a `.ttf` file. In a collection (`.ttc`), the one at `index`.
 pub f parse(data: bytes, index: i32 = 0): Result<Font, FontError> = {
@@ -114,7 +114,7 @@ f __parsed(data: bytes, start: i32): Result<Font, FontError> = {
     if map == 0 { __failed("the font has no table of Unicode characters") }
     else if widths == 0 { __failed("the font has no widths") }
     else {
-      Result::Ok { value: Font {
+      Result::Ok(Font {
         data,
         units: units as f64,
         above: __i16(data, heights) as f64,
@@ -136,7 +136,7 @@ f __parsed(data: bytes, start: i32): Result<Font, FontError> = {
         places: gpos > 0,
         lists: (gsub, gpos),
         plans: __plans(data, gsub, gpos),
-      } }
+      })
     }
   }
 }

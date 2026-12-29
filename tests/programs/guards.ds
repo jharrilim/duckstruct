@@ -3,13 +3,13 @@
 // function's value otherwise.
 
 f parse(input) = if input == "" {
-  Result::Err { error: "empty" }
+  Result::Err("empty")
 } else {
-  Result::Ok { value: input.length() }
+  Result::Ok(input.length())
 }
 
 f describe(input) {
-  let Result::Ok { value } = parse(input) else { "nothing" }
+  let Result::Ok(value) = parse(input) else { "nothing" }
   guard value >= 3 else { "short" }
   "long: " + value
 }
@@ -35,7 +35,7 @@ f is_origin(p) {
 
 // An array method's `Option`, and a declared result each branch has to give.
 f double_first_big(xs: [number]): number {
-  let Option::Some { value } = xs.find(f(x) = x > 10) else { -1 }
+  let Option::Some(value) = xs.find(f(x) = x > 10) else { -1 }
   value * 2
 }
 
@@ -68,6 +68,6 @@ print(double_first_big([1, 2]))
 print(double_first_big([1, 20, 30]))
 print(first_line("{\"text\": \"one\\ntwo\"}").await?)
 print(match first_line("{\"text\": \"\"}").await {
-  Result::Ok { value } => value,
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value,
+  Result::Err(error) => error.message(),
 })

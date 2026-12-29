@@ -186,7 +186,7 @@ impl Decimal {
 
   // The number a float is written as, which isn't quite what it holds: 0.1 for `0.1`.
   f from_f64(x: f64): Option<Decimal> = match Decimal::parse("${x}") {
-    Result::Ok { value } => Option::Some { value },
+    Result::Ok(value) => Option::Some(value),
     Result::Err => Option::None,
   }
 
@@ -215,7 +215,7 @@ impl Decimal {
   }
 
   // The number itself, when it's a whole one.
-  f to_big(self): Option<BigInt> = if self.places == 0 { Option::Some { value: self.units } } else { Option::None }
+  f to_big(self): Option<BigInt> = if self.places == 0 { Option::Some(self.units) } else { Option::None }
   f to_i64(self): Option<i64> = if self.places == 0 { self.units.to_i64() } else { Option::None }
   // The nearest there is.
   f to_f64(self): f64 = if self.places == 0 { self.units.to_f64() } else { "${self.units}e-${self.places}".__to_number() }
@@ -239,16 +239,16 @@ pub f __scanned(text: string, most: i32): Result<(BigInt, i32), DecimalError> = 
 
 // The digits of `text`, which start at character `at` of what's being read, and have a point at `point` left out.
 f __read(text: string, at: i32, point: i32): Result<BigInt, DecimalError> =
-  if text.starts_with("-") { Result::Err { error: DecimalError { reason: "`-` isn't a digit", at } } }
+  if text.starts_with("-") { Result::Err(DecimalError { reason: "`-` isn't a digit", at }) }
   else {
     match BigInt::parse(text) {
-      Result::Ok { value } => Result::Ok { value },
-      Result::Err { error } => Result::Err {
-        error: DecimalError {
-          reason: match text.chars().get(error.at) { Option::Some { value } => "`" + value + "` isn't a digit", Option::None => "a digit is missing" },
+      Result::Ok(value) => Result::Ok(value),
+      Result::Err(error) => Result::Err(
+        DecimalError {
+          reason: match text.chars().get(error.at) { Option::Some(value) => "`" + value + "` isn't a digit", Option::None => "a digit is missing" },
           at: if at + error.at >= point { at + error.at + 1 } else { at + error.at },
         },
-      },
+      ),
     }
   }
 
@@ -257,9 +257,9 @@ f __exponent(text: string, at: i32, most: i32): Result<i32, DecimalError> = {
   let signed = text.slice(at, at + 1)
   let start = if signed == "-" || signed == "+" { at + 1 } else { at }
   match __read(text.slice(start), start, text.length() + 1) {
-    Result::Ok { value } =>
-      if value > most { Result::Err { error: DecimalError { reason: "the exponent isn't from -${most} to ${most}", at } } }
-      else { let n = value.to_f64() as i32; Result::Ok { value: if signed == "-" { -n } else { n } } },
-    Result::Err { error } => Result::Err { error },
+    Result::Ok(value) =>
+      if value > most { Result::Err(DecimalError { reason: "the exponent isn't from -${most} to ${most}", at }) }
+      else { let n = value.to_f64() as i32; Result::Ok(if signed == "-" { -n } else { n }) },
+    Result::Err(error) => Result::Err(error),
   }
 }

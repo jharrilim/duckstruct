@@ -6,8 +6,8 @@ use os::{ run }
 use time::{ now, within }
 
 f message(r) = match r {
-  Result::Ok { value } => "ok",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok",
+  Result::Err(error) => error.message(),
 }
 f kind(i: Info): string = match i.kind {
   FileKind::File => "file",
@@ -16,12 +16,12 @@ f kind(i: Info): string = match i.kind {
 }
 // A folder's size, and the mode of what the test didn't give one, depend on the system.
 f about(path: string): Task<string> = match info(path).await {
-  Result::Ok { value } => kind(value) + (if kind(value) == "file" { " of " + value.size } else { "" }),
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => kind(value) + (if kind(value) == "file" { " of " + value.size } else { "" }),
+  Result::Err(error) => "error: " + error.message(),
 }
 f mode(path: string): Task<string> = match info(path).await {
-  Result::Ok { value } => about(path).await + ", mode " + value.mode,
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => about(path).await + ", mode " + value.mode,
+  Result::Err(error) => "error: " + error.message(),
 }
 
 print("-- making folders")

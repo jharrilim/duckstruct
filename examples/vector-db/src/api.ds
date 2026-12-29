@@ -23,7 +23,7 @@ struct Results { results: [Found] }
 struct Problem { error: string }
 
 f or<T>(given: Option<T>, otherwise: T): T = match given {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => otherwise,
 }
 
@@ -44,10 +44,10 @@ pub f api(db: Store, dimensions: i32, to: Option<Saver>): Server = Server {}
 
 f put_vector(db: Store, dimensions: i32, req: Request): Response =
   match NewVector::decode(req.body.to_text_lossy()) {
-    Result::Err { error } => problem(400, error.message()),
-    Result::Ok { value: { vector, tags } } => match fitting(vector, dimensions) {
-      Result::Err { error } => problem(400, error),
-      Result::Ok { value: ready } => {
+    Result::Err(error) => problem(400, error.message()),
+    Result::Ok({ vector, tags }) => match fitting(vector, dimensions) {
+      Result::Err(error) => problem(400, error),
+      Result::Ok(ready) => {
         let id = req.param("id")
         let replaced = db.put(id, ready, or(tags, [:]))
         stored(id, if replaced { 200 } else { 201 })
@@ -56,7 +56,7 @@ f put_vector(db: Store, dimensions: i32, req: Request): Response =
   }
 
 f get_vector(db: Store, req: Request): Response = match db.get(req.param("id")) {
-  Option::Some { value } => json(200, value),
+  Option::Some(value) => json(200, value),
   Option::None => not_found(req),
 }
 
@@ -67,17 +67,17 @@ f not_found(req: Request): Response = problem(404, "no vector ${req.param("id")}
 
 f search(db: Store, dimensions: i32, req: Request): Response =
   match Query::decode(req.body.to_text_lossy()) {
-    Result::Err { error } => problem(400, error.message()),
-    Result::Ok { value: { vector, k: asked, tags, candidates: looked_for, exact } } => {
+    Result::Err(error) => problem(400, error.message()),
+    Result::Ok({ vector, k: asked, tags, candidates: looked_for, exact }) => {
       let k = or(asked, 10)
       let candidates = or(looked_for, 50)
       match fitting(vector, dimensions) {
-        Result::Err { error } => problem(400, error),
+        Result::Err(error) => problem(400, error),
         _ where k < 1 || k > MOST => problem(400, "`k` must be from 1 to ${MOST}"),
         _ where candidates < 1 || candidates > MOST => {
           problem(400, "`candidates` must be from 1 to ${MOST}")
         },
-        Result::Ok { value: query } => {
+        Result::Ok(query) => {
           let wanted = Wanted { query, k, tags: or(tags, [:]), candidates, exact: or(exact, false) }
           let results = db.search(wanted)
           json(200, Results { results })
@@ -87,9 +87,9 @@ f search(db: Store, dimensions: i32, req: Request): Response =
   }
 
 f save(to: Option<Saver>): Task<Response> = match to {
-  Option::Some { value } => match value.save().await {
-    Result::Ok { value: saved } => json(200, saved),
-    Result::Err { error } => problem(500, error),
+  Option::Some(value) => match value.save().await {
+    Result::Ok(saved) => json(200, saved),
+    Result::Err(error) => problem(500, error),
   },
   Option::None => problem(409, "there's no file to save to: start it with `DATA` set to one"),
 }
@@ -107,8 +107,8 @@ f answer(server: Server, method: string, path: string, body: string): Task<strin
     remote: "",
   }
   match server.handler()(req).await {
-    Result::Ok { value: res } => "${res.status} ${res.body.to_text_lossy()}",
-    Result::Err { error } => error.message(),
+    Result::Ok(res) => "${res.status} ${res.body.to_text_lossy()}",
+    Result::Err(error) => error.message(),
   }
 }
 
@@ -176,9 +176,9 @@ test "saves the vectors to a file" {
   let path = "/tmp/vectors-${random::uuid()}"
   let db = store(index::empty(2))
   db.put("east", [1f32, 0f32], [:])
-  let server = api(db, 2, Option::Some { value: saver(db, path) })
+  let server = api(db, 2, Option::Some(saver(db, path)))
   assert(answer(server, "POST", "/save", "").await == "200 {\"vectors\":1,\"bytes\":92}")
   assert(file::remove(path).await is Result::Ok)
-  let server = api(db, 2, Option::Some { value: saver(db, "/tmp/no-such-folder/x") })
+  let server = api(db, 2, Option::Some(saver(db, "/tmp/no-such-folder/x")))
   assert(answer(server, "POST", "/save", "").await.starts_with("500 "))
 }

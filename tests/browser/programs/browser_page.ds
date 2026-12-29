@@ -75,7 +75,7 @@ nav.oncurrententrychange = f(e: NavigationCurrentEntryChangeEvent) =
 nav.onnavigatesuccess = f(_) = print("there")
 nav.onnavigateerror = f(_) = print("not there")
 let gone = nav.navigate("#there", { info: "why", state: 5, history: "push" })
-print(match await gone.finished { Result::Ok { value } => value.get_state(), _ => "no" })
+print(match await gone.finished { Result::Ok(value) => value.get_state(), _ => "no" })
 nav.onnavigate = Option::None
 let back = nav.back()
 print((await back.committed) is Result::Ok)
@@ -222,8 +222,8 @@ for rule in sheet.css_rules {
         r.parent_style_sheet is Option::Some,
       ))
       match r.css_rules.item(0) {
-        Option::Some { value: CSSStyleRule p } => print((
-          match p.parent_rule { Option::Some { value } => value == r, _ => false },
+        Option::Some(CSSStyleRule p) => print((
+          match p.parent_rule { Option::Some(value) => value == r, _ => false },
           p.style.parent_rule is Option::Some,
         )),
         _ => print("none"),
@@ -251,7 +251,7 @@ print(fonts.size)
 // How long things took.
 let _ = await window.fetch("/n/hello")
 match window.performance.get_entries_by_type("resource").get(0) {
-  Option::Some { value: PerformanceResourceTiming it } => print((
+  Option::Some(PerformanceResourceTiming it) => print((
     it.initiator_type != "",
     it.next_hop_protocol,
     it.fetch_start > 0,

@@ -700,8 +700,8 @@ being and the byte there.
 
 ```duckstruct
 match b"caf\xc3".to_text() {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }
 // not UTF-8: the character at byte 3 (195) isn't valid
 ```

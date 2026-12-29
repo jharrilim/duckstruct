@@ -2,10 +2,10 @@ true
 true
 true
 true
-Result::Ok { value: true }
+Result::Ok(true)
 true
-Result::Ok { value: 5 }
-Result::Ok { value: "quack" }
+Result::Ok(5)
+Result::Ok("quack")
 quack
 true
 file not found: missing

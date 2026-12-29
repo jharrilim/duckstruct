@@ -33,7 +33,7 @@ f logged(req: Request) {
 f signed_in(req: Request) =
   if !req.path.starts_with("/admin") { req }
   else match req.header("authorization") {
-    Option::Some { value } => req,
+    Option::Some(value) => req,
     Option::None => text(401, "sign in"),
   }
 
@@ -45,8 +45,8 @@ let server = Server {}
 f status(headers: [Pair]) {
   let req = Request { method: "GET", target: "/admin", path: "/admin", query: [], headers, body: b"", params: [], remote: "test" }
   match server.handler()(req).await {
-    Result::Ok { value } => print(value.status),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value.status),
+    Result::Err(error) => print(error.message()),
   }
 }
 status([]).await                                              // GET /admin, then 401
@@ -91,12 +91,12 @@ let server = Server {}
 f ask(path: string) {
   let req = Request { method: "GET", target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
   match server.handler()(req).await {
-    Result::Ok { value } => print(value.header("access-control-allow-origin")),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value.header("access-control-allow-origin")),
+    Result::Err(error) => print(error.message()),
   }
 }
-ask("/").await         // GET / 200, then Option::Some { value: "*" }
-ask("/nowhere").await  // GET /nowhere 404, then Option::Some { value: "*" }
+ask("/").await         // GET / 200, then Option::Some("*")
+ask("/nowhere").await  // GET /nowhere 404, then Option::Some("*")
 ```
 
 The last added runs first, as if each wrapped the ones added after it. Here `headers` runs,

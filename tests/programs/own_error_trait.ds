@@ -20,6 +20,6 @@ show(Missing { what: "it" })
 show(Denied { who: "they" })
 for e in [Missing { what: "this" }, Denied { who: "you" }] { show(e) }
 print(match Input::decode("{\"text\": true}") {
-  Result::Ok { value } => value.text,
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value.text,
+  Result::Err(error) => error.message(),
 })

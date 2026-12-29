@@ -150,8 +150,8 @@ use compress::{ Gzip, Zlib }
 
 let packed = Zlib::compress("duck".to_bytes())
 match Gzip::decompress(packed) {
-  Result::Ok { value } => print(value.length()),
-  Result::Err { error } => print(error.message()),   // Gzip: incorrect header check
+  Result::Ok(value) => print(value.length()),
+  Result::Err(error) => print(error.message()),   // Gzip: incorrect header check
 }
 ```
 
@@ -305,8 +305,8 @@ tar archive, or is corrupt), or `data` ends partway through a header or a file's
 use compress::{ Tar }
 
 match Tar::open("not a tar archive".repeat(40).to_bytes()) {
-  Result::Ok { value } => print(value.entries().length()),
-  Result::Err { error } => print(error.message()),   // tar: the header at byte 0 doesn't match its checksum
+  Result::Ok(value) => print(value.entries().length()),
+  Result::Err(error) => print(error.message()),   // tar: the header at byte 0 doesn't match its checksum
 }
 ```
 
@@ -460,8 +460,8 @@ central directory is broken, or it's on more than one disk.
 use compress::{ Zip }
 
 match Zip::open("not a zip".to_bytes()) {
-  Result::Ok { value } => print(value.entries().length()),
-  Result::Err { error } => print(error.message()),   // zip: it isn't a zip archive: there's no end of central directory
+  Result::Ok(value) => print(value.entries().length()),
+  Result::Err(error) => print(error.message()),   // zip: it isn't a zip archive: there's no end of central directory
 }
 ```
 
@@ -502,8 +502,8 @@ use compress::{ Zip, ZipFile }
 let zip = Zip::open(Zip::create([ZipFile { name: "a.txt", data: "duck".repeat(100).to_bytes() }]))?
 for e in zip.entries() {
   match zip.read_entry(e, limit = 100) {
-    Result::Ok { value } => print(value.length()),
-    Result::Err { error } => print(error.message()),   // zip: a.txt: it holds 400 bytes, more than 100
+    Result::Ok(value) => print(value.length()),
+    Result::Err(error) => print(error.message()),   // zip: a.txt: it holds 400 bytes, more than 100
   }
 }
 ```
@@ -631,8 +631,8 @@ use compress::{ Gzip }
 let bomb = Gzip::compress("0".repeat(1000000).to_bytes())
 print(bomb.length())                                          // 1004
 match Gzip::decompress(bomb, limit = 65536) {
-  Result::Ok { value } => print(value.length()),
-  Result::Err { error } => print(error.message()),   // Gzip: it decompresses to more than 65536 bytes
+  Result::Ok(value) => print(value.length()),
+  Result::Err(error) => print(error.message()),   // Gzip: it decompresses to more than 65536 bytes
 }
 ```
 

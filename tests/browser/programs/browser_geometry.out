@@ -25,7 +25,7 @@
 ("1px", "2px", "3px")
 ("1deg", "2deg", "3deg", "4deg")
 1
-(2, Option::Some { value: "1px " }, "1px var(--x)")
+(2, Option::Some("1px "), "1px var(--x)")
 1px 
 --x
 ("7px", 1)

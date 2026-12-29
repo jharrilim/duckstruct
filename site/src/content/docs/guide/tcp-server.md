@@ -43,7 +43,7 @@ It answers at most 100 lines, and counts them:
 // Answers one connection: each line back in capitals, until the client is done.
 f serve(server: Listener) = with let conn = server.accept().await? {
   for _ in 0..100 |0| |n, i| match conn.read_line().await? {
-    Option::Some { value } => {
+    Option::Some(value) => {
       conn.write_text(value.to_uppercase() + "\n").await?
       n + 1
     },
@@ -97,7 +97,7 @@ use net::{ connect, listen, Listener }
 // Answers one connection: each line back in capitals, until the client is done.
 f serve(server: Listener) = with let conn = server.accept().await? {
   for _ in 0..100 |0| |n, i| match conn.read_line().await? {
-    Option::Some { value } => {
+    Option::Some(value) => {
       conn.write_text(value.to_uppercase() + "\n").await?
       n + 1
     },

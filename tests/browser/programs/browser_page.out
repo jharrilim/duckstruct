@@ -2,15 +2,15 @@
 ({ at: 1 }, true)
 ("push", true, false, true, "why", Option::None, Option::None, Option::None, false, false)
 (true, true, -1, true, true, 5)
-(Option::Some { value: "push" }, true)
+(Option::Some("push"), true)
 there
 5
-(Option::Some { value: "traverse" }, false)
+(Option::Some("traverse"), false)
 there
 true
-(Option::Some { value: "traverse" }, true)
+(Option::Some("traverse"), true)
 there
-(Option::Some { value: "traverse" }, false)
+(Option::Some("traverse"), false)
 there
 (true, true, true)
 (true, true, true, true, true)
@@ -27,13 +27,13 @@ keyup
 ("compositionend", "x")
 ("y", 5, 0)
 t
-(Option::Some { value: "k" }, Option::Some { value: "old" }, Option::Some { value: "new" })
+(Option::Some("k"), Option::Some("old"), Option::Some("new"))
 ([1], "https://a.example")
 ("(width)", true)
 1
 why
 (Option::None, Option::None, Option::None, Option::None, 6, true, false)
-("data:text/css,", Option::Some { value: "a" }, "print", Option::Some { value: "color: red" }, true)
+("data:text/css,", Option::Some("a"), "print", Option::Some("color: red"), true)
 ("b", "http://example.com/b")
 (":first", "margin: 1px;", 6)
 ("quack", "fixed 1", "a b", "\"<\"", "\">\"", "1 2", "2 \"0\"", "\"-\"", "bullets", "decimal", "1 \"i\"")

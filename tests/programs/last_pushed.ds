@@ -5,7 +5,7 @@ struct Input { one: number }
 // Numbers that aren't known while compiling.
 let one = Input::decode("{\"one\": 1}")?.one as i32
 
-f last_or(a: [i32], none: i32): i32 = match a.last() { Option::Some { value } => value, Option::None => none }
+f last_or(a: [i32], none: i32): i32 = match a.last() { Option::Some(value) => value, Option::None => none }
 f newest(a: [i32]): i32 = if a.length() > 0 { a[a.length() - 1] } else { -1 }
 
 // By the length, the index and `last`, in rounds that all push.
@@ -13,7 +13,7 @@ f by_length(xs: [i32]): [i32] = for x in xs |[0]| |a| a.push(a[a.length() - 1] +
 f by_index(xs: [i32]): [i32] = for x in xs |[0]| |a, i| a.push(a[i] + x)
 f by_range(xs: [i32]): [i32] = for i in 0..xs.length() |[5, 7]| |a| a.push(a[i + 1] + a[i] % 10)
 f by_last(xs: [i32]): [i32] = for x in xs |[0]| |a| match a.last() {
-  Option::Some { value } => a.push(value + x),
+  Option::Some(value) => a.push(value + x),
   Option::None => a.push(-1),
 }
 f by_function(xs: [i32]): [i32] = for x in xs |[0]| |a| a.push(newest(a) + x)

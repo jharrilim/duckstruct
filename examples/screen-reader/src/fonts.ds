@@ -23,12 +23,12 @@ impl Error for NoFont {
 // The one that `ORDER_FONT` says, or else the first of those that's there.
 pub f a_font(): Task<Result<Font, Error>> {
   let places = match os::env("ORDER_FONT") {
-    Option::Some { value } => [value],
+    Option::Some(value) => [value],
     Option::None => PLACES,
   }
   let there = for path in places where exists(path).await { path }
   if there.length() == 0 {
-    Result::Err { error: NoFont {} }?
+    Result::Err(NoFont {})?
   } else {
     font::parse(read_bytes(there[0]).await?)?
   }

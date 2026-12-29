@@ -7,8 +7,8 @@ struct Input { word: string, rows: string, people: string }
 
 // Read when it runs, so the checker can't work it out.
 let input = match Input::decode("{\"word\": \"foobar\", \"rows\": \"a,b\\r\\n1,\\\"x, y\\\"\\r\\n\", \"people\": \"name,age\\nAda,36\\n\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { word: "", rows: "", people: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { word: "", rows: "", people: "" },
 }
 let w = input.word
 
@@ -25,7 +25,7 @@ print(hex::decode("666" + w.slice(0, 0)))
 let words = for n in 0..7 { w.slice(0, n) }
 print(for x in words { base32::encode(x) })
 print(for x in words { base32::encode(x, padding = false) })
-print(for x in words { match base32::decode(base32::encode(x)) { Result::Ok { value } => value.to_text_lossy() == x, Result::Err { error } => false } })
+print(for x in words { match base32::decode(base32::encode(x)) { Result::Ok(value) => value.to_text_lossy() == x, Result::Err(error) => false } })
 // Lowercase, whitespace, and padding left out.
 print(base32::decode("mzxw 6ytb\noi" + w.slice(0, 0)))
 // A character not in the alphabet, wrong padding, bits left over, a group of a length that
@@ -54,11 +54,11 @@ print(csv::parse("a\n\n\"open\nmore" + w.slice(0, 0)))
 // records: the header's names, and a row that doesn't fit it (on the line it starts).
 struct Person { name: string, age: string }
 match csv::records(input.people) {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value)
-    print(for r in value { match Person::from_json(r) { Result::Ok { value } => value.name + " is " + value.age, Result::Err { error } => error.message() } })
+    print(for r in value { match Person::from_json(r) { Result::Ok(value) => value.name + " is " + value.age, Result::Err(error) => error.message() } })
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 print(csv::records("a,b\n\"x\ny\",1\n2\n" + w.slice(0, 0)))
 print(csv::records("" + w.slice(0, 0)))

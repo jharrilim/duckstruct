@@ -315,6 +315,7 @@ impl TyCheck {
             var,
             ty: written,
             span: part_span,
+            ..
           } => {
             let Some(tests) = self.case_tests(written, *part_span, module_map) else {
               checks_hold = false;
@@ -445,7 +446,7 @@ impl TyCheck {
       // Values whose type is known must be covered; others are checked at runtime.
       let (known, unknown) = Self::known_part(&space);
       if !known.is_empty() {
-        let missing = Self::space_written(&known);
+        let missing = self.space_written(&known);
         self.diagnostics.push(
           diagnostics::Diagnostic::error(
             "type::non_exhaustive",
@@ -501,7 +502,7 @@ impl TyCheck {
 
   /// The tests for a type written in a `match` case or a pattern, each member's; `None`
   /// (reported, unless the name is unknown, already reported) when none can be checked.
-  fn case_tests(
+  pub(super) fn case_tests(
     &mut self,
     written: &TypeExpr,
     span: TextRange,
@@ -769,7 +770,7 @@ impl TyCheck {
 
   /// `ty` split by whether it passes any of `tests`: what it can be when it does (`None`
   /// if it never can), and when it doesn't (`None` if it always does).
-  fn narrow_any(&self, ty: &Ty, tests: &[TypeTest]) -> (Option<Ty>, Option<Ty>) {
+  pub(super) fn narrow_any(&self, ty: &Ty, tests: &[TypeTest]) -> (Option<Ty>, Option<Ty>) {
     let mut passes = Vec::new();
     let mut fails = Vec::new();
     for m in ty.members() {

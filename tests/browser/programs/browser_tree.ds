@@ -9,7 +9,7 @@ f make(html: string) {
   box
 }
 // Whether what was found is `one`.
-f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+f same(found, one) = match found { Option::Some(value) => value == one, _ => false }
 
 let box = make("<ul id=list><li class='a b'>one</li><li>two</li></ul><!--end-->")
 let list = document.get_element_by_id("list").expect("it was made")
@@ -151,7 +151,7 @@ let shadow = host.attach_shadow({ mode: "open" })
 shadow.inner_html = "<slot name=name>nobody</slot>"
 print((same(host.shadow_root, shadow), shadow.host == host, shadow.mode))
 match shadow.query_selector("slot") {
-  Option::Some { value: HTMLSlotElement slot } => {
+  Option::Some(HTMLSlotElement slot) => {
     print((slot.name, for one in slot.assigned_elements() { one.text_content }))
     print(slot.assigned_nodes().length())
   },
@@ -166,7 +166,7 @@ let trees = make("<p>a<b>b</b></p><p>c</p>")
 let walker = document.create_tree_walker(trees, NodeFilter::SHOW_TEXT)
 let found = while true |[]| |all| {
   match walker.next_node() {
-    Option::Some { value } => all.push(value.text_content),
+    Option::Some(value) => all.push(value.text_content),
     Option::None => break all,
   }
 }

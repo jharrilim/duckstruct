@@ -547,6 +547,12 @@ pub(crate) enum NetOp {
   WsAnswer,
   /// The `crypto` module's password hashing (`crypto.c`): a job for its helper thread.
   Kdf,
+  /// The `hid` module's (`hid.c`): what's done with a device, and what needn't be waited for.
+  Hid,
+  HidNow,
+  /// The `usb` module's (`usb.c`): the same two.
+  Usb,
+  UsbNow,
 }
 
 impl NetOp {
@@ -568,7 +574,7 @@ impl NetOp {
     }
   }
 
-  pub(crate) const ALL: [NetOp; 47] = [
+  pub(crate) const ALL: [NetOp; 51] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::ConnectUnix,
@@ -616,6 +622,10 @@ impl NetOp {
     NetOp::WsKey,
     NetOp::WsAnswer,
     NetOp::Kdf,
+    NetOp::Hid,
+    NetOp::HidNow,
+    NetOp::Usb,
+    NetOp::UsbNow,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`, and `__time_sleep` is `Sleep`).
@@ -641,6 +651,10 @@ impl NetOp {
       "__fh" => return Some(NetOp::Fh),
       "__fh_close" => return Some(NetOp::FhClose),
       "__crypto_kdf" => return Some(NetOp::Kdf),
+      "__hid" => return Some(NetOp::Hid),
+      "__hid_now" => return Some(NetOp::HidNow),
+      "__usb" => return Some(NetOp::Usb),
+      "__usb_now" => return Some(NetOp::UsbNow),
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
@@ -697,6 +711,10 @@ impl NetOp {
       NetOp::WsKey => "ws_key",
       NetOp::WsAnswer => "ws_answer",
       NetOp::Kdf => "kdf",
+      NetOp::Hid => "hid",
+      NetOp::HidNow => "hid_now",
+      NetOp::Usb => "usb",
+      NetOp::UsbNow => "usb_now",
     }
   }
 
@@ -739,6 +757,17 @@ impl NetOp {
       ],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
       NetOp::Fs => &[Kind::Number, Kind::Str, Kind::Str, Kind::Bytes],
+      NetOp::Hid => &[Kind::Number, Kind::Number, Kind::Str, Kind::Bytes],
+      NetOp::HidNow => &[Kind::Number, Kind::Number, Kind::Bytes],
+      NetOp::Usb => &[
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Bytes,
+      ],
+      NetOp::UsbNow => &[Kind::Number, Kind::Number, Kind::Number, Kind::Bytes],
       NetOp::Fh => &[
         Kind::Number,
         Kind::Number,
@@ -787,6 +816,8 @@ impl NetOp {
     matches!(
       self,
       NetOp::Close
+        | NetOp::HidNow
+        | NetOp::UsbNow
         | NetOp::Fd
         | NetOp::Log
         | NetOp::Limit
@@ -967,12 +998,15 @@ pub(crate) enum WindowOp {
   KeepDescribed,
   Descriptions,
   System,
+  Pad,
+  PadName,
+  Rumble,
   Wait,
   Frame,
 }
 
 impl WindowOp {
-  const ALL: [WindowOp; 34] = [
+  const ALL: [WindowOp; 37] = [
     WindowOp::Open,
     WindowOp::Hidden,
     WindowOp::Why,
@@ -1005,6 +1039,9 @@ impl WindowOp {
     WindowOp::KeepDescribed,
     WindowOp::Descriptions,
     WindowOp::System,
+    WindowOp::Pad,
+    WindowOp::PadName,
+    WindowOp::Rumble,
     WindowOp::Wait,
     WindowOp::Frame,
   ];
@@ -1050,6 +1087,9 @@ impl WindowOp {
       WindowOp::KeepDescribed => "keep_described",
       WindowOp::Descriptions => "descriptions",
       WindowOp::System => "system",
+      WindowOp::Pad => "pad",
+      WindowOp::PadName => "pad_name",
+      WindowOp::Rumble => "rumble",
       WindowOp::Wait => "wait",
       WindowOp::Frame => "frame",
     }
@@ -1066,7 +1106,14 @@ impl WindowOp {
         Kind::Number,
         Kind::Number,
       ],
-      WindowOp::Hidden => &[Kind::Number, Kind::Number, Kind::Number],
+      WindowOp::Hidden | WindowOp::Pad => &[Kind::Number, Kind::Number, Kind::Number],
+      WindowOp::Rumble => &[
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+      ],
       WindowOp::Field
       | WindowOp::Down
       | WindowOp::ShownSize
@@ -1075,6 +1122,7 @@ impl WindowOp {
       | WindowOp::Typing
       | WindowOp::SetCursor
       | WindowOp::System
+      | WindowOp::PadName
       | WindowOp::SetVisible => &[Kind::Number, Kind::Number],
       WindowOp::TypingAt => &[Kind::Number, Kind::Number, Kind::Number, Kind::Number],
       WindowOp::Why | WindowOp::Message => &[],
@@ -1117,7 +1165,7 @@ impl WindowOp {
   /// What it gives.
   pub(crate) fn gives(self) -> Kind {
     match self {
-      WindowOp::Message | WindowOp::Text | WindowOp::Described => Kind::Str,
+      WindowOp::Message | WindowOp::Text | WindowOp::Described | WindowOp::PadName => Kind::Str,
       WindowOp::Shown | WindowOp::Clipboard => Kind::Bytes,
       _ => Kind::Number,
     }

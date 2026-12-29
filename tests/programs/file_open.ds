@@ -4,12 +4,12 @@
 use file::{ open, read, info, OpenMode, SeekFrom }
 
 f message(r) = match r {
-  Result::Ok { value } => "ok",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok",
+  Result::Err(error) => error.message(),
 }
 f line(r: Result<Option<string>, FileError>): string = match r {
-  Result::Ok { value } => match value { Option::Some { value } => "line: " + value, Option::None => "the end" },
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => match value { Option::Some(value) => "line: " + value, Option::None => "the end" },
+  Result::Err(error) => error.message(),
 }
 
 // Written at the cursor, then read back a line at a time: `\r\n` and a last line without

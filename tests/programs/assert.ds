@@ -2,8 +2,8 @@
 
 struct Input { n: number, xs: [number] }
 let { n, xs } = match Input::decode("{\"n\": 3, \"xs\": [1, 2]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, xs: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, xs: [] },
 }
 f seen(x) { print("worked out ${x}"); x }
 

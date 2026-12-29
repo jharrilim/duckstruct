@@ -1,0 +1,30 @@
+DeviceInfo { path: "", vendor: 4617, product: 1, name: "A gadget", maker: "", serial: "", class: 0, configuration: 1, interfaces: [Interface { number: 0, alternate: 0, class: 255, subclass: 0, protocol: 0, endpoints: [Endpoint { address: 129, kind: EndpointKind::Bulk, size: 64 }, Endpoint { address: 2, kind: EndpointKind::Bulk, size: 64 }, Endpoint { address: 131, kind: EndpointKind::Isochronous, size: 192 }] }] }
+[true, false, true]
+couldn't use A gadget: its interface isn't claimed
+(Result::Err(UsbError::Failed { device: "A gadget", reason: "its interface isn't claimed" }), Result::Err(UsbError::Failed { device: "A gadget", reason: "its interface isn't claimed" }), Result::Err(UsbError::Failed { device: "A gadget", reason: "its interface isn't claimed" }))
+(Result::Ok(true), Result::Ok(true), Result::Ok(true))
+("0203", "01", "0405", "06")
+Result::Ok(b"")
+Result::Err(TookTooLong { ms: 1 })
+07
+Result::Ok(true)
+Result::Ok(true)
+Result::Ok(true)
+[Sent { endpoint: 2, request: 0, value: 0, index: 0, data: b"hello" }, Sent { endpoint: 2, request: 0, value: 0, index: 0, data: b"" }, Sent { endpoint: 0, request: 9, value: 258, index: 772, data: b"abc" }]
+[]
+Result::Ok(true)
+[65536, 4464]
+Result::Err(UsbError::Stalled { device: "A gadget" })
+Result::Ok(b"version")
+Result::Ok(b"version 1.0")
+couldn't use A gadget: endpoint 0x02 is only written to
+couldn't use A gadget: endpoint 0x83 is isochronous, which `usb` can't use
+couldn't use A gadget: it has no endpoint 0x84
+Result::Err(UsbError::Failed { device: "A gadget", reason: "endpoint 0x81 is only read from" })
+Result::Ok(true)
+couldn't use A gadget: its interface isn't claimed
+[true, false, false]
+("09", "A gadget isn't connected", "A gadget isn't connected")
+(Result::Err(UsbError::Gone { device: "A gadget" }), Result::Err(UsbError::Gone { device: "A gadget" }), Result::Err(UsbError::Gone { device: "A gadget" }))
+[true, false, false]
+("a hidden device was closed", "a hidden device was closed", Result::Err(UsbError::Closed { device: "a hidden device" }), [])

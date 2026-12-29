@@ -6,17 +6,17 @@ use net::{ listen }
 use http::{ Server, Client, text, redirect, Request, Response }
 
 f shown(r: Result<Response, HttpError>): string = match r {
-  Result::Ok { value } => "${value.status} ${value.body.to_text_lossy()}",
-  Result::Err { error } => "error: ${error.message()}",
+  Result::Ok(value) => "${value.status} ${value.body.to_text_lossy()}",
+  Result::Err(error) => "error: ${error.message()}",
 }
 
 f said(req: Request, name: string): string = match req.header(name) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "-",
 }
 
 f said_back(res: Response, name: string): string = match res.header(name) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "-",
 }
 
@@ -41,7 +41,7 @@ let serving = Server {}
   .get("/scheme-less", f(req: Request) = redirect(302, "//${other}/landed"))
   .get("/a/b/dots", f(req: Request) = redirect(302, "../c/./d/../e"))
   .get("/a/b/query", f(req: Request) = match req.query_value("q") {
-    Option::Some { value } => echoed(req),
+    Option::Some(value) => echoed(req),
     Option::None => redirect(302, "?q=2"),
   })
   .get("/a/b/up", f(req: Request) = redirect(302, "../../../../top/.."))

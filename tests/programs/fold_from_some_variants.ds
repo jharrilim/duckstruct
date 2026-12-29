@@ -36,20 +36,20 @@ print(in_object(mk(one), one + 1))
 print(in_struct(mk(one), one + 1))
 print(in_array(mk(one), one + 1))
 print(for i in 0..one + 1 |(Option::None, 0)| |s| match s.0 {
-  Option::None => (Option::Some { value: i }, s.1 + 1),
-  Option::Some { value } => (Option::Some { value: value + 10 }, s.1 + 1),
+  Option::None => (Option::Some(i), s.1 + 1),
+  Option::Some(value) => (Option::Some(value + 10), s.1 + 1),
 })
 
 // An `Option` of it.
 f in_option(o: Option<E>, n: i32): Option<E> = for i in 0..n |o| |s| match s {
-  Option::Some { value } => match value {
+  Option::Some(value) => match value {
     E::Z => Option::None,
-    _ => Option::Some { value: sub(value) },
+    _ => Option::Some(sub(value)),
   },
   Option::None => s,
 }
-print(in_option(Option::Some { value: mk(one) }, one + 1))
-print(in_option(Option::Some { value: mk(one) }, one + 2))
+print(in_option(Option::Some(mk(one)), one + 1))
+print(in_option(Option::Some(mk(one)), one + 2))
 
 // From the first element.
 f from_first(xs: [E]): Option<E> = for x in xs || |a| match a { E::B { e } => e, E::A => E::Z, E::Z => x }

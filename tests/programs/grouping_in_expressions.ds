@@ -27,7 +27,7 @@ f show(v: In) {
 
 for text in ["{\"a\": true, \"b\": false, \"n\": 3, \"s\": \"x\"}", "{\"a\": false, \"b\": false, \"n\": 5, \"s\": \"yx\"}"] {
   match In::decode(text) {
-    Result::Ok { value } => show(value),
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => show(value),
+    Result::Err(error) => print(error.message()),
   }
 }

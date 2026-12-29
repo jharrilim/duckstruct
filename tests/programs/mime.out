@@ -34,5 +34,5 @@ application/json; q=0.9
 */*; q="a,b"
 0
 no `/` after the type at character 14 of text/html, bad
-Option::Some { value: "utf-8" }
+Option::Some("utf-8")
 Option::None

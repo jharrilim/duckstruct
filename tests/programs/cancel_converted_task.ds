@@ -18,8 +18,8 @@ f soon(ms: number): Task<number> = { sleep(ms).await; 0 }
 print(race([held("raced").job, soon(60)]).await)
 sleep(100).await
 match within(60, held("timed").job).await {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }
 sleep(100).await
 print("end")

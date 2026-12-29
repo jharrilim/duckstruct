@@ -32,13 +32,13 @@ let cli = Flags::new("grab", "Fetches pages.")
 
 // A native program passes `os::args()`.
 match cli.parse(["-v", "--retries", "5", "https://example.com"]) {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(value.on("verbose"))         // true
     print(value.get("model"))          // small
     print(value.number("retries"))     // 5
     print(value.rest())                // ["https://example.com"]
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -84,8 +84,8 @@ message and ends with 2 for the others:
 
 ```duckstruct nocheck
 match cli.parse(args()) {
-  Result::Ok { value } => run(value),
-  Result::Err { error } => match error {
+  Result::Ok(value) => run(value),
+  Result::Err(error) => match error {
     FlagError::Help { text } => print(text),
     _ => { eprint(error.message()); exit(2) },
   },
@@ -128,11 +128,11 @@ let git = Flags::new("git", "A version control system.")
   .command("clone", Flags::new("git clone", "Copies a repository.").positional("url", "Where from"))
 
 match git.parse(["-q", "clone", "https://example.com/x"]) {
-  Result::Ok { value } => match value.command() {
-    Option::Some { value: command } => print(command.name + " " + command.flags.rest()[0]),   // clone https://example.com/x
+  Result::Ok(value) => match value.command() {
+    Option::Some(command) => print(command.name + " " + command.flags.rest()[0]),   // clone https://example.com/x
     Option::None => print("none"),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -271,9 +271,9 @@ let cli = Flags::new("tool", "")
   .positional("files", "What to read")
 
 match cli.parse(["-v", "a.txt"]) {
-  Result::Ok { value } => print(Options::from_json(value.as_json())),
-  // Result::Ok { value: Options { verbose: true, retries: 3, files: ["a.txt"] } }
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(Options::from_json(value.as_json())),
+  // Result::Ok(Options { verbose: true, retries: 3, files: ["a.txt"] })
+  Result::Err(error) => print(error.message()),
 }
 ```
 

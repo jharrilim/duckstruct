@@ -10,7 +10,7 @@ service_worker.onfetch = f(e) {
 }
 service_worker.add_event_listener("message", f(e) {
   match e.source {
-    Option::Some { value } => value.post_message(["heard", e.data]),
+    Option::Some(value) => value.post_message(["heard", e.data]),
     Option::None => {},
   }
 })

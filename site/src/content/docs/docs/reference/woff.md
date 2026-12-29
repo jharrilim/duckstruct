@@ -62,8 +62,8 @@ are left out.
 use woff
 
 match woff::unpack("not a font".to_bytes()) {
-  Result::Ok { value } => print(value.length()),
-  Result::Err { error } => print(error.message()),   // not a web font
+  Result::Ok(value) => print(value.length()),
+  Result::Err(error) => print(error.message()),   // not a web font
 }
 ```
 

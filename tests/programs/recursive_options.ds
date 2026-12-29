@@ -3,26 +3,26 @@
 
 struct Nest { n: number, inside: Option<Nest> }
 
-f total(x: Nest): number = match x.inside { Option::Some { value } => x.n + total(value), Option::None => x.n }
+f total(x: Nest): number = match x.inside { Option::Some(value) => x.n + total(value), Option::None => x.n }
 
 // A function that calls itself, with a `Result` of one.
 f made(n: number): Result<Nest, string> = {
-  if n < 0 { Result::Err { error: "too low" } }
-  else if n == 0 { Result::Ok { value: Nest { n: 0, inside: Option::None } } }
+  if n < 0 { Result::Err("too low") }
+  else if n == 0 { Result::Ok(Nest { n: 0, inside: Option::None }) }
   else {
     match made(n - 1) {
-      Result::Ok { value } => Result::Ok { value: Nest { n, inside: Option::Some { value } } },
-      Result::Err { error } => Result::Err { error },
+      Result::Ok(value) => Result::Ok(Nest { n, inside: Option::Some(value) }),
+      Result::Err(error) => Result::Err(error),
     }
   }
 }
 for n in [3, 100, -1] {
-  print(match made(n) { Result::Ok { value } => "" + total(value), Result::Err { error } => error })
+  print(match made(n) { Result::Ok(value) => "" + total(value), Result::Err(error) => error })
 }
 
 f back(text: string) = match Nest::decode(text) {
-  Result::Ok { value } => Nest::encode(value),
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => Nest::encode(value),
+  Result::Err(error) => error.message(),
 }
 print(back("{\"n\": 1, \"inside\": {\"n\": 2, \"inside\": {\"n\": 3}}}"))
 print(back("{\"n\": 1, \"inside\": {\"n\": 2, \"inside\": {\"n\": \"x\"}}}"))
@@ -32,20 +32,20 @@ print(back("{\"n\": 1}"))
 struct Person { name: string, pet: Option<Pet> }
 struct Pet { name: string, owner: Option<Person>, friends: Map<string, Option<Pet>>, litters: Option<[Pet]> }
 print(match Person::decode("{\"name\": \"Ana\", \"pet\": {\"name\": \"Rex\", \"owner\": {\"name\": \"Bo\"}, \"friends\": {\"a\": null, \"b\": {\"name\": \"Tom\", \"friends\": {}, \"litters\": []}}}}") {
-  Result::Ok { value } => Person::encode(value),
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => Person::encode(value),
+  Result::Err(error) => error.message(),
 })
 
 // A generic list, built in a loop and turned round.
 struct Node<T> { value: T, next: Option<Node<T>> }
 let none: Option<Node<string>> = Option::None
-let grown = for w in "a b c".split(" ") |none| |acc| Option::Some { value: Node { value: w, next: acc } }
+let grown = for w in "a b c".split(" ") |none| |acc| Option::Some(Node { value: w, next: acc })
 f text(list: Option<Node<string>>): string = match list {
-  Option::Some { value } => value.value + text(value.next),
+  Option::Some(value) => value.value + text(value.next),
   Option::None => ".",
 }
 f turned(list: Option<Node<string>>, acc: Option<Node<string>>): Option<Node<string>> = match list {
-  Option::Some { value } => turned(value.next, Option::Some { value: Node { value: value.value, next: acc } }),
+  Option::Some(value) => turned(value.next, Option::Some(Node { value: value.value, next: acc })),
   Option::None => acc,
 }
 print(text(grown) + text(turned(grown, Option::None)))
@@ -55,10 +55,10 @@ struct Held<T> { value: T }
 enum Color { Red, Rgb { r: number } }
 struct Menu { title: string, parent: Held<Option<Menu>>, color: Held<Color>, items: [Held<Option<Menu>>] }
 let top = Menu { title: "x", parent: Held { value: Option::None }, color: Held { value: Color::Rgb { r: 1 } }, items: [Held { value: Option::None }] }
-let sub = Menu { title: "y", parent: Held { value: Option::Some { value: top } }, color: Held { value: Color::Red }, items: [] }
+let sub = Menu { title: "y", parent: Held { value: Option::Some(top) }, color: Held { value: Color::Red }, items: [] }
 f path(m: Menu): string =
   m.title + m.items.length() + match m.color.value { Color::Red => "red", Color::Rgb { r } => "rgb" + r } +
-    match m.parent.value { Option::Some { value } => "/" + path(value), Option::None => "" }
+    match m.parent.value { Option::Some(value) => "/" + path(value), Option::None => "" }
 for m in [top, sub] { print(path(m)) }
 
 // One whose argument grows each time has no end of types: only those made are used.

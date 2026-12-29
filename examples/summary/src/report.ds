@@ -35,7 +35,7 @@ f grouped(
 
 pub f reported(table: DataFrame, asked: Asked): Result<DataFrame, DataFrameError | Refused> {
   let joined = match asked.join {
-    Option::Some { value: (other, on) } => table.join(other, on)?,
+    Option::Some((other, on)) => table.join(other, on)?,
     Option::None => table,
   }
   let whole = for text in asked.with |joined| |table| with_made(table, text)?
@@ -78,8 +78,8 @@ test "conditions go by what a column holds" {
 test "what can't be done says why" {
   let table = sales()?
   let why = f(asked: Asked) = match reported(table, asked) {
-    Result::Ok { value } => "",
-    Result::Err { error } => error.message(),
+    Result::Ok(value) => "",
+    Result::Err(error) => error.message(),
   }
   assert(why(Asked { conditions: ["count"] }) == "`count` isn't a condition, such as `count>=3`")
   assert(why(Asked { conditions: ["count>few"] }) == "`count` holds numbers, and `few` isn't one")
