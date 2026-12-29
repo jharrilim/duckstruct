@@ -578,6 +578,8 @@ fn check_kinds(
       for (i, a) in args.iter().enumerate().skip(1) {
         if method.number_at(i) {
           expect(*a, "a number", |k| k == Kind::Number);
+        } else if method.bytes_at(i) {
+          expect(*a, "bytes", |k| k == Kind::Bytes);
         } else {
           expect(*a, "a string", |k| k == Kind::Str);
         }

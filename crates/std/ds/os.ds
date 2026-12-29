@@ -122,11 +122,12 @@ f __plain(s: string): boolean =
 f __plain_char(c: string): boolean =
   (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || "@%+=:,./-_".contains(c)
 
-// The system's name for the `errno` values that `chdir` gives (the same on Linux and macOS),
-// as `file` names them.
+// The system's name for the `errno` values that `chdir` and writing to stdout give (the same on
+// Linux and macOS), as `file` names them.
 f __errno_name(code: number): string =
   if code == 2 { "ENOENT" } else if code == 13 { "EACCES" } else if code == 1 { "EPERM" }
-  else if code == 20 { "ENOTDIR" } else { "errno " + code }
+  else if code == 20 { "ENOTDIR" } else if code == 32 { "EPIPE" } else if code == 28 { "ENOSPC" }
+  else if code == 5 { "EIO" } else if code == 9 { "EBADF" } else if code == 27 { "EFBIG" } else { "errno " + code }
 
 // Ends the program with `status`. The system keeps only its low 8 bits, so 256 would look
 // like success: anything but a whole number from 0 to 255 is a mistake, and stops the program.
@@ -264,8 +265,9 @@ pub opaque struct Stdin { handle: number }
 // The program's stdin.
 pub f stdin(): Stdin = Stdin { handle: __os_stdin() }
 
-// Whether the program's stdin is a terminal, rather than a pipe, a file or nothing.
-pub f is_tty(): boolean = __os_is_tty()
+// Whether the program's stdin is a terminal, rather than a pipe, a file or nothing. A `Writer`'s
+// `is_tty` says it of stdout or stderr.
+pub f is_tty(): boolean = __os_is_tty(0)
 
 // The program's stdout or stderr, to write to as `print` does: straight away, with nothing
 // kept back, so a prompt without a newline is on the screen before what's typed after it.
@@ -283,6 +285,8 @@ pub f eprint(x) = __os_write(x, 2, true)
 trait Writes {
   f print(self, x);
   f write(self, x);
+  f write_bytes(self, data: bytes);
+  f is_tty(self);
 }
 
 impl Writes for Writer {
@@ -290,6 +294,16 @@ impl Writes for Writer {
   f print(self, x) = __os_write(x, self.fd, true)
   // `x` alone, without a newline.
   f write(self, x) = __os_write(x, self.fd, false)
+  // `data` as it is, after what's been written or printed before: how many bytes. An error when
+  // they can't all be, as when what reads them has gone or a disk is full.
+  f write_bytes(self, data: bytes): Result<number, ProcessError> = {
+    let code = __os_write_bytes(self.fd, data)
+    if code == 0 { Result::Ok(data.length()) }
+    else { Result::Err(__process_error(__errno_name(code), if self.fd == 1 { "stdout" } else { "stderr" }, "", 0)) }
+  }
+  // Whether it's a terminal, rather than a pipe, a file or nothing: for whether to write colors,
+  // or show progress.
+  f is_tty(self): boolean = __os_is_tty(self.fd)
 }
 
 impl Reads for Stdin {

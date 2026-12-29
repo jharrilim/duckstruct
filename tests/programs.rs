@@ -1823,7 +1823,7 @@ if what == "child" {
 #[test]
 fn stdout_and_stderr() {
   let source = r#"
-use os::{ args, eprint, exit, stdout, stderr }
+use os::{ args, eprint, exit, stdout, stderr, is_tty }
 use time::{ sleep }
 
 f later(text: string) = {
@@ -1857,6 +1857,23 @@ if what == "big" {
   stderr().write(all)
   print(all.length())
 }
+if what == "bytes" {
+  print("one")
+  stdout().write("two ")
+  print(stdout().write_bytes(b"\x00\xff\n")?)
+  let _ = stderr().write_bytes(b"\xfe")?
+  print("three")
+}
+if what == "big bytes" {
+  let _ = stdout().write_bytes((for i in 0..3000000 { i % 251 }).to_bytes())?
+}
+if what == "fails" {
+  match stdout().write_bytes(b"x") {
+    Result::Ok(value) => eprint(value),
+    Result::Err(error) => eprint(error.message()),
+  }
+}
+if what == "tty" { eprint([is_tty(), stdout().is_tty(), stderr().is_tty()]) }
 "#;
   let program = Program {
     name: "stdout_and_stderr".to_string(),
@@ -1904,6 +1921,47 @@ if what == "big" {
   let (out, err, status) = run("big");
   assert_eq!((out.as_str(), status), ("1048576\n", Some(0)));
   assert!(err.len() == 1 << 20 && err.bytes().all(|b| b == b'x'));
+  // Bytes as they are, in order with what's printed.
+  let raw = |what: &str| Command::new(&exe).arg(what).output().expect("runs");
+  let out = raw("bytes");
+  assert_eq!(out.stdout, b"one\ntwo \x00\xff\n3\nthree\n");
+  assert_eq!(out.stderr, b"\xfe");
+  let out = raw("big bytes").stdout;
+  assert_eq!(out.len(), 3_000_000);
+  assert!(out.iter().enumerate().all(|(i, b)| i % 251 == *b as usize));
+  // When they can't be written, it says so.
+  let into = |to: &str| {
+    let out = Command::new("sh")
+      .args(["-c", &format!("\"$0\" fails {to}")])
+      .arg(&exe)
+      .output()
+      .expect("runs");
+    String::from_utf8(out.stderr).expect("UTF-8")
+  };
+  assert_eq!(into(""), "1\n");
+  assert_eq!(into(">&-"), "couldn't use stdout: EBADF\n");
+  if cfg!(target_os = "linux") {
+    assert_eq!(into(">/dev/full"), "couldn't use stdout: ENOSPC\n");
+  }
+  // Which are terminals: `script` gives a program one for all three.
+  assert_eq!(run("tty").1, "[false, false, false]\n");
+  if cfg!(target_os = "linux") {
+    let script = |redirect: &str| {
+      let out = Command::new("script")
+        .args(["-qec", &format!("'{}' tty {redirect}", exe.display())])
+        .arg("/dev/null")
+        .output();
+      out.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    match script("") {
+      Ok(all) => {
+        assert_eq!(all, "[true, true, true]");
+        let piped = script("| cat").expect("runs");
+        assert_eq!(piped, "[true, false, true]");
+      }
+      Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::NotFound),
+    }
+  }
 }
 
 /// A program that runs many others keeps nothing of them: not a file handle, with barely

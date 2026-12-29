@@ -14,6 +14,7 @@ impl Error for ProcessError {
     ProcessError::NoFolder { path } => "not a folder to run in: " + path,
     ProcessError::NotText { program, at } => "not UTF-8 text from " + program + ", from byte " + at,
     ProcessError::Closed { program } => "can't use " + program + ": it's closed, or that isn't a pipe",
-    ProcessError::Failed { program, code } => "couldn't run " + program + ": " + code,
+    // (The program's own stdin, stdout and stderr are named so.)
+    ProcessError::Failed { program, code } => (if ["stdin", "stdout", "stderr"].contains(program) { "couldn't use " } else { "couldn't run " }) + program + ": " + code,
   }
 }

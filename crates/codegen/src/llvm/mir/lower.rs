@@ -4681,12 +4681,15 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
-        ("__os_is_tty", []) if is_external => {
+        // Bytes to stdout or stderr, as they are.
+        ("__os_write_bytes", [fd, data]) if is_external => {
+          let fd = self.expect_kind(b, fd, scope, Kind::Number)?;
+          let data = self.expect_kind(b, data, scope, Kind::Bytes)?;
           return Ok(b.emit(
-            Kind::Bool,
+            Kind::Number,
             Op::StrMethod {
-              method: crate::llvm::string_methods::StrMethod::IsTty,
-              args: vec![],
+              method: crate::llvm::string_methods::StrMethod::WriteBytes,
+              args: vec![fd, data],
             },
           ));
         }
@@ -4745,6 +4748,7 @@ impl Lowerer<'_, '_> {
           let (takes, gives) = match m {
             FromCode | Arg | SysInfo => (Kind::Number, Kind::Str),
             EnvHas => (Kind::Str, Kind::Bool),
+            IsTty => (Kind::Number, Kind::Bool),
             EnvGet | JsonQuote => (Kind::Str, Kind::Str),
             RandomBytes => (Kind::Number, Kind::Bytes),
             LocalOffset | Term => (Kind::Number, Kind::Number),
@@ -6081,7 +6085,8 @@ impl Lowerer<'_, '_> {
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
           Length | IndexOf | IndexFrom | ParseNumber | Scaled | CodeOf | ToNumber | ArgCount
-          | Now | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | Pid | Term => Kind::Number,
+          | Now | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | WriteBytes | Pid
+          | Term => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
           Slice | Trim | TrimStart | TrimEnd | Fixed | SysInfo | Repeat | ToUppercase
           | ToLowercase | FromCode | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,

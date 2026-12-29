@@ -396,7 +396,7 @@ f is_tty(): boolean
 Returns whether stdin is a terminal.
 
 It's `true` when stdin is a terminal, where someone is typing, and `false` when it's a pipe, a
-file or nothing. To read keys as they're pressed, see [`term`](../term/). A tool can then choose how to behave:
+file or nothing. For stdout and stderr, see [`Writer.is_tty`](#writeris_tty). To read keys as they're pressed, see [`term`](../term/). A tool can then choose how to behave:
 
 ```duckstruct
 use os::{ stdin, is_tty }
@@ -1137,6 +1137,24 @@ stdout().write("3 + 4 = ")
 stdout().print(3 + 4)              // 3 + 4 = 7, on one line
 ```
 
+#### `Writer.is_tty`
+
+```duckstruct nocheck
+f is_tty(self): boolean
+```
+
+Returns whether it's a terminal, rather than a pipe, a file or nothing.
+
+Colors and progress are for a terminal: a file or another program that gets the output is better off
+without them.
+
+```duckstruct
+use os::{ stdout }
+
+let bold = if stdout().is_tty() { "\u{1b}[1mquack\u{1b}[0m" } else { "quack" }
+print(bold)   // quack, in bold in a terminal
+```
+
 #### `Writer.print`
 
 ```duckstruct nocheck
@@ -1171,6 +1189,29 @@ let count = while true |0| |n| {
   }
 }
 print("${count} lines")   // > 0 lines, with nothing on stdin
+```
+
+#### `Writer.write_bytes`
+
+```duckstruct nocheck
+f write_bytes(self, data: bytes): Result<number, ProcessError>
+```
+
+Writes `data` as it is, and returns how many bytes that is.
+
+It comes after what's been written and printed before it. It returns once it's all written, so it
+waits while a program that reads it is slow to.
+
+**Errors:** when it can't all be written: `ProcessError::Closed` when what was reading it has gone, and
+`ProcessError::Failed` otherwise, with the code `ENOSPC` when a disk is full. (A program that uses no
+sockets, tasks that wait or other programs is ended by the system instead when what was reading it
+has gone, as most programs are.)
+
+```duckstruct
+use os::{ stdout }
+
+let image = b"P5 2 1 255\n\x00\xff"
+print(stdout().write_bytes(image + b"\n")? == 14)   // the image, then true
 ```
 
 ## Notes
@@ -1230,7 +1271,8 @@ last line counts even without a `\n`. A line that isn't UTF-8 is a `ProcessError
 [`eprint`](#eprint), and a [`Writer`](#writer)'s [`print`](#writerprint) and
 [`write`](#writerwrite), take what `print` does, and write it the same way: a string as it is,
 a number, a boolean, or anything else as it's written in a program. Not [bytes](../bytes/): say
-how to write them, with `.to_hex()` or `.to_text_lossy()`.
+how to write them, with `.to_hex()` or `.to_text_lossy()`, or write them as they are with
+[`write_bytes`](#writerwrite_bytes).
 
 Nothing is kept back to write later, as with `print`. What's written is there at once, even
 without a newline. That also keeps stdout and stderr in the order they were written in when

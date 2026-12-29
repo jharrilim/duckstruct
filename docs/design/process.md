@@ -257,7 +257,8 @@ if is_tty() {
 ```
 
 `stdin()` gives a `Stdin`, with `Child`'s three reads and its errors (`program` is `"stdin"`).
-`is_tty()` is `isatty(0)`, a leaf that needs only the C library, as `__time_now` is.
+`is_tty()` is `isatty(0)`, a leaf that needs only the C library, as `__time_now` is. A `Writer`'s
+`is_tty()` came later, for stdout and stderr.
 
 `file::read("/dev/stdin")` couldn't do it: the native read seeks to the end to size the file,
 which fails on a pipe.
@@ -307,6 +308,9 @@ stderr().print(3)              // the same as eprint(3)
    order in one place, and `exit` keeps an unfinished line.
 5. **Not async.** `print` isn't, and a write to a terminal or a pipe that's being read doesn't
    wait long. One to a pipe nobody reads waits until it is, as `print` does.
+6. **`write_bytes` is its own method,** as what `write` takes is written as text. Unlike the others it
+   gives a `Result`: a picture or an archive with its end missing is worse than none, where a lost
+   line of text is only that. It's `write()` in `system.c`, with only the C library.
 
 ## Tests
 

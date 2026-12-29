@@ -42,7 +42,8 @@
 //! - `__os_stdin()`: the handle of the program's own stdin, which `net`'s leaves then read. The
 //!   same each time, so what one read has taken in and not given is there for the next. In
 //!   `net.c`, as it's read as a child's stdout is.
-//! - `__os_is_tty()`: whether stdin is a terminal (`isatty`).
+//! - `__os_is_tty(fd)`: whether stdin (0), stdout (1) or stderr (2) is a terminal (`isatty`).
+//! - `__os_write_bytes(fd, data)`: writes bytes to stdout or stderr as they are: 0, or `errno`.
 //! - `__os_write(x, fd, line)`: writes `x` to stdout (1) or stderr (2) as `print` does, and
 //!   then a newline if `line`. It takes what `print` takes, and is lowered as it is.
 //!
@@ -98,6 +99,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__os_stdin", arg_count_ty),
     external("__os_is_tty", is_tty_ty),
     external("__os_write", os_write_ty),
+    external("__os_write_bytes", os_write_bytes_ty),
     external("__os_cwd", problem_ty),
     external("__os_chdir", chdir_ty),
     external("__os_info", arg_ty),
@@ -202,9 +204,16 @@ fn os_write_ty() -> Ty {
   }
 }
 
+fn os_write_bytes_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::number(), Ty::Bytes(None)],
+    ret: Some(Box::new(Ty::number())),
+  }
+}
+
 fn is_tty_ty() -> Ty {
   Ty::Function {
-    params: vec![],
+    params: vec![Ty::number()],
     ret: Some(Box::new(Ty::Boolean(None))),
   }
 }

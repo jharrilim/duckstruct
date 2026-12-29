@@ -1918,6 +1918,11 @@ impl TyCheck {
       for (hir, typed) in arg_hirs.iter().zip(&args).take(written) {
         let ty = self.ty_db.expr(typed).ty();
         if ty.each().iter().any(|m| matches!(m, Ty::Bytes(_))) {
+          // (Of `os`'s, only a `Writer` has it, but a program with bytes to write can get one.)
+          let also = match written == 1 && source_name.as_deref() == Some("__os_write") {
+            true => ", or write them as they are with a `Writer`'s `write_bytes`",
+            false => "",
+          };
           self.diagnostics.push(
             Diagnostic::error(
               "type::print_bytes",
@@ -1925,9 +1930,9 @@ impl TyCheck {
               self.hir_db.get_expr(hir).span(),
             )
             .with_primary_label(format!("this is {}", crate::english::a(ty.written())))
-            .with_help(
-              "print them as text with `.to_text_lossy()`, or as hex with `.to_hex()`".to_string(),
-            ),
+            .with_help(format!(
+              "print them as text with `.to_text_lossy()`, or as hex with `.to_hex()`{also}"
+            )),
           );
         }
       }
