@@ -120,6 +120,17 @@ int poll(struct pollfd *all, nfds_t count, int wait) {
   return n;
 }
 
+/* What a `cc` that checks sizes by itself (`_FORTIFY_SOURCE`, as Ubuntu's does) calls in place of those. */
+ssize_t __read_chk(int fd, void *to, size_t n, size_t room) {
+  if (n > room) abort();
+  return read(fd, to, n);
+}
+
+int __poll_chk(struct pollfd *all, nfds_t count, int wait, size_t room) {
+  if (count > room / sizeof *all) abort();
+  return poll(all, count, wait);
+}
+
 static int refuse(int err) {
   errno = err;
   return -1;
