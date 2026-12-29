@@ -297,13 +297,13 @@ It takes 2 to 6% more of the processors' time. More than 4 small parts are slowe
 
 ## Tests
 
-- `programs_llvm_in_parts`: every program of `tests/programs` in parts of 50 instructions, so nearly all are in several,
+- `programs_llvm_in_parts`: a few programs of `tests/programs` (all with `DS_ALL_PROGRAMS=1`) in parts of 50 instructions, so nearly all are in several,
   prints what it should, or fails with the same message and backtrace.
 - `llvm_large_programs_are_made_in_parts`: a small program is made whole, and one in parts is the same bytes each time.
 - `llvm_only_the_count_is_inlined_where_values_are_let_go`: `ds_drop_s_last` is called, and `ds_drop_s` isn't.
 - `parts.rs`: how many parts there are, and what goes in each.
 - The memory snapshot: every program makes as many allocations as before. Async functions' frames are other sizes.
-- `programs_llvm_incremental`: every program of `tests/programs` in units, sharing a cache, prints what it should or fails
+- `programs_llvm_incremental`: the same programs in units, sharing a cache, prints what it should or fails
   with the same message. Its backtrace starts and ends with the same functions: those between depend on what's inlined.
 - `units.rs`: what goes in each unit of a small module and how it's defined there, how metadata is numbered, which
   unit an edit changes, and which files are cleared.
