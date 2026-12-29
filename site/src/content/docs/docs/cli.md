@@ -158,7 +158,7 @@ dependencies. `--offline` fetches nothing: a dependency that isn't in the cache 
 ### `ds skill`
 
 Teaches a coding agent the language. `ds skill install` writes a
-skill to `duckstruct/SKILL.md` in a skills folder: a syntax
+[skill](https://agentskills.io) to `duckstruct/SKILL.md` in a skills folder: a syntax
 cheatsheet, the common commands and links to these docs.
 
 ```bash
