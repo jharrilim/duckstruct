@@ -12,8 +12,8 @@ description: Which branch to work on in this repository - build off `dev`, and f
 | `<who>/<topic>` (`claude/http-timeouts`) | One piece of work. |
 
 **By default, finished work goes into `dev` through a pull request.** Never commit to `main`,
-start a branch from it, merge into it or push to it directly, and don't open a pull request
-against it except to [release](#releasing-to-main).
+start a branch from it, merge a work branch into it, or open a pull request against it. It only
+moves when [releasing](#releasing-to-main).
 
 ## Starting work
 
@@ -73,11 +73,18 @@ All of them take a long while, and most say nothing about most changes. Go by wh
 Only when the user asks for it by name ("release", "merge dev into main"): approval to merge
 into `dev` isn't approval for this. Say that it redeploys the site.
 
-A release is a pull request too, from `dev` into `main`:
+A release is a fast-forward of `main` to `dev`, with no pull request and no merge commit:
 
 ```bash
-gh pr create --base main --head dev
+git fetch origin
+git switch dev
+git merge --ff-only origin/dev
+git switch main
+git merge --ff-only origin/main
+git merge --ff-only dev
+git push origin main
+git switch dev
 ```
 
-Merge it with a merge commit, not by squashing or rebasing. Those leave `main` with commits that
-`dev` doesn't have, and the next release then conflicts with its own history.
+`main` only moves forward to commits already on `dev`. If `--ff-only` refuses, something was
+committed to `main` directly: show the user, and don't force it.
