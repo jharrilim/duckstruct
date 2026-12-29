@@ -2022,7 +2022,9 @@ impl TyCheck {
       .map(|(name, def)| {
         // One that will go by a hidden name (below) does already to the functions before
         // it, which would otherwise refer to what it shadows.
-        let hidden = scope.is_present(&name).then(|| self.hidden_name(&name));
+        let hidden = scope
+          .is_present_in_body(&name)
+          .then(|| self.hidden_name(&name));
         (name, def, hidden)
       })
       .collect();
@@ -2048,7 +2050,7 @@ impl TyCheck {
             let reserved = scope.reserved_name(name);
             let shadows = match scope.is_pending_here(name) {
               true => reserved.is_some(),
-              false => scope.is_present(name),
+              false => scope.is_present_in_body(name),
             };
             (shadows, reserved, scope.frame_def(name))
           }

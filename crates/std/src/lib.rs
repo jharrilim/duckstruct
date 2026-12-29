@@ -732,29 +732,33 @@ pub f read_all(b: bytes): i32 = __read(b.read_u8(0) as i32) + __width("ab") + 1.
   /// A module isn't checked when a program uses it, so this is where its mistakes show.
   #[test]
   fn every_module_checks_without_errors() {
-    for m in MODULES {
-      for backend in [Backend::Js, Backend::Llvm] {
-        if let Err(message) = check_stdlib_module(m.name, backend) {
-          panic!("for {:?}: {}", backend, message);
-        }
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let checks: Vec<_> = MODULES
+      .iter()
+      .flat_map(|m| [(m.name, Backend::Js), (m.name, Backend::Llvm)])
+      .collect();
+    // As many at a time as there are cores.
+    let next = AtomicUsize::new(0);
+    let jobs = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|scope| {
+      for _ in 0..jobs {
+        scope.spawn(|| {
+          while let Some(&(name, backend)) = checks.get(next.fetch_add(1, Ordering::Relaxed)) {
+            if let Err(message) = check_stdlib_module(name, backend) {
+              panic!("for {:?}: {}", backend, message);
+            }
+          }
+        });
       }
-    }
+    });
   }
 
   /// What a compiler asks when a mistake in a module reached code generation: nothing,
-  /// for modules without any.
+  /// for modules without any. (That none has one is `every_module_checks_without_errors`.)
   #[test]
   fn no_module_has_mistakes_to_show() {
-    for m in MODULES {
-      for backend in [Backend::Js, Backend::Llvm] {
-        assert!(
-          stdlib_module_mistakes(m.name, backend).is_none(),
-          "{} for {:?}",
-          m.name,
-          backend
-        );
-      }
-    }
+    assert!(stdlib_module_mistakes("math", Backend::Js).is_none());
+    assert!(stdlib_module_mistakes("http", Backend::Llvm).is_none());
     assert!(stdlib_module_mistakes("not_a_module", Backend::Js).is_none());
   }
 

@@ -32,6 +32,8 @@ services:
     cpus: "${TEST_CPUS:-1}"
     environment:
       CARGO_TARGET_DIR: /cargo-target
+      DS_ALL_PROGRAMS: "${DS_ALL_PROGRAMS:-}"
+      DS_CHECK_SCOPES: "${DS_CHECK_SCOPES:-}"
       CARGO_BUILD_JOBS: "${CARGO_BUILD_JOBS:-1}"
       RUST_TEST_THREADS: "${RUST_TEST_THREADS:-1}"
 

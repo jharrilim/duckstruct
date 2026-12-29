@@ -133,7 +133,7 @@ enum Command {
 
   /// Add a dependency to the project's duckstruct.toml, and fetch it
   Add {
-    /// What the project's `use` calls it
+    /// What the project's `use` calls it: `text`, or `acme::text` in a scope
     name: String,
     /// A folder on this machine with a duckstruct.toml
     #[arg(long, conflicts_with = "git")]
@@ -141,6 +141,9 @@ enum Command {
     /// A git repository's URL
     #[arg(long)]
     git: Option<String>,
+    /// With --git: the package's folder in the repository, when it isn't the top
+    #[arg(long, requires = "git")]
+    dir: Option<String>,
     /// With --git: the lowest version tag from this version up, within its major version
     /// (`1.2`: v1.2.0 or higher, below v2), which `ds update` moves on to the highest
     #[arg(long, requires = "git", conflicts_with_all = ["tag", "branch", "rev"])]
@@ -290,6 +293,7 @@ pub fn run() -> Result<()> {
       name,
       path,
       git,
+      dir,
       version,
       tag,
       branch,
@@ -298,6 +302,7 @@ pub fn run() -> Result<()> {
       name,
       path,
       git,
+      dir,
       version,
       tag,
       branch,

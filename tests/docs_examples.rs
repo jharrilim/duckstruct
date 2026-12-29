@@ -13,6 +13,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use compile::{Compiler, TargetLang};
 
@@ -88,57 +89,84 @@ fn native_check_errors(entry: &Path) -> Option<String> {
   }
 }
 
+/// What's wrong with `example`, if anything.
+fn check(example: &Example, has_node: bool) -> Option<String> {
+  if example.marker == "nocheck" {
+    return None;
+  }
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("main.ds");
+  fs::write(&entry, &example.code).expect("write example");
+  let compiled = Compiler::new().compile_file(entry.clone(), None, TargetLang::Javascript);
+  match (example.marker.as_str(), compiled) {
+    ("fails", Ok(())) => Some(format!(
+      "{}: marked `fails` but compiled:\n{}",
+      example.location, example.code
+    )),
+    ("fails", Err(_)) => None,
+    (_, Err(e)) if e.contains("module::native_only") || e.contains("ffi::native_only") => {
+      native_check_errors(&entry).map(|e| {
+        format!(
+          "{}: doesn't check for LLVM:\n{}\n{}",
+          example.location, example.code, e
+        )
+      })
+    }
+    (_, Err(e)) => Some(format!(
+      "{}: doesn't compile:\n{}\n{}",
+      example.location, example.code, e
+    )),
+    // Only a page can run it.
+    (_, Ok(())) if example.code.contains("use browser::") => None,
+    (_, Ok(())) if has_node => {
+      // In the example's own directory, so ones that write files leave nothing behind.
+      let out = Command::new("node")
+        .arg(dir.path().join("main.js"))
+        .current_dir(dir.path())
+        .output()
+        .expect("run node");
+      (!out.status.success()).then(|| {
+        format!(
+          "{}: throws when run:\n{}\n{}",
+          example.location,
+          example.code,
+          String::from_utf8_lossy(&out.stderr)
+        )
+      })
+    }
+    (_, Ok(())) => None,
+  }
+}
+
 #[test]
 fn docs_examples_compile_and_run() {
   let has_node = Command::new("node").arg("--version").output().is_ok();
-  let mut failures = Vec::new();
-  for example in examples() {
-    if example.marker == "nocheck" {
-      continue;
-    }
-    let dir = tempfile::tempdir().expect("temp dir");
-    let entry = dir.path().join("main.ds");
-    fs::write(&entry, &example.code).expect("write example");
-    let compiled = Compiler::new().compile_file(entry.clone(), None, TargetLang::Javascript);
-    match (example.marker.as_str(), compiled) {
-      ("fails", Ok(())) => failures.push(format!(
-        "{}: marked `fails` but compiled:\n{}",
-        example.location, example.code
-      )),
-      ("fails", Err(_)) => {}
-      (_, Err(e)) if e.contains("module::native_only") || e.contains("ffi::native_only") => {
-        if let Some(e) = native_check_errors(&entry) {
-          failures.push(format!(
-            "{}: doesn't check for LLVM:\n{}\n{}",
-            example.location, example.code, e
-          ));
-        }
-      }
-      (_, Err(e)) => failures.push(format!(
-        "{}: doesn't compile:\n{}\n{}",
-        example.location, example.code, e
-      )),
-      // Only a page can run it.
-      (_, Ok(())) if example.code.contains("use browser::") => {}
-      (_, Ok(())) if has_node => {
-        // In the example's own directory, so ones that write files leave nothing behind.
-        let out = Command::new("node")
-          .arg(dir.path().join("main.js"))
-          .current_dir(dir.path())
-          .output()
-          .expect("run node");
-        if !out.status.success() {
-          failures.push(format!(
-            "{}: throws when run:\n{}\n{}",
-            example.location,
-            example.code,
-            String::from_utf8_lossy(&out.stderr)
-          ));
-        }
-      }
-      (_, Ok(())) => {}
-    }
-  }
+  let examples = examples();
+  // As many at a time as there are cores: each is compiled and run in a directory of its own.
+  let jobs = std::thread::available_parallelism().map_or(1, |n| n.get());
+  let next = AtomicUsize::new(0);
+  let mut failures: Vec<(usize, String)> = std::thread::scope(|scope| {
+    let workers: Vec<_> = (0..jobs)
+      .map(|_| {
+        scope.spawn(|| {
+          let mut failures = Vec::new();
+          loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some(example) = examples.get(i) else {
+              return failures;
+            };
+            failures.extend(check(example, has_node).map(|f| (i, f)));
+          }
+        })
+      })
+      .collect();
+    workers
+      .into_iter()
+      .flat_map(|w| w.join().expect("worked on"))
+      .collect()
+  });
+  failures.sort();
+  let failures: Vec<String> = failures.into_iter().map(|(_, f)| f).collect();
   assert!(
     failures.is_empty(),
     "{} docs example(s) failed:\n\n{}",

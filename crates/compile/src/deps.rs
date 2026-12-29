@@ -1,6 +1,9 @@
 //! Dependencies: the `[dependencies]` of a project's `duckstruct.toml`, each another project
 //! that `use name::{ ... }` reaches, on this machine (`path`) or in a git repository (`git`).
 //!
+//! Names can be grouped in a scope (`acme.text = { ... }`, used as `use acme::text`), and a
+//! repository can hold several packages, each a folder of it that `dir` names.
+//!
 //! The [`Graph`] says, for each package (the project, and each dependency, transitively),
 //! where the packages it names are. A git dependency is checked out once per commit, in the
 //! cache; `duckstruct.lock`, beside the project's `duckstruct.toml`, pins each to its commit,
@@ -16,7 +19,7 @@
 //! does.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -79,13 +82,15 @@ pub enum Source {
   Git {
     url: String,
     reference: Reference,
+    /// The package's folder in the repository (`dir`); empty for the repository's top.
+    dir: PathBuf,
   },
 }
 
 /// One entry of `[dependencies]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dependency {
-  /// What the package's `use` calls it.
+  /// What the package's `use` calls it: `text`, or `acme::text` for one in a scope.
   pub name: String,
   pub source: Source,
   /// Whether it's what the project builds to that the package uses (`artifact = "js"`).
@@ -101,6 +106,7 @@ struct Spec {
   branch: Option<String>,
   rev: Option<String>,
   version: Option<String>,
+  dir: Option<String>,
   artifact: Option<String>,
 }
 
@@ -124,6 +130,26 @@ fn check_name(name: &str) -> Result<(), String> {
   Ok(())
 }
 
+/// Whether `value`, under a name in `[dependencies]`, is a scope (a table of dependencies,
+/// each a table) rather than one dependency (whose values are strings).
+pub fn is_scope(value: &toml::Value) -> bool {
+  value
+    .as_table()
+    .is_some_and(|t| t.values().any(toml::Value::is_table))
+}
+
+/// Whether `name` can name a package in a scope. It can be the standard library's (`acme::http`),
+/// as the scope tells them apart.
+fn check_scoped_name(name: &str) -> Result<(), String> {
+  if name == "root" {
+    return Err("`root` can't name a dependency".to_string());
+  }
+  if duckstruct_std::is_stdlib_module(name) {
+    return Ok(());
+  }
+  check_name(name)
+}
+
 /// The `[dependencies]` of `manifest`, in the order of their names.
 pub fn dependencies(manifest: &Manifest) -> Result<Vec<Dependency>, String> {
   let Some(section) = &manifest.dependencies else {
@@ -132,66 +158,111 @@ pub fn dependencies(manifest: &Manifest) -> Result<Vec<Dependency>, String> {
   let table = section
     .as_table()
     .ok_or("Invalid [dependencies] section: it should be a table")?;
+  let section = |e: String| format!("Invalid [dependencies] section: {e}");
   let mut out = Vec::new();
   for (name, value) in table {
-    check_name(name).map_err(|e| format!("Invalid [dependencies] section: {e}"))?;
-    let invalid = |why: &str| format!("Invalid dependency `{name}`: {why}");
-    let spec: Spec = value.clone().try_into().map_err(|e: toml::de::Error| {
-      invalid(&format!(
-        "{} (give `path = \"...\"`, or `git = \"...\"` with `tag`, `branch` or `rev`)",
-        e.message()
-      ))
-    })?;
-    let artifact = match spec.artifact.as_deref() {
-      None => false,
-      Some("js") => true,
-      Some(other) => {
-        return Err(invalid(&format!(
-          "`artifact` is \"js\", for what a project for JavaScript builds to, not {other:?}"
-        )))
+    check_name(name).map_err(section)?;
+    if !is_scope(value) {
+      out.push(dependency(name.clone(), value)?);
+      continue;
+    }
+    for (package, value) in value.as_table().into_iter().flatten() {
+      check_scoped_name(package).map_err(section)?;
+      if !value.is_table() || is_scope(value) {
+        return Err(section(format!(
+          "`{name}` is a scope, as it has tables in it, so `{name}.{package}` must be a dependency: a table with `path` or `git`"
+        )));
       }
-    };
-    let source = match (spec.path, spec.git) {
-      (Some(path), None) => {
-        if spec.tag.is_some()
-          || spec.branch.is_some()
-          || spec.rev.is_some()
-          || spec.version.is_some()
-        {
-          return Err(invalid(
-            "`version`, `tag`, `branch` and `rev` are for a `git` dependency",
-          ));
-        }
-        Source::Path(PathBuf::from(path))
-      }
-      (None, Some(url)) => {
-        let reference = match (spec.version, spec.tag, spec.branch, spec.rev) {
-          (None, None, None, None) => Reference::Default,
-          (Some(v), None, None, None) => {
-            if minimum(&v).is_none() {
-              return Err(invalid(&format!(
-                "`version = \"{v}\"` isn't a version: write one such as \"1\", \"1.2\" or \"1.2.3\""
-              )));
-            }
-            Reference::Version(v)
-          }
-          (None, Some(t), None, None) => Reference::Tag(t),
-          (None, None, Some(b), None) => Reference::Branch(b),
-          (None, None, None, Some(r)) => Reference::Rev(r),
-          _ => return Err(invalid("give one of `version`, `tag`, `branch` and `rev`")),
-        };
-        Source::Git { url, reference }
-      }
-      (Some(_), Some(_)) => return Err(invalid("give `path` or `git`, not both")),
-      (None, None) => return Err(invalid("give `path = \"...\"` or `git = \"...\"`")),
-    };
-    out.push(Dependency {
-      name: name.clone(),
-      source,
-      artifact,
-    });
+      out.push(dependency(format!("{name}::{package}"), value)?);
+    }
   }
   Ok(out)
+}
+
+/// The dependency `name`, which `[dependencies]` says is at `value`.
+fn dependency(name: String, value: &toml::Value) -> Result<Dependency, String> {
+  let invalid = |why: &str| format!("Invalid dependency `{name}`: {why}");
+  let spec: Spec = value.clone().try_into().map_err(|e: toml::de::Error| {
+    invalid(&format!(
+      "{} (give `path = \"...\"`, or `git = \"...\"` with `tag`, `branch` or `rev`)",
+      e.message()
+    ))
+  })?;
+  let artifact = match spec.artifact.as_deref() {
+    None => false,
+    Some("js") => true,
+    Some(other) => {
+      return Err(invalid(&format!(
+        "`artifact` is \"js\", for what a project for JavaScript builds to, not {other:?}"
+      )))
+    }
+  };
+  let dir = match &spec.dir {
+    None => PathBuf::new(),
+    Some(dir) => inside_repository(dir).ok_or_else(|| {
+      invalid(&format!(
+        "`dir = \"{dir}\"` isn't a folder inside the repository: write one such as \"text\" or \"packages/text\""
+      ))
+    })?,
+  };
+  let source = match (spec.path, spec.git) {
+    (Some(path), None) => {
+      if spec.dir.is_some() {
+        return Err(invalid(
+          "`dir` is for a `git` dependency: put the folder in `path`",
+        ));
+      }
+      if spec.tag.is_some() || spec.branch.is_some() || spec.rev.is_some() || spec.version.is_some()
+      {
+        return Err(invalid(
+          "`version`, `tag`, `branch` and `rev` are for a `git` dependency",
+        ));
+      }
+      Source::Path(PathBuf::from(path))
+    }
+    (None, Some(url)) => {
+      let reference = match (spec.version, spec.tag, spec.branch, spec.rev) {
+        (None, None, None, None) => Reference::Default,
+        (Some(v), None, None, None) => {
+          if minimum(&v).is_none() {
+            return Err(invalid(&format!(
+              "`version = \"{v}\"` isn't a version: write one such as \"1\", \"1.2\" or \"1.2.3\""
+            )));
+          }
+          Reference::Version(v)
+        }
+        (None, Some(t), None, None) => Reference::Tag(t),
+        (None, None, Some(b), None) => Reference::Branch(b),
+        (None, None, None, Some(r)) => Reference::Rev(r),
+        _ => return Err(invalid("give one of `version`, `tag`, `branch` and `rev`")),
+      };
+      Source::Git {
+        url,
+        reference,
+        dir,
+      }
+    }
+    (Some(_), Some(_)) => return Err(invalid("give `path` or `git`, not both")),
+    (None, None) => return Err(invalid("give `path = \"...\"` or `git = \"...\"`")),
+  };
+  Ok(Dependency {
+    name,
+    source,
+    artifact,
+  })
+}
+
+/// `dir` as a path below a repository's top, if that's what it is.
+fn inside_repository(dir: &str) -> Option<PathBuf> {
+  let mut path = PathBuf::new();
+  for part in Path::new(dir).components() {
+    match part {
+      Component::Normal(part) => path.push(part),
+      Component::CurDir => {}
+      _ => return None,
+    }
+  }
+  (!path.as_os_str().is_empty()).then_some(path)
 }
 
 /// A git dependency pinned to a commit: an entry of `duckstruct.lock`.
@@ -353,6 +424,22 @@ impl Graph {
       .map(PathBuf::as_path)
   }
 
+  /// The names `package` has in the scope `scope`, in full (`acme::text`): none, if `scope`
+  /// isn't one of its scopes.
+  pub fn scope(&self, package: &Path, scope: &str) -> Vec<&str> {
+    let prefix = format!("{scope}::");
+    let mut names: Vec<&str> = self
+      .packages
+      .get(package)
+      .into_iter()
+      .flat_map(|p| p.dependencies.keys())
+      .filter(|name| name.starts_with(&prefix))
+      .map(String::as_str)
+      .collect();
+    names.sort_unstable();
+    names
+  }
+
   /// The folder of the project that `package` calls `name`, if that name is what it builds to
   /// (`artifact = "js"`) rather than its entry.
   pub fn artifact(&self, package: &Path, name: &str) -> Option<&Path> {
@@ -465,6 +552,7 @@ struct Chosen {
   commit: String,
   /// The package that first asked for it, and what it asked for, for a conflict's message.
   by: String,
+  name: String,
   asked: Reference,
 }
 
@@ -499,15 +587,23 @@ fn settle(
   // A version tag asked for by one package can be raised by another's: then it all starts
   // again with the higher one. Each round raises one, so this ends.
   let mut raised: HashMap<String, Reference> = HashMap::new();
-  for _ in 0..64 {
-    match walk(top, projects, fetching, unlock, locked, &raised)? {
+  // A repository's packages share its commit, so naming one to `ds update` moves them all.
+  // Which repositories that is comes out as the packages are reached.
+  let mut moving = HashSet::new();
+  loop {
+    match walk(top, projects, fetching, unlock, locked, &raised, &moving)? {
       Walked::Done(graph, used) => return Ok((graph, used)),
       Walked::Raise(url, reference) => {
-        raised.insert(url, reference);
+        // (Each repository can only be raised so often.)
+        if raised.insert(url, reference.clone()) == Some(reference) {
+          return Err("Dependencies' versions didn't settle".to_string());
+        }
+      }
+      Walked::Move(url) => {
+        moving.insert(url);
       }
     }
   }
-  Err("Dependencies' versions didn't settle".to_string())
 }
 
 /// Whether two lockfiles' packages are the same, in whatever order.
@@ -525,6 +621,8 @@ enum Walked {
   Done(Graph, Vec<Locked>),
   /// Start again, with this repository at this version tag.
   Raise(String, Reference),
+  /// Start again, asking this repository again.
+  Move(String),
 }
 
 fn walk(
@@ -534,6 +632,7 @@ fn walk(
   unlock: &Unlock,
   locked: &[Locked],
   raised: &HashMap<String, Reference>,
+  moving: &HashSet<String>,
 ) -> Result<Walked, String> {
   let mut graph = Graph {
     top: top.to_path_buf(),
@@ -581,9 +680,35 @@ fn walk(
           }
           found
         }
-        Source::Git { url, reference } => {
+        Source::Git {
+          url,
+          reference,
+          dir: folder,
+        } => {
+          if let Unlock::Names(names) = unlock {
+            // A name, or a scope's, for all of its packages.
+            let named = names.iter().any(|n| {
+              dep.name == *n
+                || dep
+                  .name
+                  .strip_prefix(n.as_str())
+                  .is_some_and(|rest| rest.starts_with("::"))
+            });
+            if named && !moving.contains(url) {
+              return Ok(Walked::Move(url.clone()));
+            }
+          }
           let asked = reference;
-          let mut reference = raised.get(url).unwrap_or(reference).clone();
+          // (What another package raised it to, for one asking for less of that major version.)
+          let mut reference = match (version_of(reference), raised.get(url)) {
+            (Some(want), Some(higher))
+              if version_of(higher).is_some_and(|have| have.0 == want.0 && have >= want) =>
+            {
+              higher
+            }
+            _ => reference,
+          }
+          .clone();
           let commit = match chosen.get(url) {
             Some(c) if c.reference == reference => c.commit.clone(),
             Some(c) => match (version_of(&c.reference), version_of(&reference)) {
@@ -596,17 +721,21 @@ fn walk(
                 return Ok(Walked::Raise(url.clone(), reference.clone()));
               }
               _ => {
+                let who = match c.by == label {
+                  true => format!("`{}` and `{}`, of {label},", c.name, dep.name),
+                  false => format!("{} and {label}", c.by),
+                };
                 return Err(format!(
-                  "{} and {label} both depend on {url}, but on different commits: {} for one, {} for the other. They must ask for the same one, or for versions of one major version",
-                  c.by, c.asked, asked
-                ))
+                  "{who} both depend on {url}, but on different commits: {} for one, {} for the other. They must ask for the same one, or for versions of one major version",
+                  c.asked, asked
+                ));
               }
             },
             None => {
               let unlocked = match unlock {
                 Unlock::None => false,
                 Unlock::All => true,
-                Unlock::Names(names) => names.contains(&dep.name),
+                Unlock::Names(_) => moving.contains(url),
               };
               // What's locked for this reference; or for a version tag, a higher one of
               // the same major version, which another package raised it to.
@@ -647,27 +776,36 @@ fn walk(
             reference,
             commit: commit.clone(),
             by: label.clone(),
+            name: dep.name.clone(),
             asked: asked.clone(),
           });
-          let dir = checkout_dir(url, &commit)?;
-          if !dir.is_dir() {
+          let checkout = checkout_dir(url, &commit)?;
+          if !checkout.is_dir() {
             if !fetching {
               return Err(format!(
                 "{label}: dependency `{}` ({url}) isn't fetched: run `ds fetch`",
                 dep.name
               ));
             }
-            git_checkout(url, &commit, &dir)
+            git_checkout(url, &commit, &checkout)
               .map_err(|e| format!("{label}: dependency `{}`: {e}", dep.name))?;
           }
-          if !dir.join(manifest::MANIFEST_FILENAME).is_file() {
+          let package = checkout.join(folder);
+          let where_ = match folder.as_os_str().is_empty() {
+            true => "at the top of its repository".to_string(),
+            false => format!("in `{}` of its repository", folder.display()),
+          };
+          // (A link in the repository can't lead out of it.)
+          if !package.join(manifest::MANIFEST_FILENAME).is_file()
+            || !absolute(&package).starts_with(absolute(&checkout))
+          {
             return Err(format!(
-              "{label}: dependency `{}` ({url}) has no {} at the top of its repository",
+              "{label}: dependency `{}` ({url}) has no {} {where_}",
               dep.name,
               manifest::MANIFEST_FILENAME
             ));
           }
-          absolute(&dir)
+          absolute(&package)
         }
       };
       if dep.artifact {
@@ -948,7 +1086,8 @@ latest = { git = "https://example.com/l.git" }
       find("text"),
       Source::Git {
         url: "https://example.com/text.git".into(),
-        reference: Reference::Tag("v1.2.0".into())
+        reference: Reference::Tag("v1.2.0".into()),
+        dir: PathBuf::new(),
       }
     );
     assert!(matches!(
@@ -999,13 +1138,48 @@ latest = { git = "https://example.com/l.git" }
   }
 
   #[test]
+  fn scopes_and_folders_are_read() {
+    let m = manifest(
+      r#"
+[dependencies]
+acme.text = { git = "y", dir = "./packages/text" }
+acme.http = { path = "h" }
+plain = { path = "p" }
+"#,
+    );
+    let deps = dependencies(&m).unwrap();
+    let names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["acme::http", "acme::text", "plain"]);
+    assert_eq!(
+      deps[1].source,
+      Source::Git {
+        url: "y".into(),
+        reference: Reference::Default,
+        dir: PathBuf::from("packages/text"),
+      }
+    );
+    let err = |text: &str| dependencies(&manifest(text)).unwrap_err();
+    assert!(err("[dependencies]\njson.a = { path = \"x\" }").contains("standard library"));
+    assert!(err("[dependencies]\nacme.root = { path = \"x\" }").contains("`root`"));
+    assert!(err("[dependencies]\na.b.c = { path = \"x\" }").contains("`a.b` must be a dependency"));
+    assert!(err("[dependencies]\na = { path = \"x\", dir = \"d\" }").contains("is for a `git`"));
+    for dir in ["..", "/x", "."] {
+      let said = err(&format!(
+        "[dependencies]\na = {{ git = \"y\", dir = \"{dir}\" }}"
+      ));
+      assert!(said.contains("inside the repository"), "{}", said);
+    }
+  }
+
+  #[test]
   fn versions_are_read() {
     let m = manifest("[dependencies]\na = { git = \"y\", version = \"1.2\" }");
     assert_eq!(
       dependencies(&m).unwrap()[0].source,
       Source::Git {
         url: "y".into(),
-        reference: Reference::Version("1.2".into())
+        reference: Reference::Version("1.2".into()),
+        dir: PathBuf::new(),
       }
     );
     assert_eq!(minimum("1"), Some((1, 0, 0)));

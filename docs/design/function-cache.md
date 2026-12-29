@@ -63,7 +63,7 @@ a unit's text decides its code, so the cache outlives a rebuild of `ds`. `format
 - `pieces.rs`: what a small module is cut into. `units.rs`: which functions are in which unit.
 - `llvm_functions_are_compiled_once` (codegen): a second build writes no object, and a
   changed function only its own.
-- `programs_llvm_dev` (`tests/programs.rs`): every program of `tests/programs` built
+- `programs_llvm_dev` (`tests/programs.rs`): a few programs of `tests/programs` (all with `DS_ALL_PROGRAMS=1`) built
   this way, sharing one cache, prints what its `.out` says.
 
 ## Left to do

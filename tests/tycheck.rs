@@ -5,10 +5,18 @@ use diagnostics as diag_emit;
 use parser::parse;
 use tycheck::{typed_hir::Ty, TyCheck};
 
+/// A checker that also checks, each time a closure captures its scope, that the scope was flattened
+/// right (`DS_CHECK_SCOPES`). Every test here makes its checker with this.
+fn checker(hir: hir::Database) -> TyCheck {
+  static ASK: std::sync::Once = std::sync::Once::new();
+  ASK.call_once(|| std::env::set_var("DS_CHECK_SCOPES", "1"));
+  TyCheck::new(hir)
+}
+
 pub fn tycheck(code: &str) -> TyCheck {
   let root = Root::cast(parse(code).syntax()).unwrap();
   let hir = hir::lower(root);
-  let mut tycheck = TyCheck::new(hir);
+  let mut tycheck = crate::checker(hir);
   tycheck.infer();
   tycheck
 }
@@ -628,7 +636,7 @@ mod expressions {
   fn a_name_keeps_its_value() {
     let code = "let a = 1\nlet b = a\na = 2\nb";
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut t = TyCheck::new(hir::lower(root));
+    let mut t = crate::checker(hir::lower(root));
     t.infer_with_modules(None, None, None, None);
     let codes: Vec<_> = t.diagnostics.items().iter().map(|d| &d.code).collect();
     assert_eq!(codes, ["type::assign"]);
@@ -655,7 +663,7 @@ mod loops {
                 let b = while true |0| |n| if n > 3 { break \"done\" } else { n + 1 }\n\
                 let c = while n < 9 |0| |n| if n > 3 { break \"done\" } else { n + 1 }";
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut checked = TyCheck::new(hir::lower(root));
+    let mut checked = crate::checker(hir::lower(root));
     checked.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     // (Pushed onto what has no elements yet, which may be any: any number.)
     expect_type_for_definition(&checked, "a", Ty::array_of(Ty::number()));
@@ -1096,7 +1104,7 @@ mod typecheck_diagnostics {
     let dep_code = "pub f hello() = 1";
     let root_dep = Root::cast(parse(dep_code).syntax()).unwrap();
     let hir_dep = hir::lower(root_dep);
-    let mut dep_tc = TyCheck::new(hir_dep);
+    let mut dep_tc = crate::checker(hir_dep);
     dep_tc.infer();
 
     let entry_code = "hello()";
@@ -1105,7 +1113,7 @@ mod typecheck_diagnostics {
     let mut map = ModuleMap::default();
     map.insert("helper".to_string(), &dep_tc);
 
-    let mut entry_tc = TyCheck::new(hir_entry);
+    let mut entry_tc = crate::checker(hir_entry);
     entry_tc.infer_with_modules(Some(&map), None, None, None);
 
     let err = entry_tc.diagnostics.errors().next().unwrap();
@@ -1175,7 +1183,7 @@ mod typecheck_diagnostics {
     ";
     let dep_root = Root::cast(parse(dep_code).syntax()).unwrap();
     let dep_hir = hir::lower(dep_root);
-    let mut dep_tc = TyCheck::new(dep_hir);
+    let mut dep_tc = crate::checker(dep_hir);
     dep_tc.infer();
 
     let entry_code_missing_use = "
@@ -1185,7 +1193,7 @@ mod typecheck_diagnostics {
     ";
     let entry_root_missing_use = Root::cast(parse(entry_code_missing_use).syntax()).unwrap();
     let entry_hir_missing_use = hir::lower(entry_root_missing_use);
-    let mut entry_tc_missing_use = TyCheck::new(entry_hir_missing_use);
+    let mut entry_tc_missing_use = crate::checker(entry_hir_missing_use);
     let mut map = ModuleMap::default();
     map.insert("helper".to_string(), &dep_tc);
     entry_tc_missing_use.infer_with_modules(Some(&map), None, None, None);
@@ -1205,7 +1213,7 @@ mod typecheck_diagnostics {
     ";
     let entry_root_with_use = Root::cast(parse(entry_code_with_use).syntax()).unwrap();
     let entry_hir_with_use = hir::lower(entry_root_with_use);
-    let mut entry_tc_with_use = TyCheck::new(entry_hir_with_use);
+    let mut entry_tc_with_use = crate::checker(entry_hir_with_use);
     entry_tc_with_use.infer_with_modules(Some(&map), None, None, None);
     assert!(
       !entry_tc_with_use.diagnostics.has_errors(),
@@ -1228,7 +1236,7 @@ mod recursion {
     // `rest.push(...)` doesn't make `rest` an object with only `push`: it may be an array.
     let code = "f grow(n: number, acc: [number]) = if n == 0 { acc } else { let rest = grow(n - 1, acc.push(n)); rest.push(rest.length()) }\nlet r = grow(3, []).length()";
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut checked = TyCheck::new(hir::lower(root));
+    let mut checked = crate::checker(hir::lower(root));
     checked.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     expect_type_for_definition(&checked, "r", Ty::i32_value(6));
   }
@@ -2139,7 +2147,7 @@ mod array_element_types {
   /// Type-check `code` with the built-in array methods (`.push`, `.length()`).
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -2356,7 +2364,7 @@ mod union_types {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -2449,7 +2457,7 @@ mod fold_types {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -2871,7 +2879,7 @@ mod trait_types {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -3051,7 +3059,7 @@ mod narrowing {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -3167,7 +3175,7 @@ mod matching {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -3338,7 +3346,7 @@ mod operand_rules {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     // With `print` and the other built-ins, as the compiler gives a JavaScript program.
     use duckstruct_std::{external_signatures_for_backend, globals_for_backend, Backend};
     tycheck.infer_with_modules(
@@ -3482,7 +3490,7 @@ mod required_fields {
 
   fn errors(code: &str) -> Vec<String> {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
       .diagnostics
@@ -3516,7 +3524,7 @@ mod later_functions {
 
   fn errors(code: &str) -> Vec<String> {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
       .diagnostics
@@ -3586,7 +3594,7 @@ mod match_patterns {
 
   fn check(code: &str) -> (Vec<String>, Vec<String>) {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     let of = |errors: bool| {
       tycheck
@@ -3697,7 +3705,7 @@ mod string_methods {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -3761,7 +3769,7 @@ mod match_literals {
 
   fn check(code: &str) -> (Vec<String>, Vec<String>) {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     let of = |errors: bool| {
       tycheck
@@ -3822,7 +3830,7 @@ mod rest_patterns {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -3863,7 +3871,7 @@ mod pattern_literals {
 
   fn warnings(code: &str) -> Vec<String> {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     assert!(!tycheck.diagnostics.has_errors());
     tycheck
@@ -3889,7 +3897,7 @@ mod tasks {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -3953,7 +3961,7 @@ mod enums {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -3987,7 +3995,7 @@ mod generics {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -4035,7 +4043,7 @@ mod generic_functions {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -4143,7 +4151,7 @@ mod task_types {
         .syntax(),
     )
     .unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     assert!(!tycheck.diagnostics.has_errors());
     assert_eq!(
@@ -4158,7 +4166,7 @@ mod try_operator {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -4259,7 +4267,7 @@ mod statement_order {
         .syntax(),
     )
     .unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     let kinds: Vec<&str> = tycheck
       .ty_db
@@ -4295,7 +4303,7 @@ mod async_calls {
         .syntax(),
     )
     .unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     assert!(
       !tycheck.diagnostics.has_errors(),
@@ -4318,7 +4326,7 @@ mod nested_coverage {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -4434,7 +4442,7 @@ mod field_methods {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -4478,7 +4486,7 @@ mod declared_type_arguments {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -4517,7 +4525,7 @@ mod loop_break {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -4638,7 +4646,7 @@ mod array_search {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -5005,7 +5013,7 @@ mod own_error {
 
   fn errors_of(code: &str) -> Vec<String> {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut t = TyCheck::new(hir::lower(root));
+    let mut t = crate::checker(hir::lower(root));
     t.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     t.diagnostics
       .items()
@@ -5056,7 +5064,7 @@ mod guards {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -5174,7 +5182,7 @@ mod declared_arrays {
 
   fn errors(code: &str) -> Vec<String> {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     let label = |d: &diagnostics::Diagnostic| {
       let label = d.label.clone();
@@ -5431,7 +5439,7 @@ mod declared_arrays {
   fn known_values_still_fold() {
     let value = |code: &str| {
       let root = Root::cast(parse(code).syntax()).unwrap();
-      let mut tycheck = TyCheck::new(hir::lower(root));
+      let mut tycheck = crate::checker(hir::lower(root));
       tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
       let value = tycheck.ty_db.definition("x").expect("x").value();
       tycheck.ty_db.expr(value).ty().to_string()
@@ -5454,7 +5462,7 @@ mod known_arrays {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -5511,7 +5519,7 @@ mod known_arrays {
       "f show(n) = for x in [n, \"a\", true] print(x == \"a\")\nshow(1)",
     ] {
       let root = Root::cast(parse(code).syntax()).unwrap();
-      let mut t = TyCheck::new(hir::lower(root));
+      let mut t = crate::checker(hir::lower(root));
       t.infer_with_modules(
         None,
         Some(&duckstruct_std::globals_for_backend(
@@ -5532,7 +5540,7 @@ mod for_patterns {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -5591,7 +5599,7 @@ mod maps {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -5765,7 +5773,7 @@ mod indexing {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -5861,7 +5869,7 @@ mod ranges {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -5923,7 +5931,7 @@ mod interpolation {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -5985,7 +5993,7 @@ mod infinity {
   fn infinity_and_nan_display_as_javascript_writes_them() {
     let root =
       Root::cast(parse("let a = 1.0 / 0\nlet b = -1.0 / 0\nlet c = 0.0 / 0").syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer();
     let display = |name: &str| {
       tycheck
@@ -6207,7 +6215,7 @@ mod struct_bases {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -6365,7 +6373,7 @@ mod declared_results_at_calls {
 
   fn messages(code: &str) -> Vec<String> {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     let all = tycheck.diagnostics.items().iter();
     all.map(|e| e.message().to_string()).collect()
@@ -6474,7 +6482,7 @@ mod opaque_structs {
     };
     let (db, problems) = hir::link(root(program), &hir::Imports::default(), vec![module]);
     assert!(problems.is_empty(), "{:?}", problems);
-    let mut tycheck = TyCheck::new(db);
+    let mut tycheck = crate::checker(db);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
       .diagnostics
@@ -6574,7 +6582,7 @@ mod opaque_structs {
   /// Its own module, the program here, makes one and reads it.
   #[test]
   fn a_program_can_declare_one() {
-    let mut tycheck = TyCheck::new(hir::lower(root(
+    let mut tycheck = crate::checker(hir::lower(root(
       "opaque struct S { n: number }\nlet s = S { n: 1 }\nlet n = s.n",
     )));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
@@ -6856,7 +6864,7 @@ mod bitwise {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -7201,7 +7209,7 @@ mod sequence_operators {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -7282,7 +7290,7 @@ mod sets {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -7342,7 +7350,7 @@ mod unsound_cases {
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
-    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut tycheck = crate::checker(hir::lower(root));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     tycheck
   }
@@ -7551,7 +7559,7 @@ mod learned_methods {
       code
     );
     let root = Root::cast(parse(&code).syntax()).unwrap();
-    let mut t = TyCheck::new(hir::lower(root));
+    let mut t = crate::checker(hir::lower(root));
     t.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     t.diagnostics
       .errors()

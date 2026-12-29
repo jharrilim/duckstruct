@@ -553,3 +553,130 @@ fn locked_and_offline() {
   let out = ds(&project, &cache, &["run", "--target", target, "--locked"]);
   assert_eq!(text(&out.stdout), "v1.1.0: duck\n", "{}", text(&out.stderr));
 }
+
+/// A repository at `dir` of two packages, `core` and `text`, the second using the first by its
+/// path, each with a `util` of its own, tagged `v1.0.0`.
+fn packages(dir: &Path) -> PathBuf {
+  std::fs::create_dir_all(dir).unwrap();
+  git(dir, &["init", "-q", "-b", "main"]);
+  write(
+    dir,
+    &[
+      ("core/duckstruct.toml", "entrypoint = \"src/lib.ds\"\n"),
+      (
+        "core/src/lib.ds",
+        "use util::{ tag }\npub f core(s: string) = tag(s)\n",
+      ),
+      ("core/src/util.ds", "pub f tag(s: string) = \"core \" + s\n"),
+      (
+        "text/duckstruct.toml",
+        "entrypoint = \"src/lib.ds\"\n\n[dependencies]\nacme.core = { path = \"../core\" }\n",
+      ),
+      (
+        "text/src/lib.ds",
+        "use acme::core::{ core }\nuse util::{ tag }\npub f wrap(s: string) = tag(core(s))\n",
+      ),
+      ("text/src/util.ds", "pub f tag(s: string) = \"text \" + s\n"),
+    ],
+  );
+  git(dir, &["add", "-A"]);
+  git(dir, &["commit", "-qm", "one"]);
+  git(dir, &["tag", "v1.0.0"]);
+  dir.to_path_buf()
+}
+
+#[test]
+fn scoped_packages_of_one_repository() {
+  if target().is_none() {
+    return;
+  }
+  let tmp = tempfile::tempdir().unwrap();
+  let (root, cache) = (tmp.path(), tmp.path().join("cache"));
+  let repo = packages(&root.join("repo"));
+  let repo = repo.to_str().unwrap();
+  let dir = root.join("app");
+  app(
+    &dir,
+    "",
+    // (A name in a scope can be the standard library's.)
+    "use acme::text::{ wrap }\nuse acme::json\nprint(wrap(\"hi\"))\nprint(json::core(\"x\"))\n",
+  );
+  for (name, folder) in [("acme::text", "text"), ("acme::json", "core")] {
+    let args = [
+      "add",
+      name,
+      "--git",
+      repo,
+      "--dir",
+      folder,
+      "--version",
+      "1",
+    ];
+    let out = ds(&dir, &cache, &args);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+  }
+  assert_eq!(runs(&dir, &cache), "text core hi\ncore x\n");
+  // One commit for the repository.
+  let lock = std::fs::read_to_string(dir.join("duckstruct.lock")).unwrap();
+  assert_eq!(lock.matches("[[package]]").count(), 1, "{}", lock);
+
+  // Updating one package, or the scope, moves the repository on.
+  for name in ["acme::json", "acme"] {
+    let tag = if name == "acme" { "v1.2.0" } else { "v1.1.0" };
+    git(Path::new(repo), &["commit", "-qm", tag, "--allow-empty"]);
+    git(Path::new(repo), &["tag", tag]);
+    let out = ds(&dir, &cache, &["update", name]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let lock = std::fs::read_to_string(dir.join("duckstruct.lock")).unwrap();
+    assert!(lock.contains(tag), "{}: {}", name, lock);
+  }
+
+  write(&dir, &[("src/main.ds", "use acme::nope\n")]);
+  let said = fails(&dir, &cache, &["run"]);
+  assert!(
+    said.contains("`acme` is a scope, with `acme::json`, `acme::text`"),
+    "{}",
+    said
+  );
+  write(
+    &dir,
+    &[("src/main.ds", "use acme::json\nuse json\nprint(1)\n")],
+  );
+  let said = fails(&dir, &cache, &["run"]);
+  assert!(said.contains("would both be `json` here"), "{}", said);
+
+  let said = fails(&dir, &cache, &["add", "acme", "--path", "../x"]);
+  assert!(said.contains("is a scope"), "{}", said);
+  let args = [
+    "add",
+    "acme::x",
+    "--git",
+    repo,
+    "--dir",
+    "none",
+    "--version",
+    "1",
+  ];
+  let said = fails(&dir, &cache, &args);
+  assert!(said.contains("in `none` of its repository"), "{}", said);
+  let args = ["add", "acme::x", "--git", repo, "--dir", "../x"];
+  let said = fails(&dir, &cache, &args);
+  assert!(
+    said.contains("isn't a folder inside the repository"),
+    "{}",
+    said
+  );
+
+  // A tag that another package raises doesn't take the place of a branch a third asks for.
+  let asks = |name: &str, reference: &str| {
+    format!("{name} = {{ git = \"{repo}\", dir = \"core\", {reference} }}\n")
+  };
+  let mixed = [
+    asks("a", "version = \"1.0\""),
+    asks("b", "version = \"1.1\""),
+    asks("c", "branch = \"main\""),
+  ];
+  app(&dir, &mixed.concat(), "print(1)\n");
+  let said = fails(&dir, &cache, &["fetch"]);
+  assert!(said.contains("`a` and `c`, of the project,"), "{}", said);
+}

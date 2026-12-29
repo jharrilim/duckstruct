@@ -55,8 +55,8 @@ pub fn resolve_module_path(
 }
 
 /// The file of the module `module_name` that a `use` in the file at `current_file` names,
-/// with the project's dependencies (`graph`): in a dependency, when its first part names one
-/// of those of the file's package, else as [`resolve_module_path`] finds it, with `root::`
+/// with the project's dependencies (`graph`): in a dependency, when its first part (or first
+/// two, for one in a scope) names one of those of the file's package, else as [`resolve_module_path`] finds it, with `root::`
 /// the file's package's folder. A dependency's name means the dependency, even with a file of
 /// that name beside the file.
 pub fn resolve_use(
@@ -70,6 +70,20 @@ pub fn resolve_use(
   if let (Some(graph), Some(package)) = (graph, package) {
     if let Some(dep_root) = graph.dependency(package, parts[0]) {
       return Ok(graph.module_path(dep_root, &parts[1..]));
+    }
+    if parts.len() > 1 {
+      if let Some(dep_root) = graph.dependency(package, &parts[..2].join("::")) {
+        return Ok(graph.module_path(dep_root, &parts[2..]));
+      }
+    }
+    // A scope's name means the scope, so what isn't in it isn't looked for in files.
+    let scope = graph.scope(package, parts[0]);
+    if !scope.is_empty() {
+      return Err(format!(
+        "`{module_name}` isn't a dependency: `{}` is a scope, with `{}`",
+        parts[0],
+        scope.join("`, `")
+      ));
     }
   }
   resolve_module_path(current_file, module_name, package.or(project_root))
@@ -202,12 +216,51 @@ pub fn check_linked(
   tycheck
 }
 
+/// An error for each `use` of a whole module that gives a name an earlier one gave another
+/// module (`use http` and `use acme::http`): `http::get` could only mean one of them.
+fn whole_use_clashes(program: &Root) -> Vec<diagnostics::Diagnostic> {
+  let mut named: HashMap<String, String> = HashMap::new();
+  let mut out = Vec::new();
+  for stmt in program.stmts() {
+    let ast::Stmt::Use(u) = stmt else {
+      continue;
+    };
+    let (true, Some(path)) = (u.is_whole(), u.path()) else {
+      continue;
+    };
+    let (Some(name), path) = (u.module_name(), path.segments().join("::")) else {
+      continue;
+    };
+    let first = named.entry(name.clone()).or_insert_with(|| path.clone());
+    if *first != path {
+      out.push(
+        diagnostics::Diagnostic::error(
+          "module::name_clash",
+          format!("`{first}` and `{path}` would both be `{name}` here"),
+          u.span(),
+        )
+        .with_primary_label(format!("`{name}` is already `{first}`"))
+        .with_help(format!(
+          "import what you need of one of them by name instead: `use {path}::{{ ... }}`"
+        )),
+      );
+    }
+  }
+  out
+}
+
 /// An error for each standard library module the program writes a path into
 /// (`math::pi`) without a `use` of it, at the first such path; and where each such path is.
 /// The module isn't loaded without one, so the path can't name anything.
 fn std_paths_without_use(program: &Root) -> (Vec<diagnostics::Diagnostic>, Vec<syntax::TextRange>) {
   use syntax::SyntaxKind;
-  let used = collect_use_deps(program);
+  // A whole module's `use` gives its last name (`use acme::http` is `http`), which is then what
+  // that name means.
+  let mut used = collect_use_deps(program);
+  used.extend(program.stmts().filter_map(|stmt| match stmt {
+    ast::Stmt::Use(u) if u.is_whole() => u.module_name(),
+    _ => None,
+  }));
   // A program's own item (an enum `time`) is what its name means.
   let own: Vec<String> = program
     .stmts()
@@ -282,6 +335,7 @@ fn check_linked_module(
   tests: hir::Tests,
 ) -> TyCheck {
   let files = program_files(&program, label, modules);
+  let clashes = whole_use_clashes(&program);
   let linked = modules
     .iter()
     .map(|m| hir::Module {
@@ -319,6 +373,9 @@ fn check_linked_module(
     (!externals.is_empty()).then_some(externals.as_slice()),
     Some(duckstruct_std::PRIMITIVE_METHODS),
   );
+  for clash in clashes {
+    tycheck.diagnostics.push(clash);
+  }
   // A module's own imports are its own check's to report.
   for problem in problems {
     if let Some(mut d) = link_problem_diagnostic(&problem) {

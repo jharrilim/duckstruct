@@ -129,6 +129,7 @@ Compile the tests in the docker/test image, then run them in a container with ha
 - `-j, --jobs <n: int = 1>`: test threads inside the container
 - `--build-memory <limit = 4g>`: memory cap for compiling
 - `--llvm`: use the image with LLVM 22 and run the LLVM codegen tests and the `tests/programs` set through the LLVM backend
+- `--all`: with `--llvm`, build every program in each other way too (in parts, incrementally, unoptimized), not just a few, and check how the type checker flattens scopes on all of them. Slow: for releases, and changes to either
 
 ```bash
 set -euo pipefail
@@ -137,6 +138,7 @@ export DUCKSTRUCT_ROOT="$PWD"
 DUCKSTRUCT_TARGET_ID="$(printf '%s' "$PWD" | cksum | cut -d' ' -f1)"
 export DUCKSTRUCT_TARGET_ID
 compose=(docker compose -f docker/test/docker-compose.yml)
+if [[ -n "${runt_all:-}" ]]; then export DS_ALL_PROGRAMS=1 DS_CHECK_SCOPES=1; fi
 
 if [[ -n "${runt_llvm:-}" ]]; then
   export WITH_LLVM=1

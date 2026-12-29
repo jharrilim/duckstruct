@@ -192,14 +192,64 @@ use text::{ wrap }
   - `branch`: that branch, as it was when first fetched, until `ds update`.
   - `rev`: a commit, all of its hash or the start of it.
 
-  With none, it's the repository's default branch. The repository must have a
-  `duckstruct.toml` at its top.
+  With none, it's the repository's default branch. The package is the repository's
+  top, or the folder [`dir`](#several-packages-in-one-repository) names, and has a `duckstruct.toml`.
 
 A release is a version tag in the repository: there's no registry to publish to.
 
 - **`artifact = "js"`**, beside any of those, is for a project that's a web page. Then the name alone
   (`use web`) is what the project is built to, for a server to send: see
   [Workspaces](../workspaces/#a-page-in-its-server).
+
+### Scopes
+
+Names can be grouped, such as by who publishes the packages. `acme.text` in `[dependencies]` is
+`text` in the scope `acme`, and `use` writes it with `::`:
+
+```toml
+[dependencies]
+acme.text = { git = "https://github.com/acme/packages.git", dir = "text", version = "1.0" }
+acme.http = { git = "https://github.com/acme/packages.git", dir = "http", version = "1.0" }
+```
+
+```duckstruct nocheck
+use acme::text::{ wrap }
+use acme::http                       // then `http::get(...)`
+use acme::text::layout::{ columns }  // layout.ds, beside the package's entrypoint
+```
+
+- The scope, like any name, is the project's to choose. It's not registered anywhere.
+- A scope isn't a package: `use acme` is an error, as is a name it doesn't have.
+- A name in a scope can be a builtin module's: `acme::http` and `http` are different modules.
+  Using both whole (`use http` and `use acme::http`) is an error, as each would be `http`:
+  import what you need of one by name.
+
+### Several packages in one repository
+
+`dir` says which folder of a git repository a package is in. Each such folder has a
+`duckstruct.toml` of its own, and the repository needs none at its top:
+
+```text
+packages/
+  core/duckstruct.toml
+  core/src/lib.ds
+  text/duckstruct.toml
+  text/src/lib.ds
+```
+
+A package uses another of the same repository by its `path`, so both are from the same commit:
+
+```toml
+# text/duckstruct.toml
+entrypoint = "src/lib.ds"
+
+[dependencies]
+acme.core = { path = "../core" }
+```
+
+A project that uses several of them gets one commit of the repository. Its version tags are
+the whole repository's, so a new tag is a new release of all of its packages, and
+`ds update acme::text` moves all of them.
 
 `ds add` writes one in and fetches it:
 
@@ -209,6 +259,10 @@ ds add shapes --path ../shapes
 
 ```bash
 ds add text --git https://github.com/someone/text.git --version 1.2
+```
+
+```bash
+ds add acme::text --git https://github.com/acme/packages.git --dir text --version 1.0
 ```
 
 ### Fetching and `duckstruct.lock`
