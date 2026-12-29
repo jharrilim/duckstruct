@@ -125,7 +125,7 @@ fn json_has_every_sample() {
     (&"a.ds".into(), &"adds \"one\"".into())
   );
   assert_eq!(timed["ns"].as_array().unwrap().len(), 50, "{text}");
-  assert!(timed["rounds"].as_f64().unwrap() > 1000.0, "{}", text);
+  assert!(timed["rounds"].as_u64().unwrap() > 1000, "{}", text);
   assert_eq!(said["failed"][0]["name"], "stops");
   assert!(said["failed"][0]["output"]
     .as_str()

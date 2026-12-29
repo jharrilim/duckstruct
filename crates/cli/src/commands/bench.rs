@@ -33,7 +33,7 @@ pub struct Options {
 struct Timed {
   name: String,
   /// How many rounds each sample is of.
-  rounds: f64,
+  rounds: u64,
   /// How long a round took in each sample, in ns.
   samples: Vec<f64>,
 }
@@ -190,16 +190,16 @@ fn follow(timing: &mut Option<Timed>, event: &str) -> Option<Timed> {
       let name = rest.split_once(' ').map_or("", |(_, name)| name);
       *timing = Some(Timed {
         name: name.to_string(),
-        rounds: 0.0,
+        rounds: 0,
         samples: Vec::new(),
       });
     }
     "sample" => {
       let (rounds, ms) = rest.split_once(' ')?;
-      let (rounds, ms): (f64, f64) = (rounds.parse().ok()?, ms.parse().ok()?);
+      let (rounds, ms): (u64, f64) = (rounds.parse().ok()?, ms.parse().ok()?);
       let timed = timing.as_mut()?;
       timed.rounds = rounds;
-      timed.samples.push(ms * 1e6 / rounds);
+      timed.samples.push(ms * 1e6 / rounds as f64);
     }
     "end" => return timing.take().filter(|timed| !timed.samples.is_empty()),
     _ => {}
@@ -307,7 +307,7 @@ mod tests {
     }
     let timed = follow(&mut timing, "end").unwrap();
     assert_eq!(timed.name, "g > two words");
-    assert_eq!((timed.rounds, timed.samples), (4.0, vec![500.0, 1000.0]));
+    assert_eq!((timed.rounds, timed.samples), (4, vec![500.0, 1000.0]));
     // A group's own end, which has none.
     assert!(follow(&mut timing, "end").is_none());
   }
