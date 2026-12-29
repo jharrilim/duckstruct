@@ -134,3 +134,9 @@ pub struct StructField {
   /// The name of the function that gives its default, defined next to the struct.
   pub default: Option<String>,
 }
+
+/// Whether `fields` are a tuple struct's, `struct Meters(f64)`, which have no names: they go by
+/// their positions, `0`, `1`, ..., which no field with a name can be called.
+pub fn are_positional(fields: &[StructField]) -> bool {
+  fields.first().is_some_and(|f| f.name == "0")
+}

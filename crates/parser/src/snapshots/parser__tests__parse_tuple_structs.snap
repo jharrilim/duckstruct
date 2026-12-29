@@ -1,0 +1,163 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "pub struct Meters(f64)\nenum Out<T> { Good(T), Two(T, [string],), Bad }\nlet Meters(x) = m\nf g(Meters(a), b) = match a { Out::Good(Meters(0)) => b }\nfor units::Meters(m) in ms { m }"
+---
+Root@0..179
+  StructStatement@0..23
+    Pub@0..3 "pub"
+    Whitespace@3..4 " "
+    Struct@4..10 "struct"
+    Whitespace@10..11 " "
+    Identifier@11..17 "Meters"
+    LeftParenthesis@17..18 "("
+    StructField@18..21
+      NamedType@18..21
+        Identifier@18..21 "f64"
+    RightParenthesis@21..22 ")"
+    Whitespace@22..23 "\n"
+  EnumStatement@23..71
+    Enum@23..27 "enum"
+    Whitespace@27..28 " "
+    Identifier@28..31 "Out"
+    TypeParams@31..35
+      LessThan@31..32 "<"
+      TypeParam@32..33
+        Identifier@32..33 "T"
+      GreaterThan@33..34 ">"
+      Whitespace@34..35 " "
+    LeftBrace@35..36 "{"
+    Whitespace@36..37 " "
+    EnumVariant@37..44
+      Identifier@37..41 "Good"
+      LeftParenthesis@41..42 "("
+      StructField@42..43
+        NamedType@42..43
+          Identifier@42..43 "T"
+      RightParenthesis@43..44 ")"
+    Comma@44..45 ","
+    Whitespace@45..46 " "
+    EnumVariant@46..63
+      Identifier@46..49 "Two"
+      LeftParenthesis@49..50 "("
+      StructField@50..51
+        NamedType@50..51
+          Identifier@50..51 "T"
+      Comma@51..52 ","
+      Whitespace@52..53 " "
+      StructField@53..61
+        ArrayType@53..61
+          LeftBracket@53..54 "["
+          NamedType@54..60
+            Identifier@54..60 "string"
+          RightBracket@60..61 "]"
+      Comma@61..62 ","
+      RightParenthesis@62..63 ")"
+    Comma@63..64 ","
+    Whitespace@64..65 " "
+    EnumVariant@65..69
+      Identifier@65..68 "Bad"
+      Whitespace@68..69 " "
+    RightBrace@69..70 "}"
+    Whitespace@70..71 "\n"
+  LetStatement@71..89
+    Let@71..74 "let"
+    Whitespace@74..75 " "
+    MatchPattern@75..85
+      NamedType@75..81
+        Identifier@75..81 "Meters"
+      TuplePattern@81..85
+        LeftParenthesis@81..82 "("
+        Identifier@82..83 "x"
+        RightParenthesis@83..84 ")"
+        Whitespace@84..85 " "
+    Equals@85..86 "="
+    Whitespace@86..87 " "
+    VariableReference@87..89
+      Identifier@87..88 "m"
+      Whitespace@88..89 "\n"
+  NamedFunctionExpression@89..147
+    Function@89..90 "f"
+    Whitespace@90..91 " "
+    Identifier@91..92 "g"
+    ArgumentList@92..107
+      LeftParenthesis@92..93 "("
+      TypedPattern@93..102
+        NamedType@93..99
+          Identifier@93..99 "Meters"
+        TuplePattern@99..102
+          LeftParenthesis@99..100 "("
+          Identifier@100..101 "a"
+          RightParenthesis@101..102 ")"
+      Comma@102..103 ","
+      Whitespace@103..104 " "
+      VariableReference@104..105
+        Identifier@104..105 "b"
+      RightParenthesis@105..106 ")"
+      Whitespace@106..107 " "
+    Equals@107..108 "="
+    Whitespace@108..109 " "
+    MatchExpression@109..147
+      Match@109..114 "match"
+      Whitespace@114..115 " "
+      MatchSubject@115..117
+        VariableReference@115..117
+          Identifier@115..116 "a"
+          Whitespace@116..117 " "
+      LeftBrace@117..118 "{"
+      Whitespace@118..119 " "
+      MatchCase@119..145
+        MatchPattern@119..140
+          NamedType@119..128
+            Identifier@119..122 "Out"
+            DoubleColon@122..124 "::"
+            Identifier@124..128 "Good"
+          TuplePattern@128..140
+            LeftParenthesis@128..129 "("
+            TypedPattern@129..138
+              NamedType@129..135
+                Identifier@129..135 "Meters"
+              TuplePattern@135..138
+                LeftParenthesis@135..136 "("
+                LiteralPattern@136..137
+                  Number@136..137
+                    Number@136..137 "0"
+                RightParenthesis@137..138 ")"
+            RightParenthesis@138..139 ")"
+            Whitespace@139..140 " "
+        FatArrow@140..142 "=>"
+        Whitespace@142..143 " "
+        VariableReference@143..145
+          Identifier@143..144 "b"
+          Whitespace@144..145 " "
+      RightBrace@145..146 "}"
+      Whitespace@146..147 "\n"
+  ForExpression@147..179
+    For@147..150 "for"
+    Whitespace@150..151 " "
+    ForPattern@151..168
+      TypedPattern@151..168
+        NamedType@151..164
+          Identifier@151..156 "units"
+          DoubleColon@156..158 "::"
+          Identifier@158..164 "Meters"
+        TuplePattern@164..168
+          LeftParenthesis@164..165 "("
+          Identifier@165..166 "m"
+          RightParenthesis@166..167 ")"
+          Whitespace@167..168 " "
+    ForInExpression@168..174
+      In@168..170 "in"
+      Whitespace@170..171 " "
+      VariableReference@171..174
+        Identifier@171..173 "ms"
+        Whitespace@173..174 " "
+    ForBody@174..179
+      BlockExpression@174..179
+        LeftBrace@174..175 "{"
+        Whitespace@175..176 " "
+        VariableReference@176..178
+          Identifier@176..177 "m"
+          Whitespace@177..178 " "
+        RightBrace@178..179 "}"

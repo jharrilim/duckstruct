@@ -1388,6 +1388,10 @@ impl Renamer<'_> {
         }
       }
       Expr::TupleShape { read, .. } => self.expr(db, *read),
+      Expr::KnownAs { read, ty, .. } => {
+        self.ty(ty);
+        self.expr(db, *read);
+      }
       Expr::Map { entries, .. } => {
         for (key, value) in entries {
           self.expr(db, *key);

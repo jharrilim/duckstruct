@@ -11,7 +11,7 @@ use data_structures::FxHashMap;
 
 use crate::decode::{Decoders, StructInfo};
 use crate::link::own_name;
-use crate::ty::{StructField, TypeExpr};
+use crate::ty::{are_positional, StructField, TypeExpr};
 
 /// The method a struct is read from a row with.
 pub(crate) const METHOD: &str = "from_row";
@@ -139,6 +139,9 @@ fn reads(db: &[StructInfo], option: &str, name: &str) -> Result<Vec<(String, Str
   }
   if fields.is_empty() {
     return Err(format!("`{}` has no fields to read", own));
+  }
+  if are_positional(fields) {
+    return Err(format!("`{}`'s fields have no names, as columns do", own));
   }
   fields
     .iter()

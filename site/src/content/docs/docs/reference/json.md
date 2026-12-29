@@ -485,7 +485,8 @@ place in `path` and an `at` of -1: `expected a number at points[2].x`, or
 | `Map<string, T>` | An object with any keys, each with a `T`. A repeated key has its last value |
 | `Set<T>` | An array of `T`s. A repeated element is in the set once |
 | A struct, or `{ x: T, ... }` | An object with those fields; any others are ignored |
-| An enum | An object whose `"type"` names the variant, with its fields: `{ "type": "Custom", "hex": "#f00" }`. A variant without fields can also be just its name, `"Red"` |
+| A [tuple struct](../../core-types/#fields-without-names) | Its value, if it has one, or an array of exactly as many: `Meters(2.5)` from `2.5`, `Pair("a", 1)` from `["a", 1]` |
+| An enum | An object whose `"type"` names the variant, with its fields: `{ "type": "Custom", "hex": "#f00" }`. Fields without names are in `"value"`, as a tuple struct's are: `{ "type": "Celsius", "value": 20 }`. A variant without fields can also be just its name, `"Red"` |
 | `A \| B` | The first of them the value is |
 
 A field of any other type (a function, a trait, a struct with type parameters, a map whose
@@ -529,10 +530,11 @@ escaped.
 [`Type::decode`](#typedecode) reads it:
 
 - A struct's fields are written in the order it declares them.
+- A [tuple struct](../../core-types/#fields-without-names) is its value, or an array of its values if it has several.
 - `Option::None` is written as `null`.
 - A `Map<string, T>` is an object, with its keys in the order they were added.
 - A [`Set<T>`](../sets/) is an array of its elements, in the order they were added.
-- A variant of an enum is an object with its name in `"type"`, then its fields. An enum
+- A variant of an enum is an object with its name in `"type"`, then its fields, or `"value"` when they have no names. An enum
   whose variants all have no fields, like `Color`, is written as just their names.
 - A value of a union is written as the member it is. So a type whose union has two array
   types, or an object type, can't be written: the value doesn't say which it is. That's

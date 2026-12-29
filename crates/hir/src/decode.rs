@@ -25,7 +25,7 @@ use data_structures::{FxHashMap, FxHashSet};
 
 use crate::link::{own_name, MAP};
 use crate::stable_ids::StableIds;
-use crate::ty::{StructField, TypeExpr};
+use crate::ty::{are_positional, StructField, TypeExpr};
 
 /// A struct (or an enum's variant, `Shape::Circle`) by its name in the linked program:
 /// its type parameters and fields.
@@ -306,6 +306,19 @@ fn def<'a>(db: &'a [StructInfo], name: &str) -> Option<Result<Def<'a>, String>> 
     }
   }
   (!variants.is_empty()).then_some(Ok(Def::Enum(variants)))
+}
+
+/// The field `value` that a variant whose `fields` have no names has in JSON: its value, or an
+/// array of its values.
+fn held(fields: &[StructField]) -> StructField {
+  StructField {
+    name: "value".to_string(),
+    ty: match fields {
+      [one] => one.ty.clone(),
+      _ => TypeExpr::Tuple(fields.iter().map(|f| f.ty.clone()).collect()),
+    },
+    default: None,
+  }
 }
 
 /// Whether a value of the type named `root` can be read from JSON (or written as JSON, if
@@ -663,6 +676,19 @@ impl Gen<'_> {
     if !new {
       return k;
     }
+    let body = self.elements(elements, |made| match made {
+      [one] => format!("({},)", one),
+      _ => format!("({})", made.join(", ")),
+    });
+    self.out += &format!(
+      "\npub f __ds_json_tup{k}(j: Json, at: string): Result<{written}, JsonError> = {body}\n"
+    );
+    k
+  }
+
+  /// The body of a helper reading an array `j` of exactly as many `elements`, giving what
+  /// `make` makes of their names.
+  fn elements(&mut self, elements: &[TypeExpr], make: impl FnOnce(&[String]) -> String) -> String {
     let n = elements.len();
     let mut reads = String::new();
     let mut made = Vec::new();
@@ -671,19 +697,15 @@ impl Gen<'_> {
       reads += &format!("    let __ds_t{i} = ({read})?\n");
       made.push(format!("__ds_t{}", i));
     }
-    let made = match made.as_slice() {
-      [one] => format!("({},)", one),
-      _ => format!("({})", made.join(", ")),
-    };
+    let made = make(&made);
     let what = if n == 1 {
       "1 element".to_string()
     } else {
       format!("{} elements", n)
     };
-    self.out += &format!(
-      "\npub f __ds_json_tup{k}(j: Json, at: string): Result<{written}, JsonError> = match j {{\n  Json::Array {{ items }} => if items.length() == {n} {{\n{reads}    {made}\n  }} else {{ __ds_json_fail(\"expected an array of {what}\", at)? }},\n  _ => __ds_json_fail(\"expected an array\", at)?,\n}}\n"
-    );
-    k
+    format!(
+      "match j {{\n  Json::Array {{ items }} => if items.length() == {n} {{\n{reads}    {made}\n  }} else {{ __ds_json_fail(\"expected an array of {what}\", at)? }},\n  _ => __ds_json_fail(\"expected an array\", at)?,\n}}"
+    )
   }
 
   /// The id of the helper reading an object of the shape `ty`, written if it's new.
@@ -739,6 +761,20 @@ impl Gen<'_> {
       _ => return,
     };
     match def {
+      // A tuple struct is written as its value, or an array of its values.
+      Def::Struct([field]) if are_positional(std::slice::from_ref(field)) => {
+        let read = self.dec(&field.ty.clone(), "j", "at");
+        self.out += &format!(
+          "\npub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = {{\n  let __ds_t0 = ({read})?\n  __ds_jt{k}(__ds_t0)\n}}\n"
+        );
+      }
+      Def::Struct(fields) if are_positional(fields) => {
+        let types: Vec<TypeExpr> = fields.iter().map(|f| f.ty.clone()).collect();
+        let body = self.elements(&types, |made| format!("__ds_jt{k}({})", made.join(", ")));
+        self.out += &format!(
+          "\npub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = {body}\n"
+        );
+      }
       Def::Struct(fields) => {
         let fields = fields.to_vec();
         let (reads, made) = self.fields(&fields);
@@ -764,8 +800,17 @@ impl Gen<'_> {
         // A variant as an object, with its fields.
         let mut by_object = unknown.to_string();
         for (variant, fields) in variants.iter().rev() {
-          let (reads, made) = self.fields(fields);
-          let value = if fields.is_empty() {
+          let (reads, made) = match are_positional(fields) {
+            true => self.fields(&[held(fields)]),
+            false => self.fields(fields),
+          };
+          let value = if are_positional(fields) {
+            let values: Vec<String> = match fields.len() {
+              1 => vec!["__ds_f_value".to_string()],
+              n => (0..n).map(|i| format!("__ds_f_value.{i}")).collect(),
+            };
+            format!("__ds_jt{k}::{variant}({})", values.join(", "))
+          } else if fields.is_empty() {
             format!("__ds_jt{k}::{variant}")
           } else {
             format!("__ds_jt{k}::{variant} {{ {made} }}")
@@ -928,6 +973,25 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
       .collect()
   }
 
+  /// What a tuple struct's values, `named` by position, are written as: the one alone, or an
+  /// array of them.
+  fn held_values(
+    &mut self,
+    types: &[TypeExpr],
+    named: impl Fn(usize) -> String,
+    makes: Makes,
+  ) -> String {
+    if let [ty] = types {
+      return self.enc(ty, &named(0), makes);
+    }
+    let items: Vec<String> = types
+      .iter()
+      .enumerate()
+      .map(|(i, t)| self.enc(t, &named(i), makes))
+      .collect();
+    makes.array(&items)
+  }
+
   /// The encoder of the type named `name`: `__ds_json_to{k}(value)`, which gives a `Json`, or
   /// `__ds_json_wo{k}(value)`, which gives text.
   fn write_encoder(&mut self, name: &str, makes: Makes) {
@@ -937,6 +1001,10 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
       _ => return,
     };
     let body = match def {
+      Def::Struct(fields) if are_positional(fields) => {
+        let types: Vec<TypeExpr> = fields.iter().map(|f| f.ty.clone()).collect();
+        self.held_values(&types, |i| format!("value.{i}"), makes)
+      }
       Def::Struct(fields) => {
         let fields = fields.to_vec();
         let written = self.written_fields(&fields, |f| format!("value.{}", f), makes);
@@ -954,6 +1022,19 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
             continue;
           }
           let mut written = vec![("type".to_string(), makes.name(variant))];
+          if are_positional(fields) {
+            let types: Vec<TypeExpr> = fields.iter().map(|f| f.ty.clone()).collect();
+            let name = |i: usize| format!("__ds_c_{i}");
+            let value = self.held_values(&types, name, makes);
+            written.push(("value".to_string(), value));
+            let binds: Vec<String> = (0..fields.len()).map(name).collect();
+            cases.push(format!(
+              "__ds_jt{k}::{variant}({}) => {}",
+              binds.join(", "),
+              makes.object(&written)
+            ));
+            continue;
+          }
           written.extend(self.written_fields(fields, |f| format!("__ds_c_{}", f), makes));
           let pattern = if fields.is_empty() {
             format!("__ds_jt{k}::{variant}")

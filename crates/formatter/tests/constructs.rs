@@ -481,6 +481,17 @@ fn tuples() {
 }
 
 #[test]
+fn tuple_structs() {
+  check(
+    "pub struct  Meters ( f64 , )\nopaque struct Id<A,B>( A ,B)\nenum Out<T>{ Good( T ),Bad }\nlet Meters( x ) = m\nf g( Pair( a,b ) ) = a",
+    "pub struct Meters(f64)\nopaque struct Id<A, B>(A, B)\nenum Out<T> { Good(T), Bad }\nlet Meters(x) = m\nf g(Pair(a, b)) = a\n",
+  );
+  unchanged(
+    "match o {\n  Out::Good(Meters(n)) => n,\n  Pair(a, (b,)) => b,\n  Out::Bad => 0,\n}\n",
+  );
+}
+
+#[test]
 fn struct_bases() {
   check(
     "let q=P{ ... p,x:1 }\nlet r=P{...g( 1 ),}",

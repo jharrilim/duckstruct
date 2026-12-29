@@ -188,16 +188,24 @@ impl Lowerer<'_, '_> {
       };
       return Ok(Self::word(b, &none));
     }
-    let mut text = Self::word(b, &name.map(|n| format!("{} ", n)).unwrap_or_default());
+    // `Meters(2.5)`, a struct whose fields have no names.
+    let positional = fields[0] == "0";
+    let space = if positional { "" } else { " " };
+    let mut text = Self::word(b, &name.map(|n| format!("{n}{space}")).unwrap_or_default());
     for (i, field) in fields.iter().enumerate() {
-      let before = format!("{}{}: ", if i == 0 { "{ " } else { ", " }, field);
+      let before = match (positional, i) {
+        (true, 0) => "(".to_string(),
+        (true, _) => ", ".to_string(),
+        (false, 0) => format!("{{ {field}: "),
+        (false, _) => format!(", {field}: "),
+      };
       let before = Self::word(b, &before);
       text = b.emit(Kind::Str, Op::Concat(text, before));
       let value = self.read_field(b, v, field)?;
       let value = self.written(b, value)?;
       text = b.emit(Kind::Str, Op::Concat(text, value));
     }
-    let end = Self::word(b, " }");
+    let end = Self::word(b, if positional { ")" } else { " }" });
     Ok(b.emit(Kind::Str, Op::Concat(text, end)))
   }
 

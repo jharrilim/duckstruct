@@ -289,6 +289,10 @@ impl Database {
       }
       Expr::Array { vals, .. } | Expr::Tuple { vals, .. } => exprs.extend(vals),
       Expr::TupleShape { read, .. } => exprs.push(*read),
+      Expr::KnownAs { read, ty, .. } => {
+        type_refs(ty, out);
+        exprs.push(*read);
+      }
       Expr::Map { entries, .. } => {
         for (key, value) in entries {
           exprs.extend([*key, *value]);

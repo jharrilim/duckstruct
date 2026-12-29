@@ -516,7 +516,8 @@ print(w * h)
 print(label + ": " + count)   // ducks: 2
 ```
 
-A tuple pattern names each element, so it has as many parts as the tuple has elements.
+A tuple pattern names each element, so it has as many parts as the tuple has elements. A
+[tuple struct](../core-types/#fields-without-names)'s has its name first: `let Meters(m) = height`.
 
 A function's parameter can be a pattern too, in a named function, a lambda or a method. It can
 have a type and a default, which are for the whole of it:

@@ -574,6 +574,51 @@ const MISTAKES: &[(&str, &str)] = &[
     "match on two values missing a case",
     "f g(a: Option<i32>, b: boolean): string = match (a, b) {\n  (Option::Some { value }, true) => \"x\",\n  (Option::None, _) => \"y\",\n}",
   ),
+  // Tuple structs.
+  (
+    "tuple struct of the wrong type",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet m = Meters(\"no\")\nlet p = Pair(\"a\", \"b\")",
+  ),
+  (
+    "tuple struct with too many values",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet m = Meters(1, 2)",
+  ),
+  (
+    "tuple struct built with braces",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet m = Meters { value: 1 }",
+  ),
+  (
+    "tuple struct's value given by name",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet m = Meters(value=1)",
+  ),
+  (
+    "tuple struct's constructor kept",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet make = Meters\nprint(make(2))",
+  ),
+  (
+    "tuple struct's pattern of another length",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet Meters(a, b) = Meters(1)",
+  ),
+  (
+    "tuple struct's pattern for another struct",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet Pair(a, b) = Meters(1)",
+  ),
+  (
+    "tuple struct's pattern that may not match",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nf g(o: Out) {\n  let Out::Good(n) = o\n  n\n}",
+  ),
+  (
+    "tuple pattern for a struct with named fields",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nstruct P { x: number }\nlet (a) = P { x: 1 }",
+  ),
+  (
+    "variant without its value",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nlet o = Out::Good",
+  ),
+  (
+    "match missing a variant with a value",
+    "struct Meters(f64)\nstruct Pair(string, number)\nenum Out { Good(number), Bad, Odd { n: number } }\nf g(o: Out) = match o { Out::Bad => 0, Out::Odd { n } => n }",
+  ),
   ("tuple key with an array in it", "let m = [(1, [2]): 3]"),
   (
     "map key type that can't be one",
@@ -996,6 +1041,11 @@ fn error_messages() {
 
 /// Syntax mistakes, named, with a program that makes each.
 const SYNTAX_MISTAKES: &[(&str, &str)] = &[
+  ("tuple struct without a type", "struct Unit()\nprint(1)"),
+  (
+    "tuple struct with a named field",
+    "struct Meters(x: number)\nprint(1)",
+  ),
   (
     "`|` between two patterns",
     "match s { S::A { x } | S::B { x } => x, _ => 0 }",

@@ -119,6 +119,12 @@ mod tests {
   }
 
   #[test]
+  fn parse_tuple_structs() {
+    let code = "pub struct Meters(f64)\nenum Out<T> { Good(T), Two(T, [string],), Bad }\nlet Meters(x) = m\nf g(Meters(a), b) = match a { Out::Good(Meters(0)) => b }\nfor units::Meters(m) in ms { m }";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_nested_parentheses() {
     let code = "((((10))))";
     parse_snapshot!(code);

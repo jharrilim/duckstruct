@@ -202,7 +202,7 @@ fn written_declaration(site: &Site) -> Option<String> {
   if let Some(Stmt::StructDef(def)) = Stmt::cast(declaration.clone()) {
     if def.opaque().is_some() {
       // What's in it is its module's own business.
-      return Some(text.split('{').next()?.trim_end().to_string());
+      return Some(text.split(['{', '(']).next()?.trim_end().to_string());
     }
   }
   match declaration.kind() {

@@ -1,0 +1,41 @@
+Meters(2.5)
+5
+Pair("duck", Pair(7, [7]))
+14
+Wide(7, 1, 2, 3, 4, 5, 6, 7, 8, 9, "duck", 11)
+duck11
+2.5
+duck 7
+duck
+3.5
+duck7
+[5, 4]
+#7
+Meters(7.5)
+true
+false
+start
+zero
+good 7
+duck 2
+named 3
+bad
+Out::Good(0)
+Out::Good(7)
+Out::Two(2, "duck")
+Out::Named { n: 3 }
+Out::Bad
+7
+-1
+6
+Tree::Node(Tree::Leaf(7), Tree::Node(Tree::Leaf(1), Tree::Leaf(2)))
+10
+{"at":[7,"duck"],"by":"duck","events":[{"type":"Moved","value":[1,"a"]},{"type":"Named","value":"duck"},{"type":"Sized","value":[7,2]},{"type":"Gone"}],"nick":null}
+true
+{"at":[7,"duck"],"by":"duck","events":[{"type":"Moved","value":[1,"a"]},{"type":"Named","value":"duck"},{"type":"Sized","value":[7,2]},{"type":"Gone"}],"nick":null}
+true
+expected an array of 2 elements at at
+expected a string at by
+missing field `value` at events[0]
+expected an array of 2 elements at events[0].value
+y

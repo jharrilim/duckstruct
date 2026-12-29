@@ -1,0 +1,107 @@
+// Tuple structs (docs/design/tuple-structs.md): structs and enum variants whose fields have no
+// names, with values read when the program runs. Built, printed, read by position, and taken
+// apart in `let`, `for`, `match` and parameters; `==`; as map keys; with traits; and JSON.
+use json
+struct Meters(f64)
+struct Pair<A, B>(A, B)
+struct Wide(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, string, i32)
+enum Out<T> { Good(T), Two(T, string), Named { n: i32 }, Bad }
+enum Tree { Leaf(i32), Node(Tree, Tree) }
+opaque struct Id(i32)
+struct Input { n: i32, s: string, x: f64 }
+let i = match Input::decode("{\"n\": 7, \"s\": \"duck\", \"x\": 2.5}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, s: "", x: 0 },
+}
+
+// Built, printed and read.
+let m = Meters(i.x)
+print(m)
+print(m.0 * 2)
+let pair = Pair(i.s, Pair(i.n, [i.n]))
+print(pair)
+print(pair.1.0 + pair.1.1[0])
+let wide = Wide(i.n, 1, 2, 3, 4, 5, 6, 7, 8, 9, i.s, 11)
+print(wide)
+print(wide.10 + wide.11)
+
+// Taken apart.
+let Meters(x) = m
+print(x)
+let Pair(word, Pair(n, _)) = pair
+print("${word} ${n}")
+let (first, _) = pair
+print(first)
+f total(Meters(a), Meters(b)) = a + b
+print(total(m, Meters(1)))
+f joined(Pair(a, b): Pair<string, i32>): string = a + b
+print(joined(Pair(i.s, i.n)))
+print(for Meters(m) in [m, Meters(2)] { m * 2 })
+
+// With traits.
+impl ToString for Id { f to_string(self) = "#${self.0}" }
+impl Add for Meters { f add(self, other: Meters) = Meters(self.0 + other.0) }
+impl Meters { f double(self) = Meters(self.0 * 2) }
+print(Id(i.n))
+print(m + m.double())
+
+// Compared, and as keys.
+print(m == Meters(2.5))
+print(m == Meters(i.x + 1))
+let grid = [Pair(i.n, 0): "start", Pair(0, i.n): "end"]
+print(match grid.get(Pair(7, 0)) { Option::Some { value } => value, Option::None => "nothing" })
+
+// Variants.
+f pick(n: i32): Out<i32> =
+  if n == 0 { Out::Good(0) }
+  else if n == 1 { Out::Good(i.n) }
+  else if n == 2 { Out::Two(n, i.s) }
+  else if n == 3 { Out::Named { n } }
+  else { Out::Bad }
+f show(o: Out<i32>): string = match o {
+  Out::Good(0) => "zero",
+  Out::Good(n) => "good ${n}",
+  Out::Two(n, s) => "${s} ${n}",
+  Out::Named { n } => "named ${n}",
+  Out::Bad => "bad",
+}
+for k in 0..5 { print(show(pick(k))) }
+for k in 0..5 { print(pick(k)) }
+f inner(o: Out<Out<i32>>): i32 = match o { Out::Good(Out::Good(n)) => n, _ => 0 - 1 }
+print(inner(Out::Good(pick(1))))
+print(inner(Out::Good(pick(2))))
+f guarded(o: Out<i32>): i32 = {
+  let Out::Good(n) = o else { 0 - 1 }
+  n
+}
+print(guarded(pick(1)) + guarded(pick(4)))
+f sum(t: Tree): i32 = match t { Tree::Leaf(n) => n, Tree::Node(l, r) => sum(l) + sum(r) }
+let tree = Tree::Node(Tree::Leaf(i.n), Tree::Node(Tree::Leaf(1), Tree::Leaf(2)))
+print(tree)
+print(sum(tree))
+
+// As JSON: one value is itself, and several are an array. A variant's are its `"value"`.
+struct Label(string)
+struct Spot(i32, string)
+enum Event { Moved(Spot), Named(Label), Sized(i32, i32), Gone }
+struct Log { at: Spot, by: Label, events: [Event], nick: Option<Label> }
+let log = Log {
+  at: Spot(i.n, i.s),
+  by: Label(i.s),
+  events: [Event::Moved(Spot(1, "a")), Event::Named(Label(i.s)), Event::Sized(i.n, 2), Event::Gone],
+  nick: Option::None,
+}
+let text = json::encode(log)
+print(text)
+print(match Log::decode(text) { Result::Ok { value } => "${value == log}", Result::Err { error } => error.message() })
+print(json::stringify(Log::to_json(log)))
+print(Log::encode(log) == text)
+f read(text: string): string = match Log::decode(text) {
+  Result::Ok { value } => value.by.0,
+  Result::Err { error } => error.message(),
+}
+print(read("{\"at\": [1], \"by\": \"x\", \"events\": []}"))
+print(read("{\"at\": [1, \"a\"], \"by\": 3, \"events\": []}"))
+print(read("{\"at\": [1, \"a\"], \"by\": \"x\", \"events\": [{\"type\": \"Moved\"}]}"))
+print(read("{\"at\": [1, \"a\"], \"by\": \"x\", \"events\": [{\"type\": \"Sized\", \"value\": [1]}]}"))
+print(read("{\"at\": [1, \"a\"], \"by\": \"y\", \"events\": [], \"nick\": \"z\"}"))

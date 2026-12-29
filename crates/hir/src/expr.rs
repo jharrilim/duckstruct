@@ -45,6 +45,8 @@ pub enum CaseStep {
     var: String,
     ty: crate::ty::TypeExpr,
     span: syntax::TextRange,
+    /// Whether the part is taken apart by position, as a tuple struct: `Meters(x)`.
+    positional: bool,
   },
 }
 
@@ -271,6 +273,15 @@ pub enum Expr {
     arity: usize,
     span: syntax::TextRange,
   },
+  /// A tuple struct's pattern where nothing can be tested (`let Meters(x) = m`), taking
+  /// apart `read` (a `PatternRead`): the value must be known to be a `ty`, or it's `problem`.
+  /// The checker leaves only `read`.
+  KnownAs {
+    read: Idx<Self>,
+    ty: crate::ty::TypeExpr,
+    problem: PatternProblem,
+    span: syntax::TextRange,
+  },
   /// The body of a function declared in an `extern` block (docs/design/ffi.md): a call of
   /// the C function `symbol` with the function's parameters, each crossing as its type
   /// says, giving what `ret` says.
@@ -344,6 +355,7 @@ impl Expr {
       Expr::While { ast, .. } => ast.span(),
       Expr::PatternRead { span, .. } | Expr::Closing { span, .. } => *span,
       Expr::BadPattern { span, .. } | Expr::TupleShape { span, .. } => *span,
+      Expr::KnownAs { span, .. } => *span,
       Expr::Foreign { span, .. } | Expr::Unsafe { span, .. } => *span,
       Expr::Missing => syntax::TextRange::default(),
     }

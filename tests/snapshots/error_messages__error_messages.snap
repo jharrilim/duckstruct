@@ -2262,6 +2262,138 @@ error[type::non_exhaustive]: `match` doesn't cover `(Option::Some<i32>, false)`
 error: could not compile `main.ds` due to 1 error
 
 
+==== tuple struct of the wrong type
+error[type::mismatch]: the value in `Meters` has the wrong type
+ --> main.ds:4:16
+  |
+4 | let m = Meters("no")
+  |                ^^^^ expected `f64`, found `string`
+
+error[type::mismatch]: the second value in `Pair` has the wrong type
+ --> main.ds:5:19
+  |
+5 | let p = Pair("a", "b")
+  |                   ^^^ expected `number`, found `string`
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== tuple struct with too many values
+error[type::arity]: `Meters` takes 1 argument but 2 were given
+ --> main.ds:4:9
+  |
+4 | let m = Meters(1, 2)
+  |         ^^^^^^^^^^^^ expected 1 argument, found 2
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== tuple struct built with braces
+error[type::tuple_struct]: `Meters`'s fields have no names
+ --> main.ds:4:9
+  |
+4 | let m = Meters { value: 1 }
+  |         ^^^^^^^^^^^^^^^^^^^ built like a struct whose fields do
+  |
+  = help: write `Meters(...)`, with its values in order
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== tuple struct's value given by name
+error[type::unknown_parameter]: `Meters` has no field `value`
+ --> main.ds:4:16
+  |
+4 | let m = Meters(value=1)
+  |                ^^^^^ its fields have no names
+  |
+  = help: give its values in order
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== tuple struct's constructor kept
+error[type::not_callable]: `Meters` is a struct, not a function
+ --> main.ds:5:7
+  |
+5 | print(make(2))
+  |       ^^^^^^^ called like a function
+  |
+  = help: call `Meters` by its own name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== tuple struct's pattern of another length
+error[type::destructure]: a pattern of 2 elements for `Meters`
+ --> main.ds:4:5
+  |
+4 | let Meters(a, b) = Meters(1)
+  |     ^^^^^^^^^^^^ this takes apart 2 elements
+  |
+  = help: `Meters` has 1 element
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== tuple struct's pattern for another struct
+error[type::destructure]: this pattern never matches
+ --> main.ds:4:5
+  |
+4 | let Pair(a, b) = Meters(1)
+  |     ^^^^^^^^^^ the value is a `Meters`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== tuple struct's pattern that may not match
+error[type::destructure]: a `let` pattern can't check the value's type
+ --> main.ds:5:7
+  |
+5 |   let Out::Good(n) = o
+  |       ^^^^^^^^^^^^ a value may not match this
+  |
+  = help: add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== tuple pattern for a struct with named fields
+error[type::destructure]: cannot destructure a `P` as a tuple
+ --> main.ds:5:1
+  |
+5 | let (a) = P { x: 1 }
+  | ^^^^^^^^^^^^^^^^^^^^ expected a tuple, found `P`
+  |
+  = help: take a struct with named fields apart by their names, in `{ ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== variant without its value
+error[type::variant_fields]: `Out::Good` needs its fields
+ --> main.ds:4:9
+  |
+4 | let o = Out::Good
+  |         ^^^^^^^^^ a variant with fields is built with them
+  |
+  = help: write `Out::Good(...)`, with its value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== match missing a variant with a value
+error[type::non_exhaustive]: `match` doesn't cover `Out::Good`
+ --> main.ds:4:15
+  |
+4 | f g(o: Out) = match o { Out::Bad => 0, Out::Odd { n } => n }
+  |               ^^^^^^^ `Out::Good` not covered
+  |
+  = help: add a case for `Out::Good`, or `_` for everything else
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== tuple key with an array in it
 error[type::map_key]: a `(number, [i32])` can't be a map's key
  --> main.ds:1:10

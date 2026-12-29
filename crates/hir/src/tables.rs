@@ -10,7 +10,7 @@ use data_structures::FxHashMap;
 
 use crate::decode::{Decoders, StructInfo};
 use crate::link::own_name;
-use crate::ty::{StructField, TypeExpr};
+use crate::ty::{are_positional, StructField, TypeExpr};
 
 /// The method an array of structs is made a table with, and the one that reads a table.
 pub(crate) const TO: &str = "to_table";
@@ -156,6 +156,9 @@ fn kept(db: &[StructInfo], option: &str, name: &str) -> Result<Vec<Kept>, String
   }
   if fields.is_empty() {
     return Err(format!("`{}` has no fields to make columns of", own));
+  }
+  if are_positional(fields) {
+    return Err(format!("`{}`'s fields have no names, as columns do", own));
   }
   fields
     .iter()

@@ -29,6 +29,7 @@ impl TyCheck {
       Expr::For { .. } | Expr::While { .. } => "from one loop",
       // (`Pair { a: n, b: big }`, whose fields are both a `T`.)
       Expr::StructLiteral { .. } => "for one type parameter",
+      Expr::FunctionCall { .. } if self.is_tuple_struct_made(&typed) => "for one type parameter",
       _ => return typed,
     };
     if self.holds_any_number.contains(expr) {
@@ -85,6 +86,12 @@ impl TyCheck {
     }
   }
 
+  /// Whether `typed`, what a call gave, is a tuple struct it built: `Pair(n, big)`.
+  fn is_tuple_struct_made(&self, typed: &TypedDatabaseIdx) -> bool {
+    matches!(self.ty_db.expr(typed), TypedExpr::StructInstance { name, .. }
+      if self.positional.contains_key(name.as_str()))
+  }
+
   /// Whether one of the things that `arm`, a branch, may give has been reported by `check_mix`: then
   /// what's put together with it isn't another mistake.
   pub(super) fn is_reported_mix(&self, arm: &TypedDatabaseIdx) -> bool {
@@ -130,6 +137,15 @@ impl TyCheck {
     noted
   }
 
+  /// Whether `callee` has the name of a tuple struct.
+  fn names_tuple_struct(&self, callee: &DatabaseIdx) -> bool {
+    match self.hir_db.get_expr(callee) {
+      Expr::VariableRef { var, .. } => self.positional.contains_key(var),
+      Expr::PathRef { path, .. } => self.positional.contains_key(&path.join("::")),
+      _ => false,
+    }
+  }
+
   fn note_any_number(&mut self, value: &DatabaseIdx, noted: &mut Vec<DatabaseIdx>) {
     let hir_db = Rc::clone(&self.hir_db);
     let parts: Vec<DatabaseIdx> = match hir_db.get_expr(value) {
@@ -138,6 +154,7 @@ impl TyCheck {
       Expr::Object { fields, .. } | Expr::StructLiteral { fields, .. } => {
         fields.values().copied().collect()
       }
+      Expr::FunctionCall { func, args, .. } if self.names_tuple_struct(func) => args.clone(),
       Expr::Binary {
         op: hir::BinaryOp::Add,
         lhs,
