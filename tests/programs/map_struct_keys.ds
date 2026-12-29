@@ -1,8 +1,8 @@
 // Enums and structs as keys: the same one when they're `==`, whatever is in them.
 struct Input { n: number, words: [string] }
 let input = match Input::decode("{\"n\": 2, \"words\": [\"b\", \"a\", \"b\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, words: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, words: [] },
 }
 let n = input.n
 
@@ -47,6 +47,6 @@ enum Tree { Leaf, Node { left: Tree, right: Tree } }
 f tree(depth) = if depth == 0 { Tree::Leaf } else { Tree::Node { left: tree(depth - 1), right: Tree::Leaf } }
 let depths: Map<Tree, number> = for d in 0..4 |[:]| |acc| acc.set(tree(d), d)
 print(depths[tree(n)] + " " + depths.length())
-let options = for w in input.words |[:]| |acc| acc.set(Option::Some { value: w }, w).set(Option::None, "none")
+let options = for w in input.words |[:]| |acc| acc.set(Option::Some(w), w).set(Option::None, "none")
 print(options.length() + options[Option::None])
 print(cells.length())

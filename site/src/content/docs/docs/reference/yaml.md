@@ -24,11 +24,11 @@ struct Config { name: string, servers: [Server] }
 
 let text = "name: duck\nservers:\n- host: localhost\n  port: 8080\n"
 match parse(text) {
-  Result::Ok { value } => match Config::from_json(value) {
-    Result::Ok { value } => print(value.servers[0].port),   // 8080
-    Result::Err { error } => print(error.message()),
+  Result::Ok(value) => match Config::from_json(value) {
+    Result::Ok(value) => print(value.servers[0].port),   // 8080
+    Result::Err(error) => print(error.message()),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -79,11 +79,11 @@ tag other than YAML's own (see [Tags](#tags)).
 use yaml::{ parse }
 
 print(parse("ports: [80, 443]\nnorway: NO\n"))
-// Result::Ok { value: Json::Object { fields: [Field { key: "ports", value: Json::Array { ... } }, Field { key: "norway", value: Json::String { value: "NO" } }] } }
+// Result::Ok(Json::Object { fields: [Field { key: "ports", value: Json::Array { ... } }, Field { key: "norway", value: Json::String { value: "NO" } }] })
 
 match parse("a: 1\na: 2\n") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),   // `a` is defined twice at line 2, column 1
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),   // `a` is defined twice at line 2, column 1
 }
 ```
 
@@ -103,8 +103,8 @@ them). A document with nothing in it is `Json::Null`, and for text with no docum
 use yaml::{ parse_all }
 
 match parse_all("---\nname: a\n---\nname: b\n") {
-  Result::Ok { value } => print(value.length()),   // 2
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.length()),   // 2
+  Result::Err(error) => print(error.message()),
 }
 ```
 

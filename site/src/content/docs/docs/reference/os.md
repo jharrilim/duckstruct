@@ -28,11 +28,11 @@ A program that uses `os` has [`ProcessError`](#processerror) and
 use os::{ args, env, eprint, platform }
 
 let name = match args().get(0) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "duck",
 }
 let port = match env("PORT") {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "8080",
 }
 eprint("on " + platform())                   // e.g. on linux, on stderr
@@ -146,7 +146,7 @@ with `�`, as a `string` is always UTF-8.
 use os::{ args }
 
 let name = match args().get(0) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "duck",
 }
 print("hello, " + name)   // hello, duck, without arguments
@@ -215,7 +215,7 @@ use file::{ make_folder, write }
 use path
 
 match config_dir() {
-  Option::Some { value } => {
+  Option::Some(value) => {
     let mine = path::join(value, "pond")
     make_folder(mine).await?
     write(path::join(mine, "settings.toml"), "quack = true\n").await?
@@ -274,7 +274,7 @@ its own when it isn't set:
 use os::{ env }
 
 let port = match env("PORT") {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "8080",
 }
 print("would listen on 0.0.0.0:" + port)   // would listen on 0.0.0.0:8080, without PORT
@@ -322,7 +322,7 @@ f usage() = {
 }
 
 let name = match args().get(0) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => usage(),
 }
 print("hello, " + name)
@@ -529,8 +529,8 @@ use time::{ within }
 let [a, b] = await [run("sleep", ["0.1"]), run("sleep", ["0.1"])]   // 0.1 s, not 0.2 s
 
 match within(100, run("sleep", ["60"])).await {
-  Result::Ok { value } => print("done"),
-  Result::Err { error } => print(error.message()),   // took longer than 100 ms
+  Result::Ok(value) => print("done"),
+  Result::Err(error) => print(error.message()),   // took longer than 100 ms
 }
 ```
 
@@ -593,7 +593,7 @@ use os::{ spawn }
 
 with let child = spawn("sh", ["-c", "echo ready; sleep 60"])? {
   match child.read_line().await? {
-    Option::Some { value } => print(value),   // ready
+    Option::Some(value) => print(value),   // ready
     Option::None => print("it ended"),
   }
 }   // it's killed here
@@ -681,8 +681,8 @@ f serve() = {
 }
 
 match until_signal([Signal::Int, Signal::Term], serve()).await {
-  Result::Ok { value } => print(value),   // served
-  Result::Err { error } => {
+  Result::Ok(value) => print(value),   // served
+  Result::Err(error) => {
     print("tidying up")
     exit_by(error)
   },
@@ -715,7 +715,7 @@ a `/` isn't looked for: it's returned as it is when it may be run. Without `PATH
 use os::{ which }
 
 match which("sh") {
-  Option::Some { value } => print(value),   // /usr/bin/sh, or /bin/sh
+  Option::Some(value) => print(value),   // /usr/bin/sh, or /bin/sh
   Option::None => print("no shell"),
 }
 ```
@@ -836,8 +836,8 @@ use time::{ within }
 with let child = spawn("sleep", ["60"])? {
   child.stop()
   match within(2000, child.wait()).await {
-    Result::Ok { value } => print("it stopped"),
-    Result::Err { error } => print("it's killed instead"),
+    Result::Ok(value) => print("it stopped"),
+    Result::Err(error) => print("it's killed instead"),
   }
 }
 ```
@@ -1082,7 +1082,7 @@ use os::{ stdin }
 
 let input = stdin()
 let count = while true |0| |n| match input.read_line().await? {
-  Option::Some { value } => {
+  Option::Some(value) => {
     print("you said " + value)
     n + 1
   },
@@ -1163,7 +1163,7 @@ let input = stdin()
 let count = while true |0| |n| {
   stdout().write("> ")
   match input.read_line().await? {
-    Option::Some { value } => {
+    Option::Some(value) => {
       print("you said " + value)
       n + 1
     },

@@ -98,8 +98,8 @@ print(r10)
 // Values only known when it runs: each closure above, made and called by the backend.
 struct Input { xs: [string], word: string, one: number }
 let input = match Input::decode("{\"xs\": [\"h\", \"i\"], \"word\": \"j\", \"one\": 1}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { xs: [], word: "", one: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { xs: [], word: "", one: 0 },
 }
 f shows(x) {
   let h = f() { print(x) }

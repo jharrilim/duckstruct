@@ -63,7 +63,7 @@ f __flac(data: bytes): Result<Sound, AudioError> = {
       let frame = __flac_frame(data, at, info)
       (pcm + frame.pcm, count + (frame.count as f64), if frame.next < 0 && !__is_flac_frame(data, at) && info.total == 0.0 && count > 0.0 { n } else { frame.next })
     }
-    if at == -1 { __bad("it's damaged") } else if count == 0.0 { __bad("it has no samples") } else { Result::Ok { value: Sound { rate: info.rate, channels: info.channels, pcm } } }
+    if at == -1 { __bad("it's damaged") } else if count == 0.0 { __bad("it has no samples") } else { Result::Ok(Sound { rate: info.rate, channels: info.channels, pcm }) }
   }
 }
 

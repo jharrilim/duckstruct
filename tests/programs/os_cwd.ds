@@ -6,14 +6,14 @@ use os::{ cwd, chdir, run }
 use file::{ read, write, make_folder, remove, remove_all }
 
 f said(r: Result<string, FileError>): string = match r {
-  Result::Ok { value } => "ok",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok",
+  Result::Err(error) => error.message(),
 }
-f path(r: Result<string, FileError>): string = match r { Result::Ok { value } => value, Result::Err { error } => "" }
+f path(r: Result<string, FileError>): string = match r { Result::Ok(value) => value, Result::Err(error) => "" }
 f shell(command: string): Task<string> = {
   match await run("sh", ["-c", command]) {
-    Result::Ok { value } => value.text().trim(),
-    Result::Err { error } => error.message(),
+    Result::Ok(value) => value.text().trim(),
+    Result::Err(error) => error.message(),
   }
 }
 

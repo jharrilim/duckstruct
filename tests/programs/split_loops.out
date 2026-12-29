@@ -24,7 +24,7 @@ bc+a++bc+d é+
 ["x2", "y2"]
 a..
 a..bc.d é..
-Option::Some { value: "6" }
+Option::Some("6")
 not numbers
 a--bc-d é--
 5abcd é

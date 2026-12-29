@@ -1,8 +1,8 @@
 // `expect` is what's in an `Option`, or ends the program saying why there's nothing.
 struct Input { words: [string] }
 let input = match Input::decode("{\"words\": [\"12\", \"b\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { words: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { words: [] },
 }
 let first = input.words.first().expect("no words")
 print(first)

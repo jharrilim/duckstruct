@@ -6,8 +6,8 @@ enum Shape { Named { name: string, parts: [string] }, Plain { size: i32 } }
 struct Input { words: [string] }
 
 let input = match Input::decode("{\"words\": [\"one\", \"two\", \"three\", \"four\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { words: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { words: [] },
 }
 let words = input.words
 
@@ -38,7 +38,7 @@ f grown(xs: [string], g: f(): i32): [string] {
 f captured(words: [string]) {
   let xs = for word in words { "${word}-" }
   let sizes = for word in words |[:]| |m| m.set(word, word.length() as i32)
-  print(words.all(f(word) = sizes.get(word) == Option::Some { value: word.length() as i32 }))
+  print(words.all(f(word) = sizes.get(word) == Option::Some(word.length() as i32)))
   print(apply(f(n) = xs[n], 1i32))
   let g = f(n: i32) = "${xs[n]}${sizes.length()}"
   let ys = xs.push("last")

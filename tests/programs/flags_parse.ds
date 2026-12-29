@@ -10,7 +10,7 @@ let cli = Flags::new("grab", "Fetches pages.")
   .positional("urls", "Pages to fetch")
 
 f show(args: [string]) = match cli.parse(args) {
-  Result::Ok { value } => print([
+  Result::Ok(value) => print([
     "verbose " + value.count("verbose"),
     if value.on("dry-run") { "dry run" } else { "for real" },
     "model " + value.get("model"),
@@ -18,7 +18,7 @@ f show(args: [string]) = match cli.parse(args) {
     "headers " + value.all("header").join("|"),
     "urls " + value.rest().join(","),
   ]),
-  Result::Err { error } => print("error: " + error.message()),
+  Result::Err(error) => print("error: " + error.message()),
 }
 
 // Nothing given: every default.
@@ -47,16 +47,16 @@ show(["a", "--help", "b"])
 // Into a struct of your own.
 struct Options { verbose: boolean, model: string, retries: number, header: [string], urls: [string] }
 match cli.parse(["-v", "--retries", "7", "x", "y"]) {
-  Result::Ok { value } => match Options::from_json(value.as_json()) {
-    Result::Ok { value: options } => print(options),
-    Result::Err { error } => print(error.message()),
+  Result::Ok(value) => match Options::from_json(value.as_json()) {
+    Result::Ok(options) => print(options),
+    Result::Err(error) => print(error.message()),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 
 // A program that takes nothing but flags.
 let plain = Flags::new("plain", "").switch("all", "a", "Everything")
-match plain.parse(["stray"]) { Result::Ok { value } => print("ok"), Result::Err { error } => print(error.message()) }
+match plain.parse(["stray"]) { Result::Ok(value) => print("ok"), Result::Err(error) => print(error.message()) }
 print(plain.help())
 
 // Commands, each with its own flags; flags before the command are the program's.
@@ -66,8 +66,8 @@ let git = Flags::new("git", "A version control system.")
   .command("status", Flags::new("status", "Shows what's changed.").switch("short", "s", "One line each"))
 
 f run(args: [string]) = match git.parse(args) {
-  Result::Ok { value } => match value.command() {
-    Option::Some { value: command } =>
+  Result::Ok(value) => match value.command() {
+    Option::Some(command) =>
       if command.name == "clone" {
         print(["clone", "depth " + command.flags.number("depth"), "from " + command.flags.rest().join(","), if value.on("quiet") { "quietly" } else { "" }])
       } else {
@@ -75,7 +75,7 @@ f run(args: [string]) = match git.parse(args) {
       },
     Option::None => print("no command"),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 
 run(["-q", "clone", "--depth", "1", "https://example.com/x"])
@@ -88,9 +88,9 @@ run(["--help"])
 
 // Through `match`, on what went wrong.
 match cli.parse(["-r", "x"]) {
-  Result::Err { error } => match error {
+  Result::Err(error) => match error {
     FlagError::NotANumber { flag, value } => print(flag + " " + value),
     _ => print("other"),
   },
-  Result::Ok { value } => print("ok"),
+  Result::Ok(value) => print("ok"),
 }

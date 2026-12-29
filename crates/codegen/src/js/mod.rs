@@ -244,6 +244,15 @@ fn js_field(name: &str) -> &str {
   }
 }
 
+/// `object`'s field or method `name`, read: a tuple's (or tuple struct's) are by position.
+fn js_member(object: &str, name: &str) -> String {
+  if name.parse::<usize>().is_ok() {
+    format!("{}[{}]", object, name)
+  } else {
+    format!("{}.{}", object, name)
+  }
+}
+
 /// A function's parameters, as JavaScript identifiers separated by commas.
 fn js_params<'a>(names: impl Iterator<Item = &'a String>) -> String {
   names.map(|n| js_name(n)).collect::<Vec<_>>().join(", ")
@@ -993,7 +1002,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     if self.tycheck.function_values.calls.contains_key(call)
       && !self.tycheck.is_trait_method(method)
     {
-      let function = format!("{}.{}", recv, method);
+      let function = js_member(&recv, method);
       return format!(
         "{}({})",
         self.value_called(call, &function),
@@ -1047,7 +1056,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         if blocking { ", true" } else { "" }
       );
     }
-    format!("{}.{}({})", recv, method, args.join(", "))
+    format!("{}({})", js_member(recv, method), args.join(", "))
   }
 
   /// An operator on a value that may be of one of the program's types that has it, or a built-in
@@ -1776,7 +1785,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         .dynamic_trait_uses
         .borrow_mut()
         .insert("message".to_string());
-      let message = format!("{}.call(__ds_v.error, \"message\", [])", TRAITS);
+      let message = format!("{}.call(__ds_v[0], \"message\", [])", TRAITS);
       if self.closing_depth.get() > 0 {
         format!("throw {{ __ds_end: {} }};", message)
       } else {
@@ -1786,7 +1795,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       "throw { __ds_bail: __ds_v };".to_string()
     };
     format!(
-      "((__ds_v) => {{ if ({}) {{ {} }} return __ds_v.value; }})({})",
+      "((__ds_v) => {{ if ({}) {{ {} }} return __ds_v[0]; }})({})",
       test, on_failure, inner
     )
   }
@@ -2279,7 +2288,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
               return js;
             }
           }
-          let function = format!("{}.{}", recv, field);
+          let function = js_member(&recv, field);
           return format!("{}({})", self.value_called(expr, &function), args_str);
         }
 
@@ -2855,12 +2864,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           return self.host_read(&self.generate_expr(object), field);
         }
         let object = self.generate_operand(object);
-        // A tuple's element, `t.0`.
-        if field.parse::<usize>().is_ok() {
-          format!("{}[{}]", object, field)
-        } else {
-          format!("{}.{}", object, field)
-        }
+        js_member(&object, field)
       }
       TypedExpr::Host { .. } => self.host(expr_idx),
       TypedExpr::StructConstructor { name } => name.to_string(),
@@ -3058,7 +3062,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         let (some, none) = if let Some(option) = from_first {
           self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
           (
-            format!("{}.tag({{ value: ", TRAITS),
+            format!("{}.tag({{ 0: ", TRAITS),
             format!(" }}, {})", js_string(&format!("{option}::Some"), '"')),
           )
         } else {

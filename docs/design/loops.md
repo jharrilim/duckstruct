@@ -19,7 +19,7 @@ aren't allowed inside a loop.
 ## `break`
 
 ```duckstruct
-let first_big = for x in xs |Option::None| |acc, i| if x > 100 { break Option::Some { value: x } } else { acc }
+let first_big = for x in xs |Option::None| |acc, i| if x > 100 { break Option::Some(x) } else { acc }
 let capped = for x in xs |0| |acc, i| if acc > 1000 { break } else { acc + x }
 ```
 
@@ -168,11 +168,11 @@ trait Search {
 }
 impl Search for array {
   f find(self, keep) =
-    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: x } } else { acc }
+    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some(x) } else { acc }
   f any(self, test) = for x in self |false| |acc, i| if test(x) { break true } else { acc }
   f all(self, test) = for x in self |true| |acc, i| if test(x) { acc } else { break false }
   f position(self, keep) =
-    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: i } } else { acc }
+    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some(i) } else { acc }
 }
 ```
 

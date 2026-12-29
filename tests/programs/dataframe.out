@@ -20,7 +20,7 @@ name  age  score  tame  seen
 5
 [true, false, false, true, true]
 [259200000, -1036800000, 0, 3542400000, 604800000]
-[Option::Some { value: 1.5 }, Option::None, Option::Some { value: 0 }, Option::None, Option::Some { value: -22.25 }]
+[Option::Some(1.5), Option::None, Option::Some(0), Option::None, Option::Some(-22.25)]
 5
 column `score` is missing 2 values
 column `name` holds strings, not numbers

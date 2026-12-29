@@ -22,7 +22,7 @@ impl Speak for Cat {
 }
 struct Input { name: string }
 let input = match Input::decode("{\"name\": \"Tom\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { name: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { name: "" },
 }
 Cat { name: input.name }.speak()

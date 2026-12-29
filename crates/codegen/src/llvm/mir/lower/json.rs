@@ -5,6 +5,8 @@
 //! agree. The checker keeps out what JSON can't hold: what's left of that (a function, a
 //! task, bytes) is written as `null`.
 
+use hir::ty::HELD;
+
 use super::super::{ArithOp, CmpOp, FunctionBuilder, Kind, Op, Var};
 use super::Lowerer;
 use crate::llvm::string_methods::StrMethod;
@@ -202,7 +204,7 @@ impl Lowerer<'_, '_> {
       return Ok(Self::word(b, "null"));
     }
     if own == "Option::Some" {
-      let value = self.read_field(b, v, "value")?;
+      let value = self.read_field(b, v, HELD)?;
       return self.json_written(b, value);
     }
     // A `Json` value is the JSON it holds.

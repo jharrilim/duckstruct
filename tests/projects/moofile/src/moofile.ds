@@ -17,7 +17,7 @@ f taken_text(p: Ptr<u8>): string = {
 }
 
 f error_of(err: Option<Ptr<u8>>): string = match err {
-  Option::Some { value } => taken_text(value),
+  Option::Some(value) => taken_text(value),
   Option::None => "moofile gave no reason",
 }
 
@@ -26,8 +26,8 @@ pub opaque struct Collection { handle: MooCollection }
 pub f open(name: string): Result<Collection, string> = {
   let (opened, err) = moo_open(name)
   match opened {
-    Option::Some { value } => Result::Ok { value: Collection { handle: value } },
-    Option::None => Result::Err { error: error_of(err) },
+    Option::Some(value) => Result::Ok(Collection { handle: value }),
+    Option::None => Result::Err(error_of(err)),
   }
 }
 
@@ -41,10 +41,10 @@ pub trait Documents {
 impl Documents for Collection {
   f insert(self, key: string, value: string): Result<boolean, string> = {
     let (status, err) = moo_insert(self.handle, key, value)
-    if status == 0 { Result::Ok { value: true } } else { Result::Err { error: error_of(err) } }
+    if status == 0 { Result::Ok(true) } else { Result::Err(error_of(err)) }
   }
   f find(self, key: string): Option<string> = match moo_find(self.handle, key) {
-    Option::Some { value } => Option::Some { value: taken_text(value) },
+    Option::Some(value) => Option::Some(taken_text(value)),
     Option::None => Option::None,
   }
   f count(self): i64 = moo_count(self.handle)

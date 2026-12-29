@@ -33,7 +33,7 @@ print(vectors.set(n, f64x8::load(ys, 0))[n])
 print(vectors.slice(1, 3).contains(vectors[2]))
 
 // One of several kinds.
-f maybe(n: i32): Option<f32x16> = if n > 0 { Option::Some { value: f32x16::load(xs, 0) } } else { Option::None }
+f maybe(n: i32): Option<f32x16> = if n > 0 { Option::Some(f32x16::load(xs, 0)) } else { Option::None }
 print((maybe(n), maybe(n - 1)))
 struct Mixed { a: f64, v: f32x8, b: i32 }
 f mixed(n: i32): Mixed | string | [f64] | f64x2 = if n == 3 { f64x2::load(ys, 2) } else if n == 2 { Mixed { a: 1.5, v: each, b: n } } else if n == 1 { "one" } else { [2.5] }

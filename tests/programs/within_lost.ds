@@ -9,8 +9,8 @@ impl Closes for Door { f close(self) = print("closed " + self.name) }
 f work(name: string) = with let d = (Door { name }) { sleep(300).await; 1 }
 let job = work("job")
 match within(10, job).await {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }
 
 f wants(task: Task<number>) = with let d = (Door { name: "wants" }) { task.await + 1 }

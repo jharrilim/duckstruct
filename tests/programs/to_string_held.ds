@@ -7,7 +7,7 @@ impl ToString for P { f to_string(self) = self.by }
 f named(p) = { let a = p.cents; "${p}:${a}" }
 print(named(P { cents: 3, by: "me" }))
 print("${Big { n: 9 }}")
-match parse("HTTPS://example.com/a?b=1#c") { Result::Ok { value } => { print(value); print("${value}"); print(value.to_string()); print(value.query_pairs()) }, _ => 0 }
+match parse("HTTPS://example.com/a?b=1#c") { Result::Ok(value) => { print(value); print("${value}"); print(value.to_string()); print(value.query_pairs()) }, _ => 0 }
 print(Set::of([1, 2]))
 struct Id { n: number }
 impl ToString for Id { f to_string(self) = "id-${self.n}" }

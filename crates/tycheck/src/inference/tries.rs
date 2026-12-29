@@ -308,7 +308,7 @@ impl TyCheck {
       try_scope.name
     };
     let mut fields = FxIndexMap::default();
-    fields.insert("value".to_string(), typed);
+    fields.insert(hir::ty::HELD.to_string(), typed);
     let wrapped = self.ty_db.alloc(TypedExpr::StructInstance {
       name: format!("{}::{}", enum_name, variant).into(),
       fields,

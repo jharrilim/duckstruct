@@ -2,7 +2,7 @@
 // its other branches do. One given other types, or other known values, may not.
 use json::{ parse, Json }
 
-let n = match parse("3") { Result::Ok { value: Json::Number { value } } => value as i32, _ => 0 }
+let n = match parse("3") { Result::Ok(Json::Number { value }) => value as i32, _ => 0 }
 
 f from(xs, i: i32) = if i >= n - 1 { xs[i] } else { from(xs, i + 1) }
 print(from(for i in 0..n { "a${i}" }, 0) + "!")
@@ -21,7 +21,7 @@ print(sums(n, 0) == 0)
 
 f walk(xs, i: i32, best) =
   if i >= n { best }
-  else if xs[i] > n { walk(xs, i + 1, Option::Some { value: xs[i] }) }
+  else if xs[i] > n { walk(xs, i + 1, Option::Some(xs[i])) }
   else { walk(xs, i + 1, best) }
 print(walk(for i in 0..n { i * 4 + 1 }, 0, Option::None))
 print(walk(for i in 0..n { i }, 0, Option::None))

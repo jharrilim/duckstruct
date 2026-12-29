@@ -8,7 +8,7 @@ ours, then python was given a file
 
 9
 take this
-Option::Some { value: "hello through it" }
+Option::Some("hello through it")
 0
 network error EINVAL with PATH
 network error EBADF with PATH

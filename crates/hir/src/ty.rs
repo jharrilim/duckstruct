@@ -135,6 +135,9 @@ pub struct StructField {
   pub default: Option<String>,
 }
 
+/// The one field of the prelude's `Result::Ok`, `Result::Err` and `Option::Some`, by its position.
+pub const HELD: &str = "0";
+
 /// Whether `fields` are a tuple struct's, `struct Meters(f64)`, which have no names: they go by
 /// their positions, `0`, `1`, ..., which no field with a name can be called.
 pub fn are_positional(fields: &[StructField]) -> bool {

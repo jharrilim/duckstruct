@@ -1,7 +1,7 @@
 true
-Option::Some { value: "you said quack" }
+Option::Some("you said quack")
 true ''
-Option::Some { value: "you said honk" }
+Option::Some("you said honk")
 true ''
 2
 address already in use: PATH

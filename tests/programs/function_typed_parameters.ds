@@ -18,13 +18,13 @@ f status_of(h: f(string): Result<Res, _>, path: string) = {
   res.status
 }
 f found(p: string) = if p == "/" {
-  Result::Ok { value: Res { status: 200, body: "" } }
+  Result::Ok(Res { status: 200, body: "" })
 } else {
-  Result::Err { error: "not found" }
+  Result::Err("not found")
 }
 f show(r) = match r {
-  Result::Ok { value } => "ok ${value}",
-  Result::Err { error } => "error: " + error,
+  Result::Ok(value) => "ok ${value}",
+  Result::Err(error) => "error: " + error,
 }
 print(show(status_of(found, "/")))
 print(show(status_of(found, "/x")))
@@ -45,6 +45,6 @@ let reader = loads(f (p: string) = {
   Res { status: 200, body: text }
 })
 match reader("missing").await {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }

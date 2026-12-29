@@ -25,7 +25,7 @@ document.body.expect("the page has no body").append(button)
 while true |0| |count| {
   button.text_content = "clicked ${count} times"
   match await clicks.recv() {
-    Option::Some { value } => count + 1,
+    Option::Some(value) => count + 1,
     Option::None => break count,
   }
 }

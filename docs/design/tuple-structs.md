@@ -1,9 +1,9 @@
 # Tuple structs
 
-Status: built, on both backends. `Result` and `Option` still have named fields: see [below](#result-and-option).
+Status: built, on both backends. `Result` and `Option` are made of them: see [below](#result-and-option).
 
 A struct or an enum's variant whose fields have no names, only types. With named fields, taking an `Ok` apart under another
-name is `Result::Ok { value: count }`, and building one always says `value`. That says nothing where there's one field.
+name was `Result::Ok { value: count }`, and building one always said `value`. That says nothing where there's one field.
 
 ```duckstruct
 struct Meters(f64)
@@ -49,6 +49,17 @@ counting, `==`, map keys, generics and `match` coverage needed nothing new.
 
 ## `Result` and `Option`
 
-They'd read best as `Ok(T)`, `Err(E)` and `Some(T)`. That's a change to nearly every program, so it's a step of its own: the compiler
-builds and reads their fields by name (`?`, `find`, C's `Option`s, JSON), and the standard library, the docs and the tests all
-write them.
+They're `enum Result<T, E> { Ok(T), Err(E) }` and `enum Option<T> { Some(T), None }`, so a pattern names what's in one as it
+likes: `Result::Ok(count)`. They had named fields before (`Ok { value: T }`, `Err { error: E }`, `Some { value: T }`), and a program
+written for those has to change:
+
+- **`Result::Ok { value: x }` is `Result::Ok(x)`,** built or in a pattern, and `r.value` and `r.error` are `r.0`. The old ways are
+  errors that say so.
+- **A program's own `Result` or `Option`** works with `?` when it has the prelude's variants *and* fields, so one with the old
+  named fields no longer does.
+- **An `Err` written as JSON** has what it holds in `"value"`, where it was in `"error"`. An `Ok` is as it was, and so is an
+  `Option`: its value, or `null`.
+- **Printing** shows `Option::Some(1)`, not `Option::Some { value: 1 }`.
+
+What the compiler makes and reads itself (`?`, a loop without a starting value, C's and the browser's optional values, JSON,
+database rows) goes by the field's position, `hir::ty::HELD`.

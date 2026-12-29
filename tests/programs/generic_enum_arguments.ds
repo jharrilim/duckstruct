@@ -37,9 +37,9 @@ print(name(nth(E::B { e: E::Z }, sub, one)))
 
 // Two values, which a `match` on what's given has to be ready for.
 f pick<T>(a: T, b: T, first: boolean): T = if first { a } else { b }
-f show(o: Option<i32>): string = match o { Option::Some { value } => "some ${value}", Option::None => "none" }
-print(show(pick(Option::Some { value: one }, Option::None, one == 1)))
-print(show(pick(Option::None, Option::Some { value: one }, one == 2)))
+f show(o: Option<i32>): string = match o { Option::Some(value) => "some ${value}", Option::None => "none" }
+print(show(pick(Option::Some(one), Option::None, one == 1)))
+print(show(pick(Option::None, Option::Some(one), one == 2)))
 print(name(pick(E::Z, E::A { n: one }, one == 2)))
 f pushed<T>(a: T, b: T): [T] = [a].push(b)
 print((for e in pushed(E::Z, mk(one)) { name(e) }).join(" "))

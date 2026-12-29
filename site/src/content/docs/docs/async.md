@@ -95,8 +95,8 @@ use file::{ read }
 use time::{ within }
 
 match within(2000, read("big.txt")).await {
-  Result::Ok { value } => print(value?.length()),
-  Result::Err { error } => print(error.message()),   // took longer than 2000 ms
+  Result::Ok(value) => print(value?.length()),
+  Result::Err(error) => print(error.message()),   // took longer than 2000 ms
 }
 ```
 
@@ -130,14 +130,14 @@ struct Failed { step: string }
 
 f step(name: string): Task<Result<string, Failed>> = {
   sleep(10).await
-  Result::Ok { value: name }
+  Result::Ok(name)
 }
 
 print(group(f(g: Group<Failed>) {
   g.start(step("download"))
   g.start(step("resize"))
   "all done"
-}).await)   // Result::Ok { value: "all done" }
+}).await)   // Result::Ok("all done")
 ```
 
 When the block needs a task's value, [`spawn`](../reference/task/#groupspawn) puts the task in
@@ -148,7 +148,7 @@ only handles success:
 print(group(f(g: Group<Failed>) {
   let file = g.spawn(step("download"))
   "resized " + file.await
-}).await)   // Result::Ok { value: "resized download" }
+}).await)   // Result::Ok("resized download")
 ```
 
 ## Sending values between tasks
@@ -172,8 +172,8 @@ f ticks(out: Channel<string>) = {
 
 let clock: Channel<string> = channel()
 let _ = ticks(clock)
-print(clock.recv().await)   // Option::Some { value: "tick" }
-print(clock.recv().await)   // Option::Some { value: "tock" }
+print(clock.recv().await)   // Option::Some("tick")
+print(clock.recv().await)   // Option::Some("tock")
 print(clock.recv().await)   // Option::None
 ```
 

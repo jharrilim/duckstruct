@@ -12,7 +12,7 @@ impl P {
   f text(p: P): string = "<" + p.to_string() + ">"
   f up(self): i32 = self.x + P::one()
   f twice(self): i32 = P::of(self) * 2
-  f checked(self): Result<i32, string> = if self.x > 0 { Result::Ok { value: self.x } } else { Result::Err { error: "none" } }
+  f checked(self): Result<i32, string> = if self.x > 0 { Result::Ok(self.x) } else { Result::Err("none") }
   f one(): i32 = 1
 }
 impl P {

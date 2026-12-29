@@ -2043,7 +2043,7 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
   /// apart, and one function's `?`s can't be on both.
   #[test]
   fn messages_tell_the_programs_result_from_the_preludes() {
-    let program = "use json::{ parse }\nenum Result { Ok { value: number }, Err { error: string } }\nf own(n: number): Result = if n > 0 { Result::Ok { value: n } } else { Result::Err { error: \"a\" } }\n";
+    let program = "use json::{ parse }\nenum Result { Ok(number), Err(string) }\nf own(n: number): Result = if n > 0 { Result::Ok(n) } else { Result::Err(\"a\") }\n";
     let case = |code: &str| check(&format!("{program}{code}\n"), &[]).1;
     let out = case("f g(s: string) = {\n  let a = own(1)?\n  parse(s)?\n}\nlet r = g(\"1\")");
     assert!(
@@ -2051,7 +2051,7 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
       "{out}"
     );
     let out =
-      case("f g(s: string) = match parse(s) { Result::Ok { value } => 1 }\nprint(g(\"1\"))");
+      case("f g(s: string) = match parse(s) { Result::Ok(value) => 1 }\nprint(g(\"1\"))");
     assert!(
       out.contains("`match` doesn't cover `prelude::Result::Ok"),
       "{out}"
@@ -2201,7 +2201,7 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
   #[test]
   fn regex_compile_is_a_function_of_the_type() {
     let (_, out) = check(
-      "use regex::{ Regex }\nmatch Regex::compile(\"a+\") {\n  Result::Ok { value } => print(value.is_match(\"caat\")),\n  Result::Err { error } => print(error.message()),\n}\n",
+      "use regex::{ Regex }\nmatch Regex::compile(\"a+\") {\n  Result::Ok(value) => print(value.is_match(\"caat\")),\n  Result::Err(error) => print(error.message()),\n}\n",
       &[],
     );
     assert!(!out.contains("error"), "{out}");
@@ -2574,21 +2574,21 @@ use mime
 f parts(u: Url): string = u.scheme + u.user + u.password + u.host + u.path + u.query + u.fragment + u.to_string()
 f joined(base: Url, link: string): Result<string, UrlError> = { let u = join(base, link)?; parts(u) }
 let u: Result<Url, UrlError> = parse("https://example.com/a?b=1")
-let port: Option<number> = match u { Result::Ok { value } => value.port, Result::Err { error } => Option::None }
-let pairs: [Pair] = parse_query("a=1") + (match u { Result::Ok { value } => value.query_pairs(), Result::Err { error } => [] })
+let port: Option<number> = match u { Result::Ok(value) => value.port, Result::Err(error) => Option::None }
+let pairs: [Pair] = parse_query("a=1") + (match u { Result::Ok(value) => value.query_pairs(), Result::Err(error) => [] })
 let text: string = encode("a b") + decode("a%20b") + encode_query(pairs)
 let t: Option<string> = mime::type_of("a.png")
 let m: Result<mime::MediaType, mime::MimeError> = mime::parse("text/html; charset=utf-8")
 let ms: Result<[mime::MediaType], mime::MimeError> = mime::parse_list("text/html, */*")
-let charset: Option<string> = match m { Result::Ok { value } => value.param("charset"), Result::Err { error } => Option::None }
-let kind: string = match m { Result::Ok { value } => value.kind + value.to_string(), Result::Err { error } => error.message() }
+let charset: Option<string> = match m { Result::Ok(value) => value.param("charset"), Result::Err(error) => Option::None }
+let kind: string = match m { Result::Ok(value) => value.kind + value.to_string(), Result::Err(error) => error.message() }
 print(port)
 print(text)
 print(t)
 print(ms)
 print(charset)
 print(kind)
-print(match u { Result::Ok { value } => joined(value, "../c"), Result::Err { error } => Result::Err { error } })
+print(match u { Result::Ok(value) => joined(value, "../c"), Result::Err(error) => Result::Err(error) })
 "#;
     for backend in [duckstruct_std::Backend::Js, duckstruct_std::Backend::Llvm] {
       let (t, out) = check_for(program, &[], backend);
@@ -2641,8 +2641,8 @@ f use_it(h: File): Task<Result<number, FileError>> = {
 }
 let opened: Result<File, FileError> = open("data.bin", mode=OpenMode::Update, permissions="600").await
 match opened {
-  Result::Ok { value } => print(use_it(value).await),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(use_it(value).await),
+  Result::Err(error) => print(error.message()),
 }
 "#,
       &[],
@@ -2654,11 +2654,11 @@ match opened {
 let a = open("x", mode="r")
 let b = open("x", mode=OpenMode::Read).await
 match b {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let _ = value.write("text")
     let _ = value.seek(1, from=OpenMode::Read)
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 "#,
       &[],
@@ -2677,7 +2677,7 @@ match b {
       r#"use os::{ cwd, chdir }
 let here: Result<string, FileError> = cwd()
 let there: Result<string, FileError> = chdir("/tmp")
-print(match there { Result::Ok { value } => value, Result::Err { error } => error.message() })
+print(match there { Result::Ok(value) => value, Result::Err(error) => error.message() })
 print(here)
 "#,
       &[],
@@ -2707,10 +2707,10 @@ reset_signal(Signal::Usr1)
 let r: Result<number, Signal> = await until_signal([Signal::Int], later(1))
 print(r)
 match spawn("sleep", ["1"]) {
-  Result::Ok { value } => { let b: boolean = value.signal(Signal::Term); print(b) },
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => { let b: boolean = value.signal(Signal::Term); print(b) },
+  Result::Err(error) => print(error.message()),
 }
-let ended: boolean = match r { Result::Ok { value } => exit_by(Signal::Int), Result::Err { error } => false }
+let ended: boolean = match r { Result::Ok(value) => exit_by(Signal::Int), Result::Err(error) => false }
 "#,
       &[],
       llvm,
@@ -2802,7 +2802,7 @@ let r = until_signal([2], 3)
   fn a_group_block_says_its_parameter() {
     let main = "use task::{ group, Group }\nuse time::{ sleep }\n\
       struct Problem { why: string }\n\
-      f work(): Task<Result<string, Problem>> = { sleep(1).await; Result::Ok { value: \"w\" } }\n\
+      f work(): Task<Result<string, Problem>> = { sleep(1).await; Result::Ok(\"w\") }\n\
       let unsaid = group(f(g) { g.start(work()); 1 })\n\
       let said = group(f(g: Group<Problem>) { g.start(work()); 1 })\n";
     let (_, out) = check(main, &[]);

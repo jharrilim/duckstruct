@@ -2,8 +2,8 @@
 // a shift by too much at the end, which stops it.
 struct Input { a: number, b: number, n: number }
 let { a, b, n } = match Input::decode("{\"a\": 172, \"b\": 202, \"n\": 3}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { a: 0, b: 0, n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { a: 0, b: 0, n: 0 },
 }
 let x = a as u8
 let y = b as u8
@@ -45,7 +45,7 @@ let m = while k < 1000u32 |(1u32 | 0u32)| |k| k << 1u32
 print(m)
 f low_byte(v) = v & 0xff
 print(low_byte(w | 0x1234u32))
-let nested: Option<Option<i32>> = Option::Some { value: Option::Some { value: 2 } }
+let nested: Option<Option<i32>> = Option::Some(Option::Some(2))
 print(nested is Option::Some)
 print(x << ((n as u32) + 5u32))
 print("not reached")

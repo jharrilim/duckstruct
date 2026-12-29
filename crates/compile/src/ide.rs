@@ -1184,10 +1184,10 @@ mod tests {
       ("for x in [1] |0| |acc, i| acc + i", "acc", 1, (0, 18)),
       ("while n > 1 |100| |n| n / 2", "n", 0, (0, 19)),
       (
-        "f g(r: Option<number>) = {\n  let Option::Some { value } = r else { 0 }\n  value\n}",
+        "f g(r: Option<number>) = {\n  let Option::Some(value) = r else { 0 }\n  value\n}",
         "value",
         1,
-        (1, 21),
+        (1, 19),
       ),
       (
         "trait T { f t(self): number; }\nimpl T for number { f t(self) = self }",
@@ -1227,7 +1227,7 @@ mod tests {
     assert_eq!(shown(source, "ducks", 1), "ducks: [Duck]");
     assert_eq!(
       shown("let a = Option::None", "Option", 0),
-      "enum Option<T> { Some { value: T }, None }"
+      "enum Option<T> { Some(T), None }"
     );
   }
 

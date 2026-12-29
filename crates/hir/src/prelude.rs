@@ -6,7 +6,7 @@
 use data_structures::{FxHashMap, FxHashSet};
 
 use crate::stmt::{Stmt, TraitMethodSig};
-use crate::ty::TypeExpr;
+use crate::ty::{TypeExpr, HELD};
 use crate::Database;
 
 /// The prelude's source.
@@ -325,8 +325,8 @@ fn is_errors(methods: &[TraitMethodSig]) -> bool {
 /// `Result` or `Option` with the fields the compiler reads and makes.
 fn has_the_variants(name: &str, own: &[Stmt]) -> bool {
   let variants: &[(&str, &[&str])] = match name {
-    "Result" => &[("Result::Ok", &["value"]), ("Result::Err", &["error"])],
-    "Option" => &[("Option::Some", &["value"]), ("Option::None", &[])],
+    "Result" => &[("Result::Ok", &[HELD]), ("Result::Err", &[HELD])],
+    "Option" => &[("Option::Some", &[HELD]), ("Option::None", &[])],
     _ => return false,
   };
   own.len() == variants.len()
@@ -428,7 +428,7 @@ mod tests {
   #[test]
   fn one_declared_the_same_replaces_the_preludes() {
     let same = redefined(
-      "enum Option<A> { Some { value: A }, None }\nenum Result<T, E> { Ok { value: T }, Err { error: E } }\nstruct TextError { at: number, byte: number }\ntrait Error { f message(self); }",
+      "enum Option<A> { Some(A), None }\nenum Result<T, E> { Ok(T), Err(E) }\nstruct TextError { at: number, byte: number }\ntrait Error { f message(self); }",
     );
     assert!(same.hidden.is_empty(), "{same:?}");
     assert_eq!(same.replaced.len(), 4);
@@ -437,16 +437,16 @@ mod tests {
   #[test]
   fn any_other_hides_it() {
     for (program, usable) in [
-      ("enum Option { Some { value: number }, None }", true),
+      ("enum Option { Some(number), None }", true),
       (
-        "enum Result<T> { Ok { value: T }, Err { error: string } }",
+        "enum Result<T> { Ok(T), Err(string) }",
         true,
       ),
       (
-        "enum Result<T, E> { Ok { value: E }, Err { error: T } }",
+        "enum Result<T, E> { Ok(E), Err(T) }",
         true,
       ),
-      ("enum Option<T> { Some { value: T }, None, Maybe }", false),
+      ("enum Option<T> { Some(T), None, Maybe }", false),
       ("enum Option<T> { Some { it: T }, None }", false),
       ("struct Result { home: number, away: number }", false),
       ("let Option = 1", false),

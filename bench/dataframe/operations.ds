@@ -12,8 +12,8 @@ let [folder, rounds] = args()
 
 // The value of `result`, or the end of the program.
 f sure(result) = match result {
-  Result::Ok { value } => value,
-  Result::Err { error } => { print(error.message()); exit(1) },
+  Result::Ok(value) => value,
+  Result::Err(error) => { print(error.message()); exit(1) },
 }
 
 f table_in(name: string): DataFrame =
@@ -26,7 +26,7 @@ f write(name: string, table: DataFrame) =
 f total(table: DataFrame): f64 = for { key: name, value: kind } in table.schema() |0.0| |so_far| {
   if kind == Kind::F64 || kind == Kind::I64 {
     for x in sure(table.optional_f64s(name)) |so_far| |t| {
-      match x { Option::Some { value } => t + value, Option::None => t }
+      match x { Option::Some(value) => t + value, Option::None => t }
     }
   } else {
     so_far
@@ -40,7 +40,7 @@ f once(work: f(): DataFrame): (f64, DataFrame) {
 }
 
 f timed(name: string, work: f(): DataFrame) {
-  let count = match rounds.to_number() { Option::Some { value } => value as i32, _ => 1 }
+  let count = match rounds.to_number() { Option::Some(value) => value as i32, _ => 1 }
   let (best, table) = for _ in 1..count |once(work)| |(best, _)| {
     let (took, table) = once(work)
     (best.min(took), table)
@@ -52,7 +52,7 @@ f report(): Result<DataFrame, DataFrameError> {
   let sales = table_in("sales")
   let count = sales.optional_i64s("count")?
   let some = sales.filter(f(i) = match count[i] {
-    Option::Some { value } => value >= 3i64,
+    Option::Some(value) => value >= 3i64,
     Option::None => false,
   })
   let (price, count) = (some.f64s("price")?, some.f64s("count")?)

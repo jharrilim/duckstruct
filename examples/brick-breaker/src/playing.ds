@@ -154,7 +154,7 @@ test "the mouse moves the paddle, in a window of any shape" {
 test "the picture is as fine as the window's pixels" {
   let win = Window::hidden(640, 480, scale=1.5)
   frames(win, start(), 1)
-  assert(match win.shown() { Option::Some { value } => value.width == 960, Option::None => false })
+  assert(match win.shown() { Option::Some(value) => value.width == 960, Option::None => false })
 }
 
 test "the space bar launches the ball, and goes on after a pause" {

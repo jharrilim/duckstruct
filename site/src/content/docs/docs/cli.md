@@ -265,7 +265,7 @@ Each is shown as the type it is in memory:
 
 With the scripts that come with a debug build loaded (see
 [Values as `print` writes them](#values-as-print-writes-them)), values show as `print`
-writes them: `[1, 2.5, 3]`, `Option::Some { value: 3 }`. Without, or with gdb's `print/r`
+writes them: `[1, 2.5, 3]`, `Option::Some(3)`. Without, or with gdb's `print/r`
 or lldb's `frame variable --raw`, each is shown as the type it is in memory:
 
 | A value of | Shows as | |
@@ -305,7 +305,7 @@ $1 = [Color::Red, Color::Rgb { r: 3 }]
 (gdb) print counts
 $2 = ["a": 3, "b": 4]
 (gdb) print maybe
-$3 = Option::Some { value: 3 }
+$3 = Option::Some(3)
 ```
 
 - **gdb's is `<program>-gdb.py`**, which gdb loads with the program from a folder it

@@ -8,7 +8,7 @@ quick
 closed late
 took longer than 20 ms
 closed beside it
-Result::Err { error: Problem { why: "it broke" } }
+Result::Err(Problem { why: "it broke" })
 cancelled where it waits, with what it started
 begun
 closed inner

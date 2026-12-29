@@ -7,13 +7,13 @@ line:
 line: last
 the end
 Option::None
-Result::Ok { value: "sécond" }
-Result::Ok { value: "" }
+Result::Ok("sécond")
+Result::Ok("")
 0
 16
-Result::Ok { value: "last" }
+Result::Ok("last")
 7
-Option::Some { value: b"s\xc3" }
+Option::Some(b"s\xc3")
 11
 20
 couldn't use file: log.txt (EBADF)
@@ -24,7 +24,7 @@ a1;b1;a2;
 600
 1
 true
-Result::Ok { value: "A1;b" }
+Result::Ok("A1;b")
 true
 6
 true
@@ -35,7 +35,7 @@ true
 0
 line: aa
 true
-Result::Ok { value: "b" }
+Result::Ok("b")
 already exists: records.bin
 file not found: missing.txt
 file not found: no-such-dir/x.txt

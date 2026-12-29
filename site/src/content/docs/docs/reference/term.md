@@ -24,7 +24,7 @@ use term::{ raw, keys, Key }
 
 // Shows each key as it's pressed, until q.
 f show_keys(): Task<number> = match keys().await {
-  Option::Some { value } => if value.contains(Key::Char { c: "q" }) { 0 } else {
+  Option::Some(value) => if value.contains(Key::Char { c: "q" }) { 0 } else {
     print(value)
     show_keys().await
   },
@@ -32,11 +32,11 @@ f show_keys(): Task<number> = match keys().await {
 }
 
 f main() = match raw() {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let _ = show_keys().await
     value.restore()
   },
-  Result::Err { error } => { print(error.message()); false },
+  Result::Err(error) => { print(error.message()); false },
 }
 
 main().await   // stdin isn't a terminal, when it isn't one
@@ -367,7 +367,7 @@ when neither is a terminal. A terminal can be resized at any time: `os`'s
 ```duckstruct
 use term::{ size }
 
-print(size())   // e.g. Option::Some { value: Size { rows: 24, cols: 80 } }
+print(size())   // e.g. Option::Some(Size { rows: 24, cols: 80 })
 ```
 
 ### `strike`

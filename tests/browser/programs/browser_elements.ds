@@ -21,12 +21,12 @@ elements.define("x-duck", {
   disconnected: f(_el, told) = told.lines.send("${told.name} out"),
   adopted: f(_el, from, to, told) = told.lines.send("from '${from.title}' to '${to.title}'"),
   attribute_changed: f(el, name, before, now, told) {
-    let was = match before { Option::Some { value } => value, Option::None => "nothing" }
-    let is_now = match now { Option::Some { value } => value, Option::None => "nothing" }
+    let was = match before { Option::Some(value) => value, Option::None => "nothing" }
+    let is_now = match now { Option::Some(value) => value, Option::None => "nothing" }
     told.lines.send("${name}: ${was}, then ${is_now}")
     match el.shadow_root {
-      Option::Some { value } => match value.query_selector("b") {
-        Option::Some { value } => { value.text_content = is_now },
+      Option::Some(value) => match value.query_selector("b") {
+        Option::Some(value) => { value.text_content = is_now },
         Option::None => {},
       },
       Option::None => {},
@@ -37,7 +37,7 @@ elements.define("x-duck", {
 document.title = "here"
 let page = document.create_element("main")
 match document.body {
-  Option::Some { value } => value.append(page),
+  Option::Some(value) => value.append(page),
   Option::None => {},
 }
 let duck = document.create_element("x-duck")
@@ -51,7 +51,7 @@ let other = document.create_element("x-duck")
 page.append(other)
 
 f show(count: i32): Task<_> = match made.recv().await {
-  Option::Some { value } => for _ in 0..count { print(value.lines.recv().await) },
+  Option::Some(value) => for _ in 0..count { print(value.lines.recv().await) },
   Option::None => {},
 }
 show(6).await
@@ -63,7 +63,7 @@ elements.define("x-late", {
   connected: f(el) { el.text_content = "${el.text_content}, late" },
 })
 match document.query_selector("#late") {
-  Option::Some { value } => print(value.text_content),
+  Option::Some(value) => print(value.text_content),
   Option::None => print("none"),
 }
 print((elements.get("x-late") is Option::Some, elements.get("x-none") is Option::Some))
@@ -72,7 +72,7 @@ print((elements.get("x-late") is Option::Some, elements.get("x-none") is Option:
 elements.define("x-link", { connected: f(el) { el.title = "a link" } }, { extends: "a" })
 page.insert_adjacent_html("beforeend", "<a is=x-link id=link href=/duck></a>")
 match document.query_selector("#link") {
-  Option::Some { value } => match value {
+  Option::Some(value) => match value {
     HTMLAnchorElement a => print((a.title, a.pathname)),
     _ => print("not a link"),
   },
@@ -93,7 +93,7 @@ page.insert_adjacent_html(
   "<form id=form><fieldset id=set><x-field name=bird></x-field></fieldset></form>",
 )
 match document.query_selector("#form") {
-  Option::Some { value } => match value {
+  Option::Some(value) => match value {
     HTMLFormElement form => {
       print(FormData::new(form).get("bird"))
       form.reset()
@@ -104,7 +104,7 @@ match document.query_selector("#form") {
   Option::None => {},
 }
 match document.query_selector("#set") {
-  Option::Some { value } => { value.set_attribute("disabled", "") },
+  Option::Some(value) => { value.set_attribute("disabled", "") },
   Option::None => {},
 }
 

@@ -14,7 +14,7 @@ db.exec("create table vs (id integer primary key, v)")?
 
 // What SQLite stored it as, and what it reads back as.
 f back(db: Db): Result<string, SqliteError> = match db.query_one("select typeof(v), v from vs order by id desc", [])? {
-  Option::Some { value: row } => show(row.values[0]) + ": " + show(row.values[1]),
+  Option::Some(row) => show(row.values[0]) + ": " + show(row.values[1]),
   Option::None => "no row",
 }
 
@@ -37,7 +37,7 @@ for b in [b"", b"\x00\xff\x00", b"text"] {
   db.run("insert into vs (v) values (?)", [b])?
   print(back(db)?)
 }
-for o in [Option::None, Option::Some { value: 4 }] {
+for o in [Option::None, Option::Some(4)] {
   db.run("insert into vs (v) values (?)", [o])?
   print(back(db)?)
 }

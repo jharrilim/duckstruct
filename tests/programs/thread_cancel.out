@@ -3,7 +3,7 @@ true
 after cancel
 timed stopped
 took longer than 200 ms
-Result::Ok { value: "got x" }
+Result::Ok("got x")
 in the group stopped
-Result::Err { error: Problem { why: "broken failed" } }
+Result::Err(Problem { why: "broken failed" })
 end

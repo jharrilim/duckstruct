@@ -117,6 +117,6 @@ f __decode(text: string | bytes, url: boolean): Result<bytes, Base64Error> = {
     else if d.pads > 0 && d.pads < d.need { __fail(d, "the padding isn't finished", codes.length()) }
     else if d.pads > 0 { d }
     else { __finish(d) }
-  if end.error != "" { Result::Err { error: Base64Error { reason: end.error, at: end.at } } }
-  else { Result::Ok { value: __bytes(read.values) } }
+  if end.error != "" { Result::Err(Base64Error { reason: end.error, at: end.at }) }
+  else { Result::Ok(__bytes(read.values)) }
 }

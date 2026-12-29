@@ -85,7 +85,7 @@ let _ = (await kept.put(Request::new("/b"), Response::new("two", { headers: [("x
 let _ = (await kept.add("main.js"))?
 print((await kept.keys())?.length())
 print(match (await kept.match("/b"))? {
-  Option::Some { value } => value.headers.get("x-kind"),
+  Option::Some(value) => value.headers.get("x-kind"),
   Option::None => Option::None,
 })
 print(((await kept.match("/none"))?, (await caches.has("answers"))?, (await caches.keys())?))
@@ -116,7 +116,7 @@ let inside = (await pond.entries())?
 print((for (name, one) in inside { "${name}: ${one.kind}" }).sort())
 print((
   (await files.resolve(file))?,
-  match await pond.get_file_handle("none") { Result::Err { error } => error.name, _ => "found" },
+  match await pond.get_file_handle("none") { Result::Err(error) => error.name, _ => "found" },
 ))
 let _ = (await files.remove_entry("pond", { recursive: true }))?
 print((await files.entries())?.length())

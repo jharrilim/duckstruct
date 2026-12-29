@@ -52,7 +52,7 @@ Duckstruct.Lib.Host =
     // it the program's, as it does in what follows.
     function option(v, name, of) {
       if (v === null || v === undefined) return tagged(name + "::None", {});
-      return tagged(name + "::Some", { value: of ? of(v) : v });
+      return tagged(name + "::Some", { 0: of ? of(v) : v });
     }
 
     // Whether `v` is an object of the program's, or options.

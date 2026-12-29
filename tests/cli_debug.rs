@@ -39,8 +39,8 @@ f later(n) {
 }
 
 let input = match Input::decode("{\"w\": 3, \"h\": 4, \"label\": \"box\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { w: 0, h: 0, label: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { w: 0, h: 0, label: "" },
 }
 let sides = [input.w, input.h, input.w]
 let unread = [input.w, input.h]
@@ -317,8 +317,8 @@ use time::{ sleep }
 
 struct Input { n: number }
 let n = match Input::decode("{\"n\": 7}") {
-  Result::Ok { value } => value.n,
-  Result::Err { error } => 1,
+  Result::Ok(value) => value.n,
+  Result::Err(error) => 1,
 }
 
 f deeper(xs, i, depth) =
@@ -430,8 +430,8 @@ struct P { x: number, name: string }
 struct Node { value: number, next: Option<Node> }
 struct Input { n: number, text: string }
 let input = match Input::decode("{\"n\": 3, \"text\": \"a\\u0000b\\n\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, text: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, text: "" },
 }
 f wait(n: number) {
   sleep(1).await
@@ -443,7 +443,7 @@ f show(n: number, text: string) {
   let names = ["x", text]
   let p = P { x: n, name: "n" }
   let colors = [Color::Red, Color::Rgb { r: n }, Color::Named { on: n > 2, at: (0 - 5) as i16, name: "z" }, Color::Many { all: [7, 8] }]
-  let maybe = if n > 2 { Option::Some { value: n } } else { Option::None }
+  let maybe = if n > 2 { Option::Some(n) } else { Option::None }
   let data = text.to_bytes()
   let empty: [number] = []
   let none: Map<string, number> = [:]
@@ -451,7 +451,7 @@ f show(n: number, text: string) {
   let anon = { a: n }
   let seen = Set::of([n, n + 1])
   let add = f(x, y) = x + y + n
-  let node = Node { value: n, next: Option::Some { value: Node { value: n + 1, next: Option::None } } }
+  let node = Node { value: n, next: Option::Some(Node { value: n + 1, next: Option::None }) }
   let big = n > 2
   let task = wait(n)
   print(counts)
@@ -488,7 +488,7 @@ const KINDS_SHOWN: &[(&str, &str)] = &[
     "colors",
     r#"[Color::Red, Color::Rgb { r: 3 }, Color::Named { on: true, at: -5, name: "z" }, Color::Many { all: [7, 8] }]"#,
   ),
-  ("maybe", "Option::Some { value: 3 }"),
+  ("maybe", "Option::Some(3)"),
   ("data", r#"b"a\x00b\n""#),
   ("empty", "[]"),
   ("none", "[:]"),
@@ -498,7 +498,7 @@ const KINDS_SHOWN: &[(&str, &str)] = &[
   ("add", "f(_, _)"),
   (
     "node",
-    "Node { value: 3, next: Option::Some { value: Node { value: 4, next: Option::None } } }",
+    "Node { value: 3, next: Option::Some(Node { value: 4, next: Option::None }) }",
   ),
   ("big", "true"),
   ("task", "Task"),

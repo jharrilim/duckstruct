@@ -4,7 +4,7 @@
 use math::{ nan }
 
 struct Seed { n: number }
-let seed = match Seed::decode("{\"n\": 12345}") { Result::Ok { value } => value.n, Result::Err { error } => 1 }
+let seed = match Seed::decode("{\"n\": 12345}") { Result::Ok(value) => value.n, Result::Err(error) => 1 }
 f next(n: number) = (n * 1103 + 12347) % 1000003
 
 f numbers(n: number, count: number) = {

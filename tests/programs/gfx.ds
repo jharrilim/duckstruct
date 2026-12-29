@@ -4,7 +4,7 @@ use gfx::{ Surface, Path, Color, Transform, Image }
 use math::{ pi, Math }
 struct In { o: f64 }
 // 0, known only at run time, so the drawing happens then rather than while checking.
-let i = match In::decode("{\"o\": 0}") { Result::Ok { value } => value, Result::Err { error } => In { o: 1.0 } }
+let i = match In::decode("{\"o\": 0}") { Result::Ok(value) => value, Result::Err(error) => In { o: 1.0 } }
 let o = i.o
 
 // Each pixel's alpha, a row to a line.

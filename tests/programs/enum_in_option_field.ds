@@ -4,15 +4,15 @@ enum Bad { Failed { code: number, text: string }, Large { column: string }, Clos
 struct Reading { rows: [string], error: Option<Bad> }
 
 f why(r: Reading): string = match r.error {
-  Option::Some { value: Bad::Failed { code, text } } => "failed ${code}: " + text,
-  Option::Some { value: Bad::Large { column } } => "large: " + column,
-  Option::Some { value: Bad::Closed } => "closed",
+  Option::Some(Bad::Failed { code, text }) => "failed ${code}: " + text,
+  Option::Some(Bad::Large { column }) => "large: " + column,
+  Option::Some(Bad::Closed) => "closed",
   Option::None => "${r.rows.length()} rows",
 }
 
 f branches(n: number): Reading =
   if n == 0 { Reading { rows: ["a"], error: Option::None } }
-  else { Reading { rows: [], error: Option::Some { value: Bad::Large { column: "c${n}" } } } }
+  else { Reading { rows: [], error: Option::Some(Bad::Large { column: "c${n}" }) } }
 
 f failure(n: number): Bad = if n > 5 { Bad::Closed } else { Bad::Failed { code: n, text: "t${n}" } }
 
@@ -20,8 +20,8 @@ f read(n: number, stop: number): Reading =
   while true |Reading { rows: [], error: Option::None }| |acc| {
     let at = acc.rows.length()
     if at == n { break acc }
-    else if at == stop { break Reading { rows: [], error: Option::Some { value: failure(n) } } }
-    else if at == 4 { break Reading { rows: [], error: Option::Some { value: Bad::Large { column: "c${n}" } } } }
+    else if at == stop { break Reading { rows: [], error: Option::Some(failure(n)) } }
+    else if at == 4 { break Reading { rows: [], error: Option::Some(Bad::Large { column: "c${n}" }) } }
     else { Reading { rows: acc.rows.push("r${n}"), error: Option::None } }
   }
 

@@ -50,14 +50,14 @@ print(race([number_later(100), word_later(5)]).await)
 
 print("inside a `within`, which cancels them all")
 match within(30, race([steps("x", 100), steps("y", 200)])).await {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }
 
 print("a `within` in a race")
 f timed(): Task<string> = match within(10, steps("timed", 100)).await {
-  Result::Ok { value } => value,
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value,
+  Result::Err(error) => error.message(),
 }
 print(race([timed(), steps("untimed", 50)]).await)
 

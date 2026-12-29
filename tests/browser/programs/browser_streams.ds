@@ -22,7 +22,7 @@ use browser::{
   Blob,
 }
 
-f failed(r) = match r { Result::Err { error } => error.name, _ => "nothing wrong" }
+f failed(r) = match r { Result::Err(error) => error.name, _ => "nothing wrong" }
 
 // Streams, by what gives and takes.
 let given = ReadableStream::new(
@@ -50,8 +50,8 @@ let bytes = ReadableStream::new({
   type: "bytes",
   pull: f(c: ReadableByteStreamController) {
     match c.byob_request {
-      Option::Some { value: asked } => match asked.view {
-        Option::Some { value: view } => { print(view.length()); asked.respond(2) },
+      Option::Some(asked) => match asked.view {
+        Option::Some(view) => { print(view.length()); asked.respond(2) },
         _ => print("no view"),
       },
       _ => { c.enqueue([1, 2, 3].to_bytes()); print(c.desired_size); c.close() },
@@ -118,7 +118,7 @@ older.onload = f(_) = print((
   older.response is string,
   older.with_credentials,
   match older.response_xml {
-    Option::Some { value } => value.document_element.expect("a").text_content,
+    Option::Some(value) => value.document_element.expect("a").text_content,
     _ => Option::None,
   },
 ))
@@ -143,7 +143,7 @@ print((
   pages.has_reg_exp_groups,
 ))
 print(match pages.exec("https://a.example.com/birds/5?q=1#x") {
-  Option::Some { value } => value.pathname.input,
+  Option::Some(value) => value.pathname.input,
   _ => "none",
 })
 let file = FileReader::new()

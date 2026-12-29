@@ -114,7 +114,7 @@ mod tests {
 
   #[test]
   fn parse_tuple_patterns() {
-    let code = "let (a, [b, (c, _)]) = x\nfor (i, { key }) in ys { i }\nmatch t { (q, 0) => q, (_, Option::Some { value }) => value }";
+    let code = "let (a, [b, (c, _)]) = x\nfor (i, { key }) in ys { i }\nmatch t { (q, 0) => q, (_, Option::Some(value)) => value }";
     parse_snapshot!(code);
   }
 
@@ -1626,7 +1626,7 @@ let { kind: b"a" } = v"#;
     #[test]
     fn parse_type_parameters_and_arguments() {
       // `<...>` after a declaration's name, and after a type's name; never in expressions.
-      let code = "struct Pair<A, B> { first: A, second: B }\nenum Option<T> { Some { value: T }, None }\nf g(o: Option<Pair<number, string>>) = o";
+      let code = "struct Pair<A, B> { first: A, second: B }\nenum Option<T> { Some(T), None }\nf g(o: Option<Pair<number, string>>) = o";
       assert_no_errors(code);
       parse_snapshot!(code);
     }
@@ -1740,7 +1740,7 @@ let { kind: b"a" } = v"#;
     #[test]
     fn parse_break_with_a_value() {
       // `break` takes the whole expression after it on its line, struct literals included.
-      let code = "let a = for x in xs |0| |acc, i| if x > 9 { break acc + x } else { acc + 1 }\nlet b = for x in xs |Option::None| |acc, i| if x > 9 { break Option::Some { value: x } } else { acc }\nlet c = for x in xs { break { found: x } }";
+      let code = "let a = for x in xs |0| |acc, i| if x > 9 { break acc + x } else { acc + 1 }\nlet b = for x in xs |Option::None| |acc, i| if x > 9 { break Option::Some(x) } else { acc }\nlet c = for x in xs { break { found: x } }";
       assert_no_errors(code);
       parse_snapshot!(code);
     }
@@ -1757,7 +1757,7 @@ let { kind: b"a" } = v"#;
     #[test]
     fn parse_let_else() {
       // Any `match` pattern: a variant, a typed part, a literal; and a plain name.
-      let code = "f g(x) {\n  let Option::Some { value } = x else { 0 }\n  let number n = value else { 1 }\n  let 0 = n - 1 else { 2 }\n  let y = n else { 3 }\n  let [a, b] = [y, y] else { 4 }\n  a + b\n}";
+      let code = "f g(x) {\n  let Option::Some(value) = x else { 0 }\n  let number n = value else { 1 }\n  let 0 = n - 1 else { 2 }\n  let y = n else { 3 }\n  let [a, b] = [y, y] else { 4 }\n  a + b\n}";
       assert_no_errors(code);
       parse_snapshot!(code);
     }
@@ -1880,7 +1880,7 @@ let { kind: b"a" } = v"#;
     fn a_for_pattern_other_than_a_name_object_or_array_is_an_error() {
       for code in [
         "for 1 in xs { 1 }",
-        "for Option::Some { value } in xs { value }",
+        "for Shape::Circle { r } in xs { r }",
       ] {
         let errors = parse(code).errors;
         assert!(!errors.is_empty(), "{}", code);
@@ -1960,7 +1960,7 @@ let { kind: b"a" } = v"#;
     #[test]
     fn parse_nested_variant_patterns() {
       // A field's pattern can name a type: a variant with its own pattern, or alone.
-      let code = "match r { Result::Err { error: FileError::NotFound { path } } => path, Result::Err { error: FileError::Denied } => 1, _ => 0 }";
+      let code = "match r { Result::Err(FileError::NotFound { path }) => path, Result::Err(FileError::Denied) => 1, _ => 0 }";
       assert_no_errors(code);
       parse_snapshot!(code);
     }

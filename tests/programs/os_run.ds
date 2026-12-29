@@ -8,12 +8,12 @@ f how(e: Exit): string = match e {
   Exit::Signal { name } => name,
 }
 f show(r: Result<Output, ProcessError>) = match r {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(how(value.exit))
     print(value.text())
     if value.stderr.length() > 0 { print("stderr: " + value.stderr.to_text_lossy()) }
   },
-  Result::Err { error } => print("error: " + error.message()),
+  Result::Err(error) => print("error: " + error.message()),
 }
 
 // Arguments reach it as they are.
@@ -53,8 +53,8 @@ print("-- a lot both ways")
 let big = "0123456789abcdef".repeat(65536).to_bytes()
 let noisy = ["-c", "head -c 1048576 /dev/zero >&2; cat"]
 f sizes(r: Result<Output, ProcessError>) = match r {
-  Result::Ok { value } => print([value.stdout.length(), value.stderr.length()]),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print([value.stdout.length(), value.stderr.length()]),
+  Result::Err(error) => print(error.message()),
 }
 sizes(run("sh", noisy, input=big).await)
 sizes(sync run("sh", noisy, input=big))
@@ -69,5 +69,5 @@ f after(ms: string, name: string) = {
 let _ = await [after("0.4", "second"), after("0.1", "first")]
 let all = await for name in ["true", "false", "surely-not-there"] { run(name) }
 for r in all {
-  print(match r { Result::Ok { value } => how(value.exit), Result::Err { error } => error.message() })
+  print(match r { Result::Ok(value) => how(value.exit), Result::Err(error) => error.message() })
 }

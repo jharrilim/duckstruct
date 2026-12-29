@@ -10,8 +10,8 @@ enum Tree { Leaf(i32), Node(Tree, Tree) }
 opaque struct Id(i32)
 struct Input { n: i32, s: string, x: f64 }
 let i = match Input::decode("{\"n\": 7, \"s\": \"duck\", \"x\": 2.5}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, s: "", x: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, s: "", x: 0 },
 }
 
 // Built, printed and read.
@@ -49,7 +49,7 @@ print(m + m.double())
 print(m == Meters(2.5))
 print(m == Meters(i.x + 1))
 let grid = [Pair(i.n, 0): "start", Pair(0, i.n): "end"]
-print(match grid.get(Pair(7, 0)) { Option::Some { value } => value, Option::None => "nothing" })
+print(match grid.get(Pair(7, 0)) { Option::Some(value) => value, Option::None => "nothing" })
 
 // Variants.
 f pick(n: i32): Out<i32> =
@@ -93,15 +93,22 @@ let log = Log {
 }
 let text = json::encode(log)
 print(text)
-print(match Log::decode(text) { Result::Ok { value } => "${value == log}", Result::Err { error } => error.message() })
+print(match Log::decode(text) { Result::Ok(value) => "${value == log}", Result::Err(error) => error.message() })
 print(json::stringify(Log::to_json(log)))
 print(Log::encode(log) == text)
 f read(text: string): string = match Log::decode(text) {
-  Result::Ok { value } => value.by.0,
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => value.by.0,
+  Result::Err(error) => error.message(),
 }
 print(read("{\"at\": [1], \"by\": \"x\", \"events\": []}"))
 print(read("{\"at\": [1, \"a\"], \"by\": 3, \"events\": []}"))
 print(read("{\"at\": [1, \"a\"], \"by\": \"x\", \"events\": [{\"type\": \"Moved\"}]}"))
 print(read("{\"at\": [1, \"a\"], \"by\": \"x\", \"events\": [{\"type\": \"Sized\", \"value\": [1]}]}"))
 print(read("{\"at\": [1, \"a\"], \"by\": \"y\", \"events\": [], \"nick\": \"z\"}"))
+
+// A function held by position.
+struct Handler(f(i32): i32)
+let doubled = Handler(f (n: i32) = n * 2)
+print(doubled.0(i.n))
+f handled(h: Handler, n: i32): i32 = h.0(n) + match h { Handler(run) => run(1) }
+print(handled(Handler(f (n: i32) = n + i.n), 10))

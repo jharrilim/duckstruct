@@ -9,7 +9,7 @@ f size(s: Shape) = match s {
 }
 
 f size_of(all: [Named], name: string) = match all.find(f(n) = n.name == name) {
-  Option::Some { value } => size(value.shape),
+  Option::Some(value) => size(value.shape),
   Option::None => -1,
 }
 

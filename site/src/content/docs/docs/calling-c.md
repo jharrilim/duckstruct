@@ -14,7 +14,7 @@ extern "c" {
 }
 
 print(strlen("duckstruct")) // 10
-print(getenv("HOME"))       // Option::Some { value: "/home/duck" }
+print(getenv("HOME"))       // Option::Some("/home/duck")
 ```
 
 C functions need a native build. Compiling a program that has an `extern` block to
@@ -105,7 +105,7 @@ extern "c" {
 }
 
 let editor = match getenv("EDITOR") {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "vi",
 }
 print(editor)
@@ -162,7 +162,7 @@ extern "c" {
 pub opaque struct Scratch { file: CFile }
 
 pub f scratch(): Option<Scratch> = match tmpfile() {
-  Option::Some { value } => Option::Some { value: Scratch { file: value } },
+  Option::Some(value) => Option::Some(Scratch { file: value }),
   Option::None => Option::None,
 }
 
@@ -176,7 +176,7 @@ impl Closes for Scratch {
 }
 
 match scratch() {
-  Option::Some { value } => with let s = value { s.write("duck") },
+  Option::Some(value) => with let s = value { s.write("duck") },
   Option::None => print("no file"),
 }
 ```
@@ -448,9 +448,9 @@ extern "c" {
 
 // A NULL path is the program and what it links; 2 is `RTLD_NOW`.
 match dlopen(Option::None, 2) {
-  Option::Some { value } => {
+  Option::Some(value) => {
     match strlen_in(value, "strlen") {
-      Option::Some { value } => print(unsafe { value.call("duck") }), // 4
+      Option::Some(value) => print(unsafe { value.call("duck") }), // 4
       Option::None => print("no strlen"),
     }
     dlclose(value)
@@ -607,7 +607,7 @@ kind = "library"
 export f duck_sum(a: i32, b: i32): i32 = a + b
 export f duck_greeting(name: string): string = "hello, " + name
 export f duck_find(name: string): Option<string> =
-  if name == "dot" { Option::Some { value: "Dot the duck" } } else { Option::None }
+  if name == "dot" { Option::Some("Dot the duck") } else { Option::None }
 ```
 
 `ds build` writes `libduck.so` (`libduck.dylib` on macOS), and `duck.h` beside it, with a
@@ -719,7 +719,7 @@ export type MooFileCursor = Cursor
 export f moofile_cursor_free(c: take Option<Cursor>) {}
 
 export f moofile_close(db: take Collection, err_out: out Option<string>): i32 =
-  if db.path == "busy" { (1, Option::Some { value: "still busy" }) } else { (0, Option::None) }
+  if db.path == "busy" { (1, Option::Some("still busy")) } else { (0, Option::None) }
 
 export f moofile_free_string(s: take Option<string>) {}
 ```
@@ -755,7 +755,7 @@ export f store_open(path: string, db: out Option<Store>): i32 =
   if path.length() == 0 {
     (1, Option::None)
   } else {
-    (0, Option::Some { value: Store { path, rows: [] } })
+    (0, Option::Some(Store { path, rows: [] }))
   }
 ```
 
@@ -809,7 +809,7 @@ pub struct Store { path: string, rows: [string] }
 export type store_db = Store
 
 pub f open(path: string): Option<Store> =
-  if path.length() == 0 { Option::None } else { Option::Some { value: Store { path, rows: [] } } }
+  if path.length() == 0 { Option::None } else { Option::Some(Store { path, rows: [] }) }
 
 export f store_count(db: Store): i32 = db.rows.length()
 ```
@@ -819,7 +819,7 @@ export f store_count(db: Store): i32 = db.rows.length()
 use store::db::{ Store, open }
 
 export f store_open(path: string, db: out Option<Store>): i32 = match open(path) {
-  Option::Some { value } => (0, Option::Some { value }),
+  Option::Some(value) => (0, Option::Some(value)),
   Option::None => (1, Option::None),
 }
 ```

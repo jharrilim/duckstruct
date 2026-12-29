@@ -21,14 +21,14 @@ f lines(out: Sender, name: string, count: number, ms: number) = with let d = (Do
 }
 
 f said(s: ResponseStream, name: string): string = match s.header(name) {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "-",
 }
 
 // Each line as it comes, to the body's end.
 f each_line(s: ResponseStream) = while true |0| |n| {
   match s.read_line().await? {
-    Option::Some { value } => { print("  client: " + value); n + 1 },
+    Option::Some(value) => { print("  client: " + value); n + 1 },
     Option::None => break n,
   }
 }
@@ -40,7 +40,7 @@ f say(listener: Listener, answer: string) = while true |0| |n| {
   let conn = listener.accept().await?
   let asked = while true |""| |line| {
     match conn.read_line().await? {
-      Option::Some { value } => if value == "" { break line } else { value },
+      Option::Some(value) => if value == "" { break line } else { value },
       Option::None => break line,
     }
   }
@@ -63,7 +63,7 @@ let serving = Server {}
   .get("/forever", f(req: Request) = stream(200, "text/plain", f(out: Sender) = lines(out, "forever", 1000, 20).await))
   .get("/fails", f(req: Request) = stream(200, "text/plain", f(out: Sender) = {
     out.send("before\n").await?
-    Result::Err { error: TextError { at: 0, byte: 255 } }?
+    Result::Err(TextError { at: 0, byte: 255 })?
     out.send("after\n").await?
     1
   }))
@@ -87,7 +87,7 @@ let seen = with let s = (client.open("GET", "/events").await?) {
   print("  ${said(s, "content-type")} ${said(s, "cache-control")}")
   while true |0| |n| {
     match s.next_event().await? {
-      Option::Some { value } => { print("  " + shown_event(value)); n + 1 },
+      Option::Some(value) => { print("  " + shown_event(value)); n + 1 },
       Option::None => break n,
     }
   }
@@ -96,7 +96,7 @@ print(seen)
 
 print("a client that goes cancels the writer")
 let left = with let s = (client.open("GET", "/forever").await?) {
-  match s.read_line().await? { Option::Some { value } => print("  client: " + value), Option::None => print("  client: nothing") }
+  match s.read_line().await? { Option::Some(value) => print("  client: " + value), Option::None => print("  client: nothing") }
   print("  client: going")
   1
 }
@@ -127,8 +127,8 @@ let timed = Server {}
   .listen_on(timed_listener)
 let cut = with let s = (Client {}.open("GET", "http://" + timed_listener.address() + "/forever").await?) {
   match each_line(s).await {
-    Result::Ok { value } => "ended",
-    Result::Err { error } => error.message().split(timed_listener.address()).join("HOST"),
+    Result::Ok(value) => "ended",
+    Result::Err(error) => error.message().split(timed_listener.address()).join("HOST"),
   }
 }
 print(cut)
@@ -147,9 +147,9 @@ let short_up = say(short, "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nnot 50")
 let raw = Client {}
 for l in [sized, chunked, ended] {
   let got = with let s = (raw.open("GET", "http://" + l.address() + "/").await?) {
-    let first = match s.read_line().await? { Option::Some { value } => value, Option::None => "(none)" }
+    let first = match s.read_line().await? { Option::Some(value) => value, Option::None => "(none)" }
     let rest = s.read_all().await?
-    let after = match s.read().await? { Option::Some { value } => "more", Option::None => "then none" }
+    let after = match s.read().await? { Option::Some(value) => "more", Option::None => "then none" }
     "${first} / ${rest.to_text_lossy().split("\n").join("|")} / ${after}"
   }
   print(got)
@@ -157,8 +157,8 @@ for l in [sized, chunked, ended] {
 for l in [broken, short] {
   let got = with let s = (raw.open("GET", "http://" + l.address() + "/").await?) {
     match s.read_all().await {
-      Result::Ok { value } => value.to_text_lossy(),
-      Result::Err { error } => error.message().split(l.address()).join("HOST"),
+      Result::Ok(value) => value.to_text_lossy(),
+      Result::Err(error) => error.message().split(l.address()).join("HOST"),
     }
   }
   print(got)

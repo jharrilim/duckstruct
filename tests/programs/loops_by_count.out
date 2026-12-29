@@ -17,7 +17,7 @@
 [16, 9, 4, 1, 0]
 354
 [1, 9]
-Option::Some { value: 246 }
+Option::Some(246)
 [a0, bb1, ccc2]
 [[a00, a01], [bb10, bb11, bb12], [ccc20, ccc21, ccc22, ccc23]]
 [a02, bb13, ccc24]

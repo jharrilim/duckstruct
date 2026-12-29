@@ -48,7 +48,7 @@ match own.exports {
   _ => print("nothing"),
 }
 print(match await WebAssembly::instantiate("no".to_bytes()) {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   _ => "it's one",
 })
 let streamed = Response::new(add, { headers: [("content-type", "application/wasm")] })
@@ -210,7 +210,7 @@ print((
 ))
 
 // What's drawn, as it's drawn.
-f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+f same(found, one) = match found { Option::Some(value) => value == one, _ => false }
 let stream = canvas.capture_stream(0)
 let track = stream.get_video_tracks().get(0).expect("one")
 print((
@@ -231,7 +231,7 @@ print((
 
 other.remove_track(track)
 print(other.get_tracks().length())
-film.src_object = Option::Some { value: stream }
+film.src_object = Option::Some(stream)
 print(film.src_object is Option::Some)
 let recorder = MediaRecorder::new(stream, { mime_type: "video/webm" })
 print((recorder.state, recorder.mime_type))

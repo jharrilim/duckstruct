@@ -12,15 +12,15 @@ true
 (24, true, true)
 (1, 0, true)
 ("slide", "running", true, 1, 1)
-(Option::Some { value: 500 }, "50px", "paused")
+(Option::Some(500), "50px", "paused")
 (2, "active")
 (true, "replace", Option::None, 2)
-(Option::Some { value: 1000 }, Option::Some { value: "both" }, Option::Some { value: "linear" }, Option::Some { value: 1 }, Option::Some { value: "normal" }, Option::Some { value: 0 })
-(Option::Some { value: 0.5 }, Option::Some { value: 0 }, Option::Some { value: 1000 }, Option::Some { value: 1000 }, Option::Some { value: 500 })
-Option::Some { value: 0.25 }
+(Option::Some(1000), Option::Some("both"), Option::Some("linear"), Option::Some(1), Option::Some("normal"), Option::Some(0))
+(Option::Some(0.5), Option::Some(0), Option::Some(1000), Option::Some(1000), Option::Some(500))
+Option::Some(0.25)
 (true, "finished", "100px")
 ("idle", Option::None, "100px")
-("finish", Option::Some { value: 2000 })
+("finish", Option::Some(2000))
 ("finished", true)
 1
 3

@@ -23,8 +23,8 @@ extern "c" {
 
 struct Input { seconds: i64, words: string }
 let input = match Input::decode("{\"seconds\": 1700000000, \"words\": \"duck soup\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { seconds: 0, words: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { seconds: 0, words: "" },
 }
 
 // A `struct tm` C fills in.
@@ -32,7 +32,7 @@ let time = Buffer::filled(input.seconds, 1)
 let (given, tm) = gmtime_r(time)
 print(tm.year + 1900)
 print([tm.mon + 1, tm.mday, tm.hour, tm.min, tm.sec])
-print(match given { Option::Some { value } => "a pointer back", Option::None => "NULL" })
+print(match given { Option::Some(value) => "a pointer back", Option::None => "NULL" })
 
 // Given back to C, by pointer.
 print(timegm(tm) == input.seconds)
@@ -43,11 +43,11 @@ print(text.to_bytes().slice(0, n as i32).to_text_lossy())
 // Read through the `Ptr` C gives, and the text its `zone` points to.
 let shared = unsafe { gmtime(time).read() }
 print(shared.yday)
-print(match shared.zone { Option::Some { value } => unsafe { value.text() }, Option::None => "no zone" })
+print(match shared.zone { Option::Some(value) => unsafe { value.text() }, Option::None => "no zone" })
 
 // A `Buffer` C reads a file into.
 let read = match tmpfile() {
-  Option::Some { value } => {
+  Option::Some(value) => {
     fputs(input.words, value)
     rewind(value)
     let into = Buffer::filled(0u8, 4)

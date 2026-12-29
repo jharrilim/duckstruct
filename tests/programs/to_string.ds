@@ -1,8 +1,8 @@
 // A type that implements `ToString` is written by it, wherever it's written (docs/design/to-string.md).
 struct Input { n: i32 }
 let input = match Input::decode("{\"n\": 1250}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 struct Money { cents: i32 }
 f two(n: number): string = if n < 10 { "0${n}" } else { "${n}" }
@@ -25,7 +25,7 @@ print(price)
 print("costs ${price}, or ${price} for ${2}")
 print([price, Money { cents: 5 }])
 print(Order { id: 1, total: price, notes: ["a"] })
-print((price, Option::Some { value: price }))
+print((price, Option::Some(price)))
 print(["a": price])
 f circle(r: number): Shape = Shape::Circle { r: r }
 let many: Shape = Shape::Many { of: [circle(input.n), Shape::Dot] }

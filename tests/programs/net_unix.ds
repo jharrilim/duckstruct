@@ -9,7 +9,7 @@ use os::{ temp_dir, pid, run }
 
 f echo(conn: Connection): Task<Result<number, NetError>> = {
   let line = conn.read_line().await?
-  let said = match line { Option::Some { value } => value, Option::None => "" }
+  let said = match line { Option::Some(value) => value, Option::None => "" }
   conn.write_text("you said ${said}\n").await?
   conn.close()
   1
@@ -21,8 +21,8 @@ f serve(listener: Listener, n: number): Task<Result<number, NetError>> = {
 }
 
 f shown(r: Result<Listener, NetError>): string = match r {
-  Result::Ok { value } => { value.close(); "listening" },
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => { value.close(); "listening" },
+  Result::Err(error) => error.message(),
 }
 
 let dir = temp_dir() + "/ds-net-unix-${pid()}"
@@ -48,8 +48,8 @@ print(shown(listen_unix(path).await).replace(path, "PATH"))
 listener.close()
 print(exists(path).await)
 print(match connect_unix(path).await {
-  Result::Ok { value } => "connected",
-  Result::Err { error } => error.message().replace(path, "PATH"),
+  Result::Ok(value) => "connected",
+  Result::Err(error) => error.message().replace(path, "PATH"),
 })
 
 // `http`, over a Unix socket.
@@ -80,8 +80,8 @@ print(shown(listen_unix("").await))
 print(shown(listen_unix("x".repeat(200)).await) == "not an address: " + "x".repeat(200))
 print(shown(listen_unix(dir + "/no/such/folder.sock").await).replace(dir, "DIR"))
 print(match connect_unix(dir + "/nothing.sock").await {
-  Result::Ok { value } => "connected",
-  Result::Err { error } => error.message().replace(dir, "DIR"),
+  Result::Ok(value) => "connected",
+  Result::Err(error) => error.message().replace(dir, "DIR"),
 })
 let _ = remove(plain).await
 let _ = run("rmdir", [dir]).await

@@ -11,11 +11,11 @@ f request(method: string, path: string): Request =
   Request { method, target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
 
 f show(label: string, r: Result<Response, Error>) = match r {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let names = for h in value.headers |[]| |acc| acc.push(h.name + "=" + h.value)
     print(label + ": " + value.status + " " + value.body.to_text_lossy() + " [" + names.join(", ") + "]")
   },
-  Result::Err { error } => print(label + ": error " + error.message()),
+  Result::Err(error) => print(label + ": error " + error.message()),
 }
 
 // CORS on every answer, and a preflight a middleware answers before routing.
@@ -70,10 +70,10 @@ f logged(req: Request, res: Response): Response = {
 }
 let served = Server {}.get("/hi", f(req: Request) = text(200, "hi")).after(logged).after(cors).listen_on(listener)
 match (Client {}).get("http://" + listener.address() + "/hi").await {
-  Result::Ok { value } => {
-    let origin = match value.header("access-control-allow-origin") { Option::Some { value } => value, Option::None => "none" }
+  Result::Ok(value) => {
+    let origin = match value.header("access-control-allow-origin") { Option::Some(value) => value, Option::None => "none" }
     print("client: " + value.status + " " + value.text()? + ", origin " + origin)
   },
-  Result::Err { error } => print("client: " + error.message()),
+  Result::Err(error) => print("client: " + error.message()),
 }
 listener.close()

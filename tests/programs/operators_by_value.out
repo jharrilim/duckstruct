@@ -13,7 +13,7 @@ Expr::Plus { l: Expr::Num { n: -7 }, r: Expr::Num { n: -1 } }
 [Cents { n: 0 }, Cents { n: 0 }, Cents { n: -1 }, Cents { n: 14 }, Cents { n: 3 }, Cents { n: 6 }, Cents { n: 28 }, Cents { n: 7 }, Cents { n: 13 }]
 [Small { n: 3 }]
 [Coin::Penny { n: 3 }, Coin::Pound { n: 3 }]
-Option::Some { value: Cents { n: 7 } }
+Option::Some(Cents { n: 7 })
 (Cents { n: 21 }, 8, "ab")
 adding
 adding

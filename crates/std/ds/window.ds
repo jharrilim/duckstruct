@@ -261,9 +261,9 @@ impl Window {
   f open(title: string, width: i32, height: i32, resizable: boolean = false, visible: boolean = true): Result<Window, WindowError> = {
     __check_size("a window", width, height)
     let handle = __window_open(title, width as f64, height as f64, __number(resizable), __number(visible))
-    if handle > 0 { Result::Ok { value: Window { handle } } }
-    else if __window_why() == 1 { Result::Err { error: WindowError::NoSdl { message: __window_message() } } }
-    else { Result::Err { error: WindowError::Failed { message: __window_message() } } }
+    if handle > 0 { Result::Ok(Window { handle }) }
+    else if __window_why() == 1 { Result::Err(WindowError::NoSdl { message: __window_message() }) }
+    else { Result::Err(WindowError::Failed { message: __window_message() }) }
   }
 
   // A window that's only in memory: `send` says what happens in it, and `shown` what it was shown.
@@ -281,7 +281,7 @@ impl Window {
     let waiting = __window_gather(self.handle) as i32
     let none: [Event] = []
     for i in 0..waiting |none| |all| match __event(self.handle, __window_next(self.handle)) {
-      Option::Some { value } => all.push(value),
+      Option::Some(value) => all.push(value),
       Option::None => all,
     }
   }
@@ -361,7 +361,7 @@ impl Window {
   // The pointer's shape in the window, as it was set last.
   f cursor(self): Cursor = {
     let code = __window_cursor(self.handle)
-    match __cursors.find(f(c) = c.0 == code) { Option::Some { value } => value.1, Option::None => Cursor::Arrow }
+    match __cursors.find(f(c) = c.0 == code) { Option::Some(value) => value.1, Option::None => Cursor::Arrow }
   }
 
   // Hides the window with `false`, and shows it again with `true`. It stays open, and as it was. Whether it's done.
@@ -394,9 +394,9 @@ impl Window {
   f system(self): Option<SystemWindow> = {
     let part = f(i: number): u64 = __window_system(self.handle, i) as u64
     let kind = __window_system(self.handle, 0)
-    if kind == 1 { Option::Some { value: SystemWindow::Cocoa { window: part(1) } } }
-    else if kind == 2 { Option::Some { value: SystemWindow::X11 { display: part(1), window: part(2) } } }
-    else if kind == 3 { Option::Some { value: SystemWindow::Wayland { display: part(1), surface: part(2) } } }
+    if kind == 1 { Option::Some(SystemWindow::Cocoa { window: part(1) }) }
+    else if kind == 2 { Option::Some(SystemWindow::X11 { display: part(1), window: part(2) }) }
+    else if kind == 3 { Option::Some(SystemWindow::Wayland { display: part(1), surface: part(2) }) }
     else { Option::None }
   }
 
@@ -414,7 +414,7 @@ impl Window {
     let width = __window_shown_size(self.handle, 0) as i32
     let height = __window_shown_size(self.handle, 1) as i32
     if width == 0 { Option::None }
-    else { Option::Some { value: Image { width, height, rgba: __window_shown(self.handle) } } }
+    else { Option::Some(Image { width, height, rgba: __window_shown(self.handle) }) }
   }
 }
 
@@ -423,30 +423,30 @@ f __preferences(dark: f64, high_contrast: f64, text_scale: f64): Preferences =
 
 f __number(on: boolean): number = if on { 1 } else { 0 }
 
-f __cursor_code(cursor: Cursor): number = match __cursors.find(f(c) = c.1 == cursor) { Option::Some { value } => value.0, Option::None => 0 }
+f __cursor_code(cursor: Cursor): number = match __cursors.find(f(c) = c.1 == cursor) { Option::Some(value) => value.0, Option::None => 0 }
 
 // ---- Events, as the runtimes have them: a kind, and up to five numbers and a text ----
 
 f __event(w: number, kind: number): Option<Event> = {
   let at = f(i: number): f64 = __window_field(w, i) as f64
-  if kind == 1 { Option::Some { value: Event::KeyDown { key: __key(at(0)), held: __held(at(1)), repeat: at(2) == 1.0 } } }
-  else if kind == 2 { Option::Some { value: Event::KeyUp { key: __key(at(0)), held: __held(at(1)) } } }
-  else if kind == 3 { Option::Some { value: Event::Text { text: __window_text(w) } } }
-  else if kind == 4 { Option::Some { value: Event::PointerMoved { x: at(0), y: at(1) } } }
+  if kind == 1 { Option::Some(Event::KeyDown { key: __key(at(0)), held: __held(at(1)), repeat: at(2) == 1.0 }) }
+  else if kind == 2 { Option::Some(Event::KeyUp { key: __key(at(0)), held: __held(at(1)) }) }
+  else if kind == 3 { Option::Some(Event::Text { text: __window_text(w) }) }
+  else if kind == 4 { Option::Some(Event::PointerMoved { x: at(0), y: at(1) }) }
   else if kind == 5 {
-    Option::Some { value: Event::PointerDown { x: at(0), y: at(1), button: __button(at(2) as i32), clicks: at(4) as i32, held: __held(at(3)) } }
+    Option::Some(Event::PointerDown { x: at(0), y: at(1), button: __button(at(2) as i32), clicks: at(4) as i32, held: __held(at(3)) })
   }
-  else if kind == 6 { Option::Some { value: Event::PointerUp { x: at(0), y: at(1), button: __button(at(2) as i32), held: __held(at(3)) } } }
-  else if kind == 7 { Option::Some { value: Event::Scroll { x: at(0), y: at(1), dx: at(2), dy: at(3), held: __held(at(4)) } } }
-  else if kind == 8 { Option::Some { value: Event::Resized { width: at(0) as i32, height: at(1) as i32 } } }
-  else if kind == 9 { Option::Some { value: Event::Focus { focused: at(0) == 1.0 } } }
-  else if kind == 10 { Option::Some { value: Event::CloseRequested } }
-  else if kind == 11 { Option::Some { value: Event::PointerLeft } }
-  else if kind == 12 { Option::Some { value: Event::Rescaled { scale: at(0) } } }
+  else if kind == 6 { Option::Some(Event::PointerUp { x: at(0), y: at(1), button: __button(at(2) as i32), held: __held(at(3)) }) }
+  else if kind == 7 { Option::Some(Event::Scroll { x: at(0), y: at(1), dx: at(2), dy: at(3), held: __held(at(4)) }) }
+  else if kind == 8 { Option::Some(Event::Resized { width: at(0) as i32, height: at(1) as i32 }) }
+  else if kind == 9 { Option::Some(Event::Focus { focused: at(0) == 1.0 }) }
+  else if kind == 10 { Option::Some(Event::CloseRequested) }
+  else if kind == 11 { Option::Some(Event::PointerLeft) }
+  else if kind == 12 { Option::Some(Event::Rescaled { scale: at(0) }) }
   else if kind == 13 {
     let text = __window_text(w)
     let caret = at(0) as i32
-    Option::Some { value: Event::Composing { text, caret: if caret < 0 || caret > text.length() { text.length() } else { caret } } }
+    Option::Some(Event::Composing { text, caret: if caret < 0 || caret > text.length() { text.length() } else { caret } })
   }
   else if kind == 14 {
     let text = __window_text(w)
@@ -456,16 +456,16 @@ f __event(w: number, kind: number): Option<Event> = {
     let ask = if what == 1.0 { Ask::Focus } else if what == 2.0 { Ask::Slide { to: at(1) } }
       else if what == 3.0 { Ask::Write { from: at(1) as i32, to: at(2) as i32, text: text.slice(end + 1, text.length()) } }
       else if what == 4.0 { Ask::Select { anchor: at(1) as i32, caret: at(2) as i32 } } else { Ask::Press }
-    Option::Some { value: Event::Asked { id: text.slice(0, end), what: ask } }
+    Option::Some(Event::Asked { id: text.slice(0, end), what: ask })
   }
-  else if kind == 15 { Option::Some { value: Event::PreferencesChanged { preferences: __preferences(at(0), at(1), at(2)) } } }
-  else if kind == 16 { Option::Some { value: Event::PadConnected { pad: at(0) as i32, name: __window_text(w) } } }
-  else if kind == 17 { Option::Some { value: Event::PadDisconnected { pad: at(0) as i32 } } }
-  else if kind == 18 { Option::Some { value: Event::PadDown { pad: at(0) as i32, button: __pad_button(at(1) as i32) } } }
-  else if kind == 19 { Option::Some { value: Event::PadUp { pad: at(0) as i32, button: __pad_button(at(1) as i32) } } }
+  else if kind == 15 { Option::Some(Event::PreferencesChanged { preferences: __preferences(at(0), at(1), at(2)) }) }
+  else if kind == 16 { Option::Some(Event::PadConnected { pad: at(0) as i32, name: __window_text(w) }) }
+  else if kind == 17 { Option::Some(Event::PadDisconnected { pad: at(0) as i32 }) }
+  else if kind == 18 { Option::Some(Event::PadDown { pad: at(0) as i32, button: __pad_button(at(1) as i32) }) }
+  else if kind == 19 { Option::Some(Event::PadUp { pad: at(0) as i32, button: __pad_button(at(1) as i32) }) }
   else if kind == 20 {
-    let axis = match __pad_axes.find(f(a) = a.0 == at(1) as i32) { Option::Some { value } => value.1, Option::None => PadAxis::LeftX }
-    Option::Some { value: Event::PadMoved { pad: at(0) as i32, axis, to: at(2) } }
+    let axis = match __pad_axes.find(f(a) = a.0 == at(1) as i32) { Option::Some(value) => value.1, Option::None => PadAxis::LeftX }
+    Option::Some(Event::PadMoved { pad: at(0) as i32, axis, to: at(2) })
   }
   else { Option::None }
 }
@@ -492,7 +492,7 @@ f __send(w: number, event: Event): number = {
     Event::PadDown { pad, button } => put(18, pad, __pad_code(button), 0, 0, 0),
     Event::PadUp { pad, button } => put(19, pad, __pad_code(button), 0, 0, 0),
     Event::PadMoved { pad, axis, to } => {
-      let n = match __pad_axes.find(f(a) = a.1 == axis) { Option::Some { value } => value.0, Option::None => 0 }
+      let n = match __pad_axes.find(f(a) = a.1 == axis) { Option::Some(value) => value.0, Option::None => 0 }
       put(20, pad, n, to, 0, 0)
     },
     Event::Asked { id, what } => {
@@ -525,10 +525,10 @@ f __button_code(button: Button): number = match button {
 }
 
 f __pad_button(n: i32): PadButton =
-  match __pad_buttons.find(f(b) = b.0 == n) { Option::Some { value } => value.1, Option::None => PadButton::Other { n } }
+  match __pad_buttons.find(f(b) = b.0 == n) { Option::Some(value) => value.1, Option::None => PadButton::Other { n } }
 f __pad_code(button: PadButton): i32 = match button {
   PadButton::Other { n } => n,
-  _ => match __pad_buttons.find(f(b) = b.1 == button) { Option::Some { value } => value.0, Option::None => 0 },
+  _ => match __pad_buttons.find(f(b) = b.1 == button) { Option::Some(value) => value.0, Option::None => 0 },
 }
 
 // ---- What's in the picture, as the runtimes have it: the node with the keyboard, and then each, as its parts ----
@@ -572,7 +572,7 @@ f __heard(said: string): ([Node], string) = if said == "" { ([], "") } else {
   let all = said.split(__after())
   let nodes = for i in 1..all.length() {
     let parts = all[i].split(__between())
-    let number = f(i: i32): f64 = match parts[i].to_number() { Option::Some { value } => value as f64, Option::None => 0.0 }
+    let number = f(i: i32): f64 = match parts[i].to_number() { Option::Some(value) => value as f64, Option::None => 0.0 }
     let on = f(i: i32): boolean = parts[i] == "1"
     let n = number(0) as i32
     let role = if n == 1 { Role::Heading } else if n == 2 { Role::Image } else if n == 3 { Role::Button }
@@ -608,7 +608,7 @@ let __named = [
 ]
 
 f __key(code: f64): Key = match __named.find(f(k) = k.0 == code) {
-  Option::Some { value } => value.1,
+  Option::Some(value) => value.1,
   Option::None => {
     let place = code - __placed(0)
     if place >= __f1() && place < __f1() + 12 { Key::F { n: (place - __f1() + 1) as i32 } }
@@ -624,7 +624,7 @@ f __key_code(key: Key): number = match key {
   Key::F { n } => __placed(if n <= 12 { __f1() + (n as f64) - 1 } else { __f13() + (n as f64) - 13 }),
   Key::Other { code } => code,
   _ => match __named.find(f(k) = k.1 == key) {
-    Option::Some { value } => value.0,
+    Option::Some(value) => value.0,
     Option::None => 0,
   },
 }

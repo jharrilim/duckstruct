@@ -44,7 +44,7 @@ f tests(face: Font) = {
   let win = Window::hidden(4, 4)
   let ui = Ui::new(face).begin(win).end(win)
   let _ = ui.set_theme(Theme::dark()).begin(win).end(win)
-  print(match win.shown() { Option::Some { value } => value.rgba.slice(0, 3).to_hex(), Option::None => "" })
+  print(match win.shown() { Option::Some(value) => value.rgba.slice(0, 3).to_hex(), Option::None => "" })
 }
 
 tests(font::parse(hex::decode(tiny)?)?)

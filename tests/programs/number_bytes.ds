@@ -2,8 +2,8 @@
 // checked against what one number at a time gives.
 struct Input { zero: f64, n: i32 }
 let input = match Input::decode("{\"zero\": 0, \"n\": 37}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { zero: 1.0, n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { zero: 1.0, n: 0 },
 }
 let nan = input.zero / input.zero
 let floats = [1.5, 0.0 - input.zero, nan, 65504.0, 0.1, 1.0 / input.zero, -1.0 / input.zero, 0.0000001, -3.14159]

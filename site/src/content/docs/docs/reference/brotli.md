@@ -62,8 +62,8 @@ use brotli
 
 let packed = b"\x8b\x01\x80duck\x03"
 match brotli::decompress(packed, 3) {
-  Result::Ok { value } => print(value.length()),
-  Result::Err { error } => print(error.message()),   // Brotli: it decompresses to more than 3 bytes
+  Result::Ok(value) => print(value.length()),
+  Result::Err(error) => print(error.message()),   // Brotli: it decompresses to more than 3 bytes
 }
 ```
 

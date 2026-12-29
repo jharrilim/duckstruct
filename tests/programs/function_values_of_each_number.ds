@@ -61,9 +61,9 @@ for by in some { print("each: ${by(n)}") }
 struct Step { run: f(i32): i32, name: string }
 let steps = [Step { run: half, name: "half" }, Step { run: f(a) = a / 3, name: "third" }]
 for step in steps { print("${step.name}: ${step.run(n)}") }
-let maybe = if n > 3 { Option::Some { value: f(a) = a / 2 } } else { Option::None }
+let maybe = if n > 3 { Option::Some(f(a) = a / 2) } else { Option::None }
 match maybe {
-  Option::Some { value } => print("in a variant: ${value(n)}"),
+  Option::Some(value) => print("in a variant: ${value(n)}"),
   Option::None => print("none"),
 }
 

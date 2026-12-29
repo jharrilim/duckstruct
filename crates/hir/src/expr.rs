@@ -462,7 +462,7 @@ pub enum PatternProblem {
   ValueInLet,
   /// A second `...rest` in one array pattern: where the elements split is ambiguous.
   SecondRest,
-  /// A pattern a value may not match (`Option::Some { value }`, `number n`) in a plain
+  /// A pattern a value may not match (`Option::Some(value)`, `number n`) in a plain
   /// `let`, which has no `else` for the values it doesn't.
   CanFailInLet,
   /// A literal value or a type to test in a `for` loop's pattern, which takes every element

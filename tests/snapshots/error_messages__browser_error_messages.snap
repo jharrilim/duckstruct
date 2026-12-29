@@ -72,8 +72,8 @@ error: could not compile `main.ds` due to 1 error
 error[type::argument]: `title` can't be set to an `Option::Some<string>`
  --> main.ds:3:12
   |
-3 | el.title = Option::Some { value: "x" }
-  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `string`, found `Option::Some<string>`
+3 | el.title = Option::Some("x")
+  |            ^^^^^^^^^^^^^^^^^ expected `string`, found `Option::Some<string>`
 
 error: could not compile `main.ds` due to 1 error
 

@@ -40,7 +40,7 @@ struct Big { n: i64 }
 let big = Big::to_table(for r in rows { Big { n: r.l * 1000 - 1 } })
 print(Big::from_table(big)?)
 
-f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+f why(r) = match r { Result::Ok(value) => "ok", Result::Err(error) => error.message() }
 struct Byte { i: u8 }
 struct Bytes { o_b: Option<u8> }
 struct Name { o_name: string }

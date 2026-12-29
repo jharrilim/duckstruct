@@ -27,7 +27,7 @@ use dataframe::{ DataFrame }
 struct Duck { name: string, age: i32, weight: Option<f64> }
 
 let table = Duck::to_table([
-  Duck { name: "Daisy", age: 3, weight: Option::Some { value: 1.5 } },
+  Duck { name: "Daisy", age: 3, weight: Option::Some(1.5) },
   Duck { name: "Donald", age: 12, weight: Option::None },
 ])
 print(table)
@@ -213,8 +213,8 @@ struct Duck { name: string, age: u8 }
 
 let table = DataFrame::new([("name", Column::strings(["Daisy"])), ("age", Column::i64s([300]))])?
 print(match Duck::from_table(table) {
-  Result::Ok { value } => "read ${value.length()}",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "read ${value.length()}",
+  Result::Err(error) => error.message(),
 })   // column `age` has 300, which doesn't fit u8
 ```
 
@@ -493,7 +493,7 @@ use dataframe::{ DataFrame, Column }
 
 let ducks = DataFrame::new([
   ("name", Column::strings(["Daisy", "Donald"])),
-  ("weight", Column::optional_f64s([Option::Some { value: 1.5 }, Option::None])),
+  ("weight", Column::optional_f64s([Option::Some(1.5), Option::None])),
 ])?
 print(ducks.fill_missing("weight", 2)?.f64s("weight")?)      // [1.5, 2]
 print(ducks.drop_missing(["weight"])?.strings("name")?)      // ["Daisy"]
@@ -734,7 +734,7 @@ use dataframe::{ DataFrame, Column }
 
 let ducks = DataFrame::new([
   ("name", Column::strings(["Daisy", "Donald"])),
-  ("weight", Column::optional_f64s([Option::Some { value: 1.5 }, Option::None])),
+  ("weight", Column::optional_f64s([Option::Some(1.5), Option::None])),
 ])?
 print(ducks.shape())   // (2, 2)
 ```

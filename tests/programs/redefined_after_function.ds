@@ -33,8 +33,8 @@ print(b)
 // On a number decoded when the program runs.
 struct Input { m: number }
 let input = match Input::decode("{\"m\": 3}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { m: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { m: 0 },
 }
 print(run(input.m))
 print(kept(input.m))

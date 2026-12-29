@@ -148,8 +148,8 @@ f __read(text: string, separator: string): __Read = {
 }
 
 f __result(r: __Read): Result<[[string]], CsvError> =
-  if r.error != "" { Result::Err { error: CsvError { reason: r.error, line: r.error_line, column: r.error_column } } }
-  else { Result::Ok { value: r.rows } }
+  if r.error != "" { Result::Err(CsvError { reason: r.error, line: r.error_line, column: r.error_column }) }
+  else { Result::Ok(r.rows) }
 
 // The rows of CSV `text`, each a list of its fields. A field in quotes can hold the
 // separator, line breaks, and quotes written `""`. Lines end with `\n` or `\r\n`; a line
@@ -215,10 +215,10 @@ pub f __spans(text: string, separator: string): __Spans = {
   let error = if wrong < 0 {
     Option::None
   } else if wrong == 0 {
-    match __result(__read(text, separator)) { Result::Err { error } => Option::Some { value: error }, _ => Option::None }
+    match __result(__read(text, separator)) { Result::Err(error) => Option::Some(error), _ => Option::None }
   } else {
     let line = for i in from..row |1| |line| if data[i] == 10 { line + 1 } else { line }
-    Option::Some { value: CsvError { reason: "a row with " + __fields(wrong) + ", where the header has " + width + ",", line, column: 0 } }
+    Option::Some(CsvError { reason: "a row with " + __fields(wrong) + ", where the header has " + width + ",", line, column: 0 })
   }
   __Spans { data, starts, ends, width: if width < 0 { 0 } else { width }, error }
 }
@@ -241,20 +241,20 @@ f __fields(n: i32): string = if n == 1 { "1 field" } else { n + " fields" }
 pub f records(text: string, separator: string = ","): Result<[Json], CsvError> = {
   let r = __read(text, separator)
   match __result(r) {
-    Result::Err { error } => Result::Err { error },
-    Result::Ok { value } => {
-      let header = match value.first() { Option::Some { value } => value, Option::None => [] }
+    Result::Err(error) => Result::Err(error),
+    Result::Ok(value) => {
+      let header = match value.first() { Option::Some(value) => value, Option::None => [] }
       let width = header.length()
       let rows = value.slice(1, value.length())
       match rows.position(f(row) = row.length() != width) {
-        Option::Some { value: k } => Result::Err {
-          error: CsvError { reason: "a row with " + __fields(rows[k].length()) + ", where the header has " + width, line: r.lines[k + 1], column: 1 },
-        },
-        Option::None => Result::Ok {
-          value: for row in rows {
+        Option::Some(k) => Result::Err(
+          CsvError { reason: "a row with " + __fields(rows[k].length()) + ", where the header has " + width, line: r.lines[k + 1], column: 1 },
+        ),
+        Option::None => Result::Ok(
+          for row in rows {
             Json::Object { fields: for j in 0..width { Field { key: header[j], value: Json::String { value: row[j] } } } }
           },
-        },
+        ),
       }
     },
   }

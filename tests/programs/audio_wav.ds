@@ -10,8 +10,8 @@ let stereo = Sound::of(44100, [0.5, -0.5, 0.25, -0.25], channels=2)
 print((stereo.samples(), stereo.channels, stereo.to_wav().to_hex()))
 
 f read(data: bytes) = match Sound::from_wav(data) {
-  Result::Ok { value } => print((value.rate, value.channels, value.samples())),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print((value.rate, value.channels, value.samples())),
+  Result::Err(error) => print(error.message()),
 }
 
 // A WAV file of `body` in samples of `bits` bits, with other chunks before it, one of an odd length.

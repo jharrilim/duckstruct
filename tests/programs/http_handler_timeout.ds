@@ -29,7 +29,7 @@ f held(req: Request) = {
 }
 f fails(req: Request): Task<Result<Response, TextError>> = {
   sleep(1).await
-  Result::Err { error: TextError { at: 0, byte: 255 } }?
+  Result::Err(TextError { at: 0, byte: 255 })?
 }
 
 // What a connection was sent, without the `\r` of its line ends.
@@ -60,8 +60,8 @@ print(exchange(address, "GET /held HTTP/1.1\r\n\r\n").await?)
 print("beside others")
 let client = Client { base: "http://" + address }
 f status(path: string) = match client.get(path).await {
-  Result::Ok { value } => "${path} ${value.status} ${value.body.to_text_lossy()}",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "${path} ${value.status} ${value.body.to_text_lossy()}",
+  Result::Err(error) => error.message(),
 }
 let paths = ["/quick", "/held", "/waits", "/fails", "/held", "/quick"]
 let answers = for p in paths |[]| |all| all.push(status(p))
@@ -70,7 +70,7 @@ for a in got { print(a) }
 
 // Waiting for a task that was cancelled elsewhere: there's no answer, and the server goes on.
 let job = work("shared", 2000)
-match within(5, job).await { Result::Ok { value } => print(value), Result::Err { error } => print(error.message()) }
+match within(5, job).await { Result::Ok(value) => print(value), Result::Err(error) => print(error.message()) }
 let second = listen("127.0.0.1:0").await?
 let more = Server {}
   .get("/shared", f(req: Request) = text(200, job.await))

@@ -11,8 +11,8 @@ use http::{ Client, Server, Timeouts }
 // Gives up after two seconds, and the request stops.
 let got = within(2000, client.get("/slow")).await
 match got {
-  Result::Ok { value } => print(value?.status),
-  Result::Err { error } => print(error.message()),   // took longer than 2000 ms
+  Result::Ok(value) => print(value?.status),
+  Result::Err(error) => print(error.message()),   // took longer than 2000 ms
 }
 
 // A handler gets ten seconds, then the client is answered with a 503.

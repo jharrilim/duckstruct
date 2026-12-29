@@ -28,15 +28,15 @@ print((
   document.query_selector("#two") is Option::Some,
 ))
 match document.get_element_by_id("one") {
-  Option::Some { value } => print(value.tag_name),
+  Option::Some(value) => print(value.tag_name),
   Option::None => print("no `one`"),
 }
-print((body.contains(Option::None), body.contains(Option::Some { value: el })))
+print((body.contains(Option::None), body.contains(Option::Some(el))))
 body.insert_before(document.create_element("i"), Option::None)
 body.insert_before(document.create_element("u"), el)
 print(body.inner_html)
 input.type = "text"
-input.selection_start = Option::Some { value: 1 }
+input.selection_start = Option::Some(1)
 print(input.selection_start.expect("text has a selection"))
 
 // Keys of maps and sets.

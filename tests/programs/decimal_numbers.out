@@ -15,8 +15,8 @@
 ("20", "20.0", "19.9900", "-0.09", "-0.1", "0", "123456789012345678901234567890123456789.1")
 [6.66, 6.67, -1496445927422371865469509913819678264000, -12]
 [5, 0.007, 15, 5000, 126765060022822940149.6703205376]
-[Option::Some { value: 0.1 }, Option::Some { value: 1000000000000000000000 }, Option::Some { value: -0.00000025 }, Option::None]
-(19.99, 1.2345678901234568e+38, Option::None, Option::Some { value: 1999 }, Option::None, Option::Some { value: 1999 }, Option::None)
+[Option::Some(0.1), Option::Some(1000000000000000000000), Option::Some(-0.00000025), Option::None]
+(19.99, 1.2345678901234568e+38, Option::None, Option::Some(1999), Option::None, Option::Some(1999), Option::None)
 (true, 0.0825, -1, 2, 0, 1, -0.000561515625)
 1.50: 1.5
 -.5: -0.5

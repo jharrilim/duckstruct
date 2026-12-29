@@ -8,8 +8,8 @@ struct Input { typed: string }
 
 // Read when it runs, so the checker can't work it out.
 let typed = match Input::decode("{\"typed\": \"aZ é🦆\"}") {
-  Result::Ok { value } => value.typed,
-  Result::Err { error } => "",
+  Result::Ok(value) => value.typed,
+  Result::Err(error) => "",
 }
 
 // Characters, with and without Shift, of one byte or more.
@@ -60,6 +60,6 @@ print(shown(enable_mouse() + disable_mouse() + enable_paste() + disable_paste())
 // Run with no terminal: stdin and stdout aren't one.
 print(size())
 print(match raw() {
-  Result::Ok { value } => "raw",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "raw",
+  Result::Err(error) => error.message(),
 })

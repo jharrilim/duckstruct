@@ -140,8 +140,8 @@ use hid::{ Device }
 
 let pad = Device::hidden("A pad")
 pad.arrive(b"\x01\x80")
-print(pad.read().await)        // Result::Ok { value: Report { id: 0, data: b"\x01\x80" } }
-print(pad.write(b"on").await)  // Result::Ok { value: true }
+print(pad.read().await)        // Result::Ok(Report { id: 0, data: b"\x01\x80" })
+print(pad.write(b"on").await)  // Result::Ok(true)
 print(pad.sent().await)        // [Report { id: 0, data: b"on" }]
 ```
 
@@ -169,7 +169,7 @@ use hid::{ Device }
 use time::{ within }
 
 let pad = Device::hidden()
-print(within(10, pad.read()).await)   // Result::Err { error: TookTooLong { ms: 10 } }
+print(within(10, pad.read()).await)   // Result::Err(TookTooLong { ms: 10 })
 ```
 
 #### `Device.sent`

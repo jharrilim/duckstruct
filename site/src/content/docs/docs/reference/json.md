@@ -23,15 +23,15 @@ use json::{ parse, stringify, Access }
 struct Duck { name: string, legs: number }
 
 match parse("{\"name\": \"duck\", \"legs\": 2}") {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print(stringify(value))   // {"name":"duck","legs":2}
-    print(value.get("legs"))  // Option::Some { value: Json::Number { value: 2 } }
+    print(value.get("legs"))  // Option::Some(Json::Number { value: 2 })
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 match Duck::decode("{\"name\": \"Daisy\", \"legs\": 2}") {
-  Result::Ok { value } => print(value.name),   // Daisy
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.name),   // Daisy
+  Result::Err(error) => print(error.message()),
 }
 print(Duck::encode(Duck { name: "Donald", legs: 2 }))   // {"name":"Donald","legs":2}
 ```
@@ -122,12 +122,12 @@ says what went wrong and at which character, counted from 0.
 use json::{ parse, stringify }
 
 match parse("{\"name\": \"duck\", \"legs\": 2}") {
-  Result::Ok { value } => print(stringify(value)),   // {"name":"duck","legs":2}
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(stringify(value)),   // {"name":"duck","legs":2}
+  Result::Err(error) => print(error.message()),
 }
 match parse("[1, 2,]") {
-  Result::Ok { value } => print(stringify(value)),
-  Result::Err { error } => print(error.message()),   // expected a value, found `]` at character 6
+  Result::Ok(value) => print(stringify(value)),
+  Result::Err(error) => print(error.message()),   // expected a value, found `]` at character 6
 }
 ```
 
@@ -219,12 +219,12 @@ struct Shape { name: string, points: [Point], color: Color, note: Option<string>
 
 let text = "{ \"name\": \"tri\", \"points\": [{ \"x\": 1, \"y\": 2 }], \"color\": \"Red\" }"
 match Shape::decode(text) {
-  Result::Ok { value } => print(value.name + " at " + value.points[0].x),   // tri at 1
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.name + " at " + value.points[0].x),   // tri at 1
+  Result::Err(error) => print(error.message()),
 }
 match Point::decode("{ \"x\": 1, \"y\": \"2\" }") {
-  Result::Ok { value } => print(value.x),
-  Result::Err { error } => print(error.message()),   // expected a number at y
+  Result::Ok(value) => print(value.x),
+  Result::Err(error) => print(error.message()),   // expected a number at y
 }
 ```
 
@@ -272,14 +272,14 @@ use json::{ parse, Access }
 struct Point { x: number, y: number }
 
 match parse("{ \"at\": { \"x\": 3, \"y\": 4 } }") {
-  Result::Ok { value } => match value.get("at") {
-    Option::Some { value } => match Point::from_json(value) {
-      Result::Ok { value } => print(value.x + value.y),   // 7
-      Result::Err { error } => print(error.message()),
+  Result::Ok(value) => match value.get("at") {
+    Option::Some(value) => match Point::from_json(value) {
+      Result::Ok(value) => print(value.x + value.y),   // 7
+      Result::Err(error) => print(error.message()),
     },
     Option::None => print("no point"),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -364,8 +364,8 @@ f describe(v: Json): string = match v {
   Json::Object { fields } => "${fields.length()} fields",
 }
 match parse("[1, 2, 3]") {
-  Result::Ok { value } => print(describe(value)),   // 3 items
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(describe(value)),   // 3 items
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -413,14 +413,14 @@ Returns a string's value.
 use json::{ parse, Json, Access }
 
 f name_of(text: string): string = match parse(text) {
-  Result::Ok { value } => match value.get("name") {
-    Option::Some { value } => match value.as_string() {
-      Option::Some { value } => value,
+  Result::Ok(value) => match value.get("name") {
+    Option::Some(value) => match value.as_string() {
+      Option::Some(value) => value,
       Option::None => "a name that isn't a string",
     },
     Option::None => "no name",
   },
-  Result::Err { error } => error.message(),
+  Result::Err(error) => error.message(),
 }
 print(name_of("{\"name\": \"duck\"}"))   // duck
 print(name_of("{\"name\": 7}"))          // a name that isn't a string
@@ -507,8 +507,8 @@ one in the text. To read larger ones, such as 64-bit IDs, have them sent as stri
 struct User { id: i64 }
 
 match User::decode("{ \"id\": 9007199254740993 }") {
-  Result::Ok { value } => print(value.id),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.id),
+  Result::Err(error) => print(error.message()),
 }
 // expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at id
 ```

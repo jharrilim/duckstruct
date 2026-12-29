@@ -6,8 +6,8 @@ extern "c" {
 }
 struct Input { word: string }
 let input = match Input::decode("{\"word\": \"hé\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { word: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { word: "" },
 }
 let p = strdup(input.word)
 print(unsafe { p.text(1) })

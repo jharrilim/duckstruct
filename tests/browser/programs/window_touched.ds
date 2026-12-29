@@ -16,7 +16,7 @@ win.describe([
   node("one", Role::Choice { chosen: false }, 12, 40, 46, 10, inside="list"),
 ])
 f found(x: number, y: number): Option<string> = match document.element_from_point(x, y) {
-  Option::Some { value } => if value.tag_name == "CANVAS" { Option::Some { value: "the canvas" } } else { value.get_attribute("aria-label") },
+  Option::Some(value) => if value.tag_name == "CANVAS" { Option::Some("the canvas") } else { value.get_attribute("aria-label") },
   Option::None => Option::None,
 }
 print([found(5, 5), found(90, 35), found(30, 15), found(30, 45), found(90, 70)])

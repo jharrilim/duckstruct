@@ -8,7 +8,7 @@ let tone = f(ms: i32): Sound = Sound::of(8000, for i in 0..ms * 8 { if i % 20 < 
 f about(ms: f64, want: f64) = print(if ms > want - 15.0 && ms < want + 400.0 { "about ${want}" } else { "${ms}, not ${want}" })
 
 print(devices())
-match Speakers::open("Headphones") { Result::Ok { value } => print("opened"), Result::Err { error } => print(error.message()) }
+match Speakers::open("Headphones") { Result::Ok(value) => print("opened"), Result::Err(error) => print(error.message()) }
 let speakers = Speakers::open()?
 // A page may play nothing until it's clicked: a sound goes by unheard, and takes as long.
 let early = speakers.play(tone(30))

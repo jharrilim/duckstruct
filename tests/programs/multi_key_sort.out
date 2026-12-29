@@ -23,5 +23,5 @@ nan goes last at its place, either way
 [(0, 3), (1, 1), (1, 2), (1, NaN), (NaN, 1)]
 [(1, 2), (1, 1), (1, NaN), (0, 3), (NaN, 1)]
 min_by and max_by
-Option::Some { value: Row { a: 0, b: "", c: 0.5 } }
-Option::Some { value: Row { a: 3, b: "ant", c: 0.5 } }
+Option::Some(Row { a: 0, b: "", c: 0.5 })
+Option::Some(Row { a: 3, b: "ant", c: 0.5 })

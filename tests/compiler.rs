@@ -393,7 +393,7 @@ fn compile_decodes_json_into_a_type_from_another_module() {
   let entry = dir.path().join("main.ds");
   fs::write(
     &entry,
-    "use shapes::{ Point }\nmatch Point::decode(\"{ \\\"x\\\": 1, \\\"size\\\": { \\\"w\\\": 4 } }\") {\n  Result::Ok { value } => print(value.size.w),\n  Result::Err { error } => print(error.message()),\n}",
+    "use shapes::{ Point }\nmatch Point::decode(\"{ \\\"x\\\": 1, \\\"size\\\": { \\\"w\\\": 4 } }\") {\n  Result::Ok(value) => print(value.size.w),\n  Result::Err(error) => print(error.message()),\n}",
   )
   .expect("write source");
   let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);

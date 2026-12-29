@@ -12,7 +12,7 @@ print(width(made(x)))
 f shape(big: boolean): Shape = if big { Shape::Box { size: made(9.0) } } else { Shape::Dot }
 f show(shape: Shape) = match shape { Shape::Box { size } => "box " + size.w, Shape::Dot => "dot" }
 print(show(shape(n > 1)) + " " + show(shape(n > 2)))
-let nested = Tree { value: n, left: Option::Some { value: Tree { value: 1, left: Option::None } } }
+let nested = Tree { value: n, left: Option::Some(Tree { value: 1, left: Option::None }) }
 print(nested)
 
 // A default can use what's defined before its struct, so leaving one out has to wait for it.

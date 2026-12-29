@@ -164,7 +164,7 @@ It's from 0 up to `by`. `Option::None` when there's none: when the two have a co
 ```duckstruct
 use big::{ BigInt }
 
-print(BigInt::of(3).inverse_mod(11))     // Option::Some { value: 4 }
+print(BigInt::of(3).inverse_mod(11))     // Option::Some(4)
 print(BigInt::of(3).inverse_mod(12))     // Option::None
 ```
 
@@ -390,7 +390,7 @@ Returns the number as an `i64`, or `Option::None` when it doesn't fit in one.
 ```duckstruct
 use big::{ BigInt }
 
-print(BigInt::of(5).to_i64())               // Option::Some { value: 5 }
+print(BigInt::of(5).to_i64())               // Option::Some(5)
 print(BigInt::of(2).pow(63).to_i64())       // Option::None
 ```
 
@@ -423,8 +423,8 @@ Says why text isn't a number. `reason` is what's wrong, and `at` is at which cha
 use big::{ BigInt }
 
 match BigInt::parse("12x4") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),     // `x` isn't a digit in base 10 at character 2
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),     // `x` isn't a digit in base 10 at character 2
 }
 ```
 

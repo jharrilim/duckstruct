@@ -6,7 +6,7 @@ f read(text) = Response::new(text).json()
 print(read("[1]").await?)
 // One of the program's own mistakes isn't the browser's, so `attempt` doesn't catch it.
 f broken(xs: [number], i: number) = xs[i]
-print(match attempt(f() = URL::new("not one")) { Result::Err { error } => error.name, _ => "" })
+print(match attempt(f() = URL::new("not one")) { Result::Err(error) => error.name, _ => "" })
 window.set_timeout(f() { print(attempt(f() = broken([1], 5))) }, 20)
 print(read("{").await?)
 print("not reached")

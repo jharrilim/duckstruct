@@ -306,13 +306,13 @@ combination has to be covered:
 
 ```duckstruct
 f both(a: Option<i32>, b: Option<i32>): string = match (a, b) {
-  (Option::Some { value: x }, Option::Some { value: y }) => "both: ${x + y}",
-  (Option::Some { value }, Option::None) => "first: ${value}",
-  (Option::None, Option::Some { value }) => "second: ${value}",
+  (Option::Some(x), Option::Some(y)) => "both: ${x + y}",
+  (Option::Some(value), Option::None) => "first: ${value}",
+  (Option::None, Option::Some(value)) => "second: ${value}",
   (Option::None, Option::None) => "neither",
 }
 
-print(both(Option::Some { value: 1 }, Option::None))   // first: 1
+print(both(Option::Some(1), Option::None))   // first: 1
 ```
 
 Reach for a [struct](#structs) when the parts deserve names, and a tuple for a pair that's
@@ -523,19 +523,19 @@ use them as field types:
 
 ```duckstruct
 struct Pair<A, B> { first: A, second: B }
-enum Option<T> { Some { value: T }, None }
+enum Option<T> { Some(T), None }
 
 f swap(p) = Pair { first: p.second, second: p.first }
 f describe(o: Option<number>) {
   match o {
-    Option::Some { value } => "got " + value,
+    Option::Some(value) => "got " + value,
     Option::None => "nothing",
   }
 }
 
 let p = Pair { first: 1, second: "a" }   // a Pair<i32, string>
 print(swap(p).first)                     // a
-print(describe(Option::Some { value: 3 }))
+print(describe(Option::Some(3)))
 print(describe(Option::None))
 ```
 

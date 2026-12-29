@@ -23,16 +23,16 @@ f size(j: Json): i32 = match j {
 
 // hex: 50,000 bytes, from 100,000 digits (JavaScript copied the bytes at each pair).
 match hex::decode("c3a9".repeat(z + 25000)) {
-  Result::Ok { value } => print("hex: ${value.length()} bytes, the last ${value[value.length() - 1]}"),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print("hex: ${value.length()} bytes, the last ${value[value.length() - 1]}"),
+  Result::Err(error) => print(error.message()),
 }
 
 // A JSON array of 50,000 numbers, as a struct's field (JavaScript copied the array, and
 // each token, at each step).
 struct Case { data: [i32] }
 match Case::decode("{\"data\": [" + "7, ".repeat(z + 49999) + "8]}") {
-  Result::Ok { value } => print("json: ${value.data.length()} numbers, the last ${value.data[value.data.length() - 1]}"),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print("json: ${value.data.length()} numbers, the last ${value.data[value.data.length() - 1]}"),
+  Result::Err(error) => print(error.message()),
 }
 
 // Each character's code, of 100,000 (natively, the `[i32]` was copied twice for each:
@@ -45,27 +45,27 @@ print("chars: ${more.length()} codes and more")
 
 // CSV: 30,000 rows (JavaScript copied the rows at each).
 match csv::parse("a,\"b\"\n".repeat(z + 30000)) {
-  Result::Ok { value } => print("csv: ${value.length()} rows of ${value[0].length()}"),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print("csv: ${value.length()} rows of ${value[0].length()}"),
+  Result::Err(error) => print(error.message()),
 }
 
 // TOML: an array of 5,000 numbers, and as many keys (JavaScript copied the array).
 let keys = for i in z..z + 5000 |""| |s| s + "k" + i + " = " + i + "\n"
 match toml::parse("a = [" + "1, ".repeat(z + 4999) + "2]\n" + keys) {
-  Result::Ok { value } => match value.get("a") {
-    Option::Some { value: a } => print("toml: ${size(value)} keys, the first holding ${size(a)} items"),
+  Result::Ok(value) => match value.get("a") {
+    Option::Some(a) => print("toml: ${size(value)} keys, the first holding ${size(a)} items"),
     Option::None => print("toml: no `a`"),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 
 // YAML: a sequence of 5,000 items, a mapping of as many keys, and a flow sequence
 // (JavaScript copied each at each item).
 let entries = for i in z..z + 5000 |""| |s| s + "k" + i + ": " + i + "\n"
 match yaml::parse("a:\n" + "  - 1\n".repeat(z + 5000) + "b: [" + "1, ".repeat(z + 4999) + "2]\n" + entries) {
-  Result::Ok { value } => match (value.get("a"), value.get("b")) {
-    (Option::Some { value: a }, Option::Some { value: b }) => print("yaml: ${size(value)} keys, sequences of ${size(a)} and ${size(b)} items"),
+  Result::Ok(value) => match (value.get("a"), value.get("b")) {
+    (Option::Some(a), Option::Some(b)) => print("yaml: ${size(value)} keys, sequences of ${size(a)} and ${size(b)} items"),
     _ => print("yaml: no `a` or `b`"),
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }

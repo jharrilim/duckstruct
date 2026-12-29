@@ -1748,7 +1748,7 @@ pub f unit(): Shape = Shape::Square { side: 1 }
 
   #[test]
   fn the_prelude_is_still_everyones() {
-    let module = "pub f first(xs) = if xs.length() > 0 { Option::Some { value: xs[0] } } else { Option::None }";
+    let module = "pub f first(xs) = if xs.length() > 0 { Option::Some(xs[0]) } else { Option::None }";
     let (db, problems) = linked("use m::{ first }\nprint(first([1]))", &[("m", module)]);
     assert_eq!(problems, vec![]);
     assert!(db.is_prelude("Option::Some"));

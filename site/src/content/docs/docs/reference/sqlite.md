@@ -131,11 +131,11 @@ db.exec("create table ducks (name text, lost integer, nick text)")?
 db.run("insert into ducks values (?, ?, ?)", ["Daisy", false, Option::None])?
 
 match db.query_one("select name, lost, nick from ducks", [])? {
-  Option::Some { value: row } => {
+  Option::Some(row) => {
     let duck = Duck::from_row(row)?
     print(duck.name)   // Daisy
     print(duck.lost)   // false
-    print(match duck.nick { Option::Some { value } => value, Option::None => "no nickname" })   // no nickname
+    print(match duck.nick { Option::Some(value) => value, Option::None => "no nickname" })   // no nickname
   },
   Option::None => print("no ducks"),
 }
@@ -272,7 +272,7 @@ for row in db.query("select 'Daisy' as name, 2.5 as weight, null as nick", [])? 
     print(row.columns[i] + ": " + show(row.values[i]))   // name: Daisy, weight: 2.5, nick: nothing, a line each
   }
   match row.get("weight") {
-    Option::Some { value } => print(show(value)),   // 2.5
+    Option::Some(value) => print(show(value)),   // 2.5
     Option::None => print("no such column"),
   }
 }
@@ -367,8 +367,8 @@ db.exec("create table ponds (name text unique)")?
 db.exec("begin")?
 let added = for name in ["north", "south", "north"] |true| |ok, i|
   match db.run("insert into ponds values (?)", [name]) {
-    Result::Ok { value } => ok,
-    Result::Err { error } => {
+    Result::Ok(value) => ok,
+    Result::Err(error) => {
       print(error.message())   // UNIQUE constraint failed: ponds.name
       break false
     },

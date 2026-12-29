@@ -17,7 +17,7 @@ use browser::{
   MutationObserver,
 }
 
-f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+f same(found, one) = match found { Option::Some(value) => value == one, _ => false }
 let body = document.body.expect("a page has one")
 let box = document.create_element("div")
 box.inner_html = "<p id=one class='x y'>a</p><p id=two name=n>b<b>c</b></p><i>d</i>"
@@ -144,7 +144,7 @@ range.delete_contents()
 print(box.inner_html)
 let fixed =
   StaticRange::new({ start_container: box, start_offset: 0, end_container: box, end_offset: 1 })
-print((fixed.collapsed, fixed.end_offset, same(Option::Some { value: fixed.start_container }, box)))
+print((fixed.collapsed, fixed.end_offset, same(Option::Some(fixed.start_container), box)))
 
 // Walking each way.
 let walker = document.create_tree_walker(box, NodeFilter::SHOW_ELEMENT)
@@ -206,7 +206,7 @@ let stop = AbortController::new()
 print(attempt(f() = stop.signal.throw_if_aborted()) is Result::Ok)
 stop.abort()
 print(match attempt(f() = stop.signal.throw_if_aborted()) {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   _ => "went on",
 })
 

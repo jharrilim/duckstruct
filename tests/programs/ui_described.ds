@@ -12,7 +12,7 @@ let tiny = "00010000000900800003001047504f536b927ab9000003a4000000f84f532f32448a
 f k(key: Key): Event = Event::KeyDown { key, held: Modifiers::none(), repeat: false }
 f ask(id: string, what: Ask): Event = Event::Asked { id, what }
 
-f decoded(text: string): bytes = match hex::decode(text) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }
+f decoded(text: string): bytes = match hex::decode(text) { Result::Ok(value) => value, Result::Err(error) => "".to_bytes() }
 
 struct Form { done: boolean, size: i32, colour: i32, level: f64, name: string, notes: string, log: [string] }
 let empty = Form { done: false, size: 0, colour: -1, level: 0.5, name: "", notes: "a\nb", log: [] }
@@ -29,7 +29,7 @@ f form(ui: Ui, was: Form): (Ui, Form) = {
   let (ui, name) = ui.text_input("name", was.name, hint="Your name")
   let (ui, notes) = ui.text_area("notes", was.notes, height=60, name="Notes")
   let log = if add { was.log.push("add") } else { was.log }
-  let log = match picked { Option::Some { value } => log.push(value), Option::None => log }
+  let log = match picked { Option::Some(value) => log.push(value), Option::None => log }
   (ui, Form { done, size, colour, level, name: name.text, notes, log })
 }
 
@@ -110,6 +110,6 @@ f shown_lists(win: Window) = {
 }
 
 match font::parse(decoded(tiny)) {
-  Result::Ok { value } => tests(value),
-  Result::Err { error } => { print(error.message()); false },
+  Result::Ok(value) => tests(value),
+  Result::Err(error) => { print(error.message()); false },
 }

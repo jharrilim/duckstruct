@@ -1,8 +1,8 @@
-(200, true, Option::Some { value: "text/javascript; charset=utf-8" })
+(200, true, Option::Some("text/javascript; charset=utf-8"))
 true
 TypeError: Failed to fetch
 SyntaxError
-("POST", "no-store", Option::Some { value: "application/json" })
+("POST", "no-store", Option::Some("application/json"))
 (404, "gone")
 content-type: text/plain;charset=UTF-8
 x-a: 1

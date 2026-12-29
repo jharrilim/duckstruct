@@ -15,11 +15,11 @@ pub struct Datagram { data: bytes, from: string }
 
 pub f connect(address: string): Task<Result<Connection, NetError>> = {
   let a = __address(address)
-  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  if !a.ok { Result::Err(NetError::InvalidAddress { address }) }
   else {
     let r = await __net_connect(a.host, a.port, 0)
-    if r.ok { Result::Ok { value: Connection { handle: r.n, label: address } } }
-    else { Result::Err { error: __net_error(r.text, address, a.host) } }
+    if r.ok { Result::Ok(Connection { handle: r.n, label: address }) }
+    else { Result::Err(__net_error(r.text, address, a.host)) }
   }
 }
 
@@ -27,11 +27,11 @@ pub f connect(address: string): Task<Result<Connection, NetError>> = {
 // written to the connection fails with `TimedOut` from then on too. 0 is no limit.
 pub f __connect_within(address: string, ms: number): Task<Result<Connection, NetError>> = {
   let a = __address(address)
-  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  if !a.ok { Result::Err(NetError::InvalidAddress { address }) }
   else {
     let r = await __net_connect(a.host, a.port, ms)
-    if r.ok { Result::Ok { value: Connection { handle: r.n, label: address } } }
-    else { Result::Err { error: __net_error(r.text, address, a.host) } }
+    if r.ok { Result::Ok(Connection { handle: r.n, label: address }) }
+    else { Result::Err(__net_error(r.text, address, a.host)) }
   }
 }
 
@@ -39,11 +39,11 @@ pub f __connect_within(address: string, ms: number): Task<Result<Connection, Net
 // program that can reach this is linked with TLS.
 pub f __connect_tls_within(address: string, ms: number): Task<Result<Connection, NetError>> = {
   let a = __address(address)
-  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  if !a.ok { Result::Err(NetError::InvalidAddress { address }) }
   else {
     let r = await __net_connect_tls(a.host, a.port, ms)
-    if r.ok { Result::Ok { value: Connection { handle: r.n, label: address } } }
-    else { Result::Err { error: __net_error(r.text, address, a.host) } }
+    if r.ok { Result::Ok(Connection { handle: r.n, label: address }) }
+    else { Result::Err(__net_error(r.text, address, a.host)) }
   }
 }
 
@@ -51,16 +51,16 @@ pub f __connect_tls_within(address: string, ms: number): Task<Result<Connection,
 // abstract name. The connection is as one over TCP.
 pub f connect_unix(path: string): Task<Result<Connection, NetError>> = {
   let r = await __net_connect_unix(path, 0)
-  if r.ok { Result::Ok { value: Connection { handle: r.n, label: path } } }
-  else { Result::Err { error: __unix_error(r.text, path) } }
+  if r.ok { Result::Ok(Connection { handle: r.n, label: path }) }
+  else { Result::Err(__unix_error(r.text, path)) }
 }
 
 // Listens on a Unix domain socket at `path`, making the file there; a socket file left by a
 // program that's gone is replaced. Closing the listener removes it.
 pub f listen_unix(path: string): Task<Result<Listener, NetError>> = {
   let r = await __net_listen_unix(path)
-  if r.ok { Result::Ok { value: Listener { handle: r.n, label: path } } }
-  else { Result::Err { error: __unix_error(r.text, path) } }
+  if r.ok { Result::Ok(Listener { handle: r.n, label: path }) }
+  else { Result::Err(__unix_error(r.text, path)) }
 }
 
 f __unix_error(code: string, path: string): NetError =
@@ -81,7 +81,7 @@ pub f __keep(conn: Connection): number = __net_keep(conn.handle, conn.label)
 // open. Reads and writes fail with `TimedOut` `ms` milliseconds from now; 0 is no limit.
 pub f __kept(address: string, secure: boolean, ms: number): Option<Connection> = {
   let handle = __net_take(address, if secure { 1 } else { 0 }, ms)
-  if handle > 0 { Option::Some { value: Connection { handle, label: address } } } else { Option::None }
+  if handle > 0 { Option::Some(Connection { handle, label: address }) } else { Option::None }
 }
 
 // How many milliseconds `conn`'s reads have before they fail, or 0 for no limit.
@@ -96,17 +96,17 @@ pub f __ws_open(conn: Connection, side: number): number = __net_ws_open(conn.han
 
 pub f lookup(host: string): Task<Result<[string], NetError>> = {
   let r = await __net_lookup(host)
-  if r.ok { Result::Ok { value: r.data.to_text_lossy().split("\n") } }
-  else { Result::Err { error: __net_error(r.text, host, host) } }
+  if r.ok { Result::Ok(r.data.to_text_lossy().split("\n")) }
+  else { Result::Err(__net_error(r.text, host, host)) }
 }
 
 pub f listen(address: string): Task<Result<Listener, NetError>> = {
   let a = __address(address)
-  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  if !a.ok { Result::Err(NetError::InvalidAddress { address }) }
   else {
     let r = await __net_listen(a.host, a.port)
-    if r.ok { Result::Ok { value: Listener { handle: r.n, label: address } } }
-    else { Result::Err { error: __net_error(r.text, address, a.host) } }
+    if r.ok { Result::Ok(Listener { handle: r.n, label: address }) }
+    else { Result::Err(__net_error(r.text, address, a.host)) }
   }
 }
 
@@ -117,18 +117,16 @@ pub f listen(address: string): Task<Result<Listener, NetError>> = {
 pub f listen_tls(address: string, cert: bytes, key: bytes): Task<Result<Listener, NetError>> = {
   let made = await listen(address)
   match made {
-    Result::Ok { value } => {
+    Result::Ok(value) => {
       let problem = __net_secure(value.handle, cert, key)
-      if problem == "" { Result::Ok { value } }
+      if problem == "" { Result::Ok(value) }
       else {
         let _ = __net_close(value.handle)
-        Result::Err { error:
-          if problem.starts_with("TLS ") { NetError::BadCertificate { address, problem: problem.slice(4) } }
-          else { __net_error(problem, address, address) }
-        }
+        Result::Err(if problem.starts_with("TLS ") { NetError::BadCertificate { address, problem: problem.slice(4) } }
+          else { __net_error(problem, address, address) })
       }
     },
-    Result::Err { error } => Result::Err { error },
+    Result::Err(error) => Result::Err(error),
   }
 }
 
@@ -148,38 +146,38 @@ trait Stream {
 impl Stream for Connection {
   f read(self): Task<Result<Option<bytes>, NetError>> = {
     let r = await __net_read(self.handle, 0, 0)
-    if !r.ok { Result::Err { error: __net_error(r.text, self.label, "") } }
-    else if r.n == 1 { Result::Ok { value: Option::None } }
-    else { Result::Ok { value: Option::Some { value: r.data } } }
+    if !r.ok { Result::Err(__net_error(r.text, self.label, "")) }
+    else if r.n == 1 { Result::Ok(Option::None) }
+    else { Result::Ok(Option::Some(r.data)) }
   }
   f read_exact(self, n: number): Task<Result<bytes, NetError>> = {
     let r = await __net_read(self.handle, 1, n)
-    if r.ok { Result::Ok { value: r.data } }
-    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+    if r.ok { Result::Ok(r.data) }
+    else { Result::Err(__net_error(r.text, self.label, "")) }
   }
   f read_line(self): Task<Result<Option<string>, NetError>> = {
     let r = await __net_read(self.handle, 2, 0)
-    if r.ok { __line(r.data, r.n == 1) } else { Result::Err { error: __net_error(r.text, self.label, "") } }
+    if r.ok { __line(r.data, r.n == 1) } else { Result::Err(__net_error(r.text, self.label, "")) }
   }
   f read_to_end(self): Task<Result<bytes, NetError>> = {
     let r = await __net_read(self.handle, 3, 0)
-    if r.ok { Result::Ok { value: r.data } }
-    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+    if r.ok { Result::Ok(r.data) }
+    else { Result::Err(__net_error(r.text, self.label, "")) }
   }
   f write(self, data: bytes): Task<Result<number, NetError>> = {
     let r = await __net_write(self.handle, data)
-    if r.ok { Result::Ok { value: r.n } }
-    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+    if r.ok { Result::Ok(r.n) }
+    else { Result::Err(__net_error(r.text, self.label, "")) }
   }
   f write_text(self, text: string): Task<Result<number, NetError>> = {
     let r = await __net_write(self.handle, text.to_bytes())
-    if r.ok { Result::Ok { value: r.n } }
-    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+    if r.ok { Result::Ok(r.n) }
+    else { Result::Err(__net_error(r.text, self.label, "")) }
   }
   f close_write(self): Task<Result<boolean, NetError>> = {
     let r = await __net_close_write(self.handle)
-    if r.ok { Result::Ok { value: true } }
-    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+    if r.ok { Result::Ok(true) }
+    else { Result::Err(__net_error(r.text, self.label, "")) }
   }
   f close(self): boolean = __net_close(self.handle) > 0
   f peer(self): string = __net_address(self.handle, 1)
@@ -198,9 +196,9 @@ impl Server for Listener {
     if r.ok {
       // A Unix socket's client usually has no address: its errors name the listener's.
       let peer = __net_address(r.n, 1)
-      Result::Ok { value: Connection { handle: r.n, label: if peer == "" { self.label } else { peer } } }
+      Result::Ok(Connection { handle: r.n, label: if peer == "" { self.label } else { peer } })
     }
-    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+    else { Result::Err(__net_error(r.text, self.label, "")) }
   }
   f address(self): string = __net_address(self.handle, 0)
   f close(self): boolean = __net_close(self.handle) > 0
@@ -218,8 +216,8 @@ impl Connection {
   // takes them with `take_fds`. `fds` stay the program's own, to close.
   f write_with_fds(self, data: bytes, fds: [Fd]): Task<Result<number, NetError>> = {
     let r = await __net_write_fds(self.handle, data, (for fd in fds { "${fd.n}" }).join(","))
-    if r.ok { Result::Ok { value: r.n } }
-    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+    if r.ok { Result::Ok(r.n) }
+    else { Result::Err(__net_error(r.text, self.label, "")) }
   }
   // The file descriptors that have come with what's been read, over a Unix socket, in the
   // order they came; each only once. Those never taken are closed with the connection.
@@ -227,17 +225,17 @@ impl Connection {
   // A copy of the connection's own file descriptor, to send.
   f fd(self): Result<Fd, NetError> = {
     let n = __net_fd(2, self.handle)
-    if n >= 0 { Result::Ok { value: Fd { n } } }
-    else if n == -1 { Result::Err { error: NetError::Closed } }
-    else { Result::Err { error: NetError::Failed { address: self.label, code: "EMFILE" } } }
+    if n >= 0 { Result::Ok(Fd { n }) }
+    else if n == -1 { Result::Err(NetError::Closed) }
+    else { Result::Err(NetError::Failed { address: self.label, code: "EMFILE" }) }
   }
   // A connection of the socket `fd`, which it takes over: one received with `take_fds`, say.
   f from_fd(fd: Fd): Result<Connection, NetError> = {
     let handle = __net_fd(3, fd.n)
-    if handle > 0 { Result::Ok { value: Connection { handle, label: "fd ${fd.n}" } } }
+    if handle > 0 { Result::Ok(Connection { handle, label: "fd ${fd.n}" }) }
     else {
       let code = if handle == -1 { "ENOTSOCK" } else if handle == -2 { "EMFILE" } else { "ENOTSTREAM" }
-      Result::Err { error: NetError::Failed { address: "fd ${fd.n}", code } }
+      Result::Err(NetError::Failed { address: "fd ${fd.n}", code })
     }
   }
 }
@@ -248,11 +246,11 @@ pub f __fd(n: number): Fd = Fd { n }
 
 pub f bind(address: string): Task<Result<Socket, NetError>> = {
   let a = __address(address)
-  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  if !a.ok { Result::Err(NetError::InvalidAddress { address }) }
   else {
     let r = await __net_bind(a.host, a.port)
-    if r.ok { Result::Ok { value: Socket { handle: r.n, label: address } } }
-    else { Result::Err { error: __net_error(r.text, address, a.host) } }
+    if r.ok { Result::Ok(Socket { handle: r.n, label: address }) }
+    else { Result::Err(__net_error(r.text, address, a.host)) }
   }
 }
 
@@ -268,23 +266,23 @@ impl Datagrams for Socket {
   // (IPv6 or not).
   f send_to(self, data: bytes, address: string): Task<Result<number, NetError>> = {
     let a = __address(address)
-    if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+    if !a.ok { Result::Err(NetError::InvalidAddress { address }) }
     else {
       let found = await __net_lookup(a.host)
-      if !found.ok { Result::Err { error: __net_error(found.text, address, a.host) } }
+      if !found.ok { Result::Err(__net_error(found.text, address, a.host)) }
       else {
         let v6 = __net_address(self.handle, 0).starts_with("[")
         let host = __pick(found.data.to_text_lossy().split("\n"), v6)
         let r = await __net_send_to(self.handle, data, host, a.port)
-        if r.ok { Result::Ok { value: r.n } }
-        else { Result::Err { error: __net_error(r.text, address, a.host) } }
+        if r.ok { Result::Ok(r.n) }
+        else { Result::Err(__net_error(r.text, address, a.host)) }
       }
     }
   }
   f receive(self): Task<Result<Datagram, NetError>> = {
     let r = await __net_receive(self.handle)
-    if r.ok { Result::Ok { value: Datagram { data: r.data, from: r.text } } }
-    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+    if r.ok { Result::Ok(Datagram { data: r.data, from: r.text }) }
+    else { Result::Err(__net_error(r.text, self.label, "")) }
   }
   f address(self): string = __net_address(self.handle, 0)
   f close(self): boolean = __net_close(self.handle) > 0
@@ -295,7 +293,7 @@ impl Datagrams for Socket {
 // limit.
 pub f __read_line_within(conn: Connection, limit: number): Task<Result<Option<string>, NetError>> = {
   let r = await __net_read(conn.handle, 2, limit)
-  if r.ok { __line(r.data, r.n == 1) } else { Result::Err { error: __net_error(r.text, conn.label, "") } }
+  if r.ok { __line(r.data, r.n == 1) } else { Result::Err(__net_error(r.text, conn.label, "")) }
 }
 
 // Up to `n` bytes (more than 0), waiting for all `n` unless the connection ends first; `None`
@@ -303,18 +301,18 @@ pub f __read_line_within(conn: Connection, limit: number): Task<Result<Option<st
 // how it arrives: what `http` streams a body to its end with.
 pub f __read_up_to(conn: Connection, n: number): Task<Result<Option<bytes>, NetError>> = {
   let r = await __net_read(conn.handle, 5, n)
-  if !r.ok { Result::Err { error: __net_error(r.text, conn.label, "") } }
-  else if r.n == 1 { Result::Ok { value: Option::None } }
-  else { Result::Ok { value: Option::Some { value: r.data } } }
+  if !r.ok { Result::Err(__net_error(r.text, conn.label, "")) }
+  else if r.n == 1 { Result::Ok(Option::None) }
+  else { Result::Ok(Option::Some(r.data)) }
 }
 
 // A line read, or `None` at the end.
 f __line(data: bytes, end: boolean): Result<Option<string>, NetError> =
-  if end { Result::Ok { value: Option::None } }
+  if end { Result::Ok(Option::None) }
   else {
     let at = data.__text_error_at()
-    if at < 0 { Result::Ok { value: Option::Some { value: data.to_text_lossy() } } }
-    else { Result::Err { error: NetError::NotText { at } } }
+    if at < 0 { Result::Ok(Option::Some(data.to_text_lossy())) }
+    else { Result::Err(NetError::NotText { at }) }
   }
 
 // `listener.accept()` waits while the system has no file handles left for a connection,
@@ -359,7 +357,7 @@ pub f __pipe(): PipeEnds = {
 f __pick(addresses: [string], v6: boolean): string = {
   let fits = addresses.find(f (a) = a.contains(":") == v6)
   match fits {
-    Option::Some { value } => value,
+    Option::Some(value) => value,
     Option::None => addresses[0],
   }
 }

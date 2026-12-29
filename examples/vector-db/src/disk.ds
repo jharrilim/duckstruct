@@ -34,10 +34,10 @@ let MOST_AT_ONCE = 500000000
 pub f save(index: Index, path: string): Task<Result<number, string>> {
   let beside = path + ".new"
   match written(index, beside).await {
-    Result::Err { error } => Result::Err { error: error.message() },
-    Result::Ok { value: size } => match file::rename(beside, path).await {
-      Result::Err { error } => Result::Err { error: error.message() },
-      _ => Result::Ok { value: size },
+    Result::Err(error) => Result::Err(error.message()),
+    Result::Ok(size) => match file::rename(beside, path).await {
+      Result::Err(error) => Result::Err(error.message()),
+      _ => Result::Ok(size),
     },
   }
 }
@@ -82,15 +82,15 @@ f texts(xs: [string]): bytes =
 // The index in the file at `path`, or `None` if there's no file. The error says why it couldn't be
 // read.
 pub f load(path: string): Task<Result<Option<Index>, string>> = match file::open(path).await {
-  Result::Err { error } => if error is FileError::NotFound {
-    Result::Ok { value: Option::None }
+  Result::Err(error) => if error is FileError::NotFound {
+    Result::Ok(Option::None)
   } else {
-    Result::Err { error: error.message() }
+    Result::Err(error.message())
   },
-  Result::Ok { value: opened } => with let from = opened {
+  Result::Ok(opened) => with let from = opened {
     match read(from).await {
-      Result::Ok { value } => Result::Ok { value: Option::Some { value } },
-      Result::Err { error } => Result::Err { error: "${path} ${error}" },
+      Result::Ok(value) => Result::Ok(Option::Some(value)),
+      Result::Err(error) => Result::Err("${path} ${error}"),
     }
   },
 }
@@ -140,16 +140,16 @@ f read(from: File): Task<Result<Index, string>> {
   }
 }
 
-f wrong(error: string): Result<boolean, string> = Result::Err { error }
+f wrong(error: string): Result<boolean, string> = Result::Err(error)
 
 // `size` bytes from the one at `at`.
 f bytes_at(from: File, at: number, size: i32): Task<Result<bytes, string>> =
   match from.read_at(at, size).await {
-    Result::Err { error } => Result::Err { error: "can't be read: ${error.message()}" },
-    Result::Ok { value } => if value.length() == size {
-      Result::Ok { value }
+    Result::Err(error) => Result::Err("can't be read: ${error.message()}"),
+    Result::Ok(value) => if value.length() == size {
+      Result::Ok(value)
     } else {
-      Result::Err { error: "ends too early" }
+      Result::Err("ends too early")
     },
   }
 
@@ -203,29 +203,29 @@ test "an index is read back as it was written" {
   let index = sampled()
   let size = save(index, path).await
   assert(size is Result::Ok)
-  assert(load(path).await == Result::Ok { value: Option::Some { value: index } })
+  assert(load(path).await == Result::Ok(Option::Some(index)))
   // A second takes its place.
   assert(save(index::empty(3), path).await is Result::Ok)
-  assert(load(path).await == Result::Ok { value: Option::Some { value: index::empty(3) } })
+  assert(load(path).await == Result::Ok(Option::Some(index::empty(3))))
   assert(!file::exists(path + ".new").await)
   assert(file::remove(path).await is Result::Ok)
 }
 
 test "says what's wrong with a file" {
   let path = in_a_new_file()
-  assert(load(path).await == Result::Ok { value: Option::None })
+  assert(load(path).await == Result::Ok(Option::None))
   assert(file::write(path, "{\"vectors\": []}").await is Result::Ok)
-  assert(load(path).await == Result::Err { error: "${path} isn't a file of vectors" })
+  assert(load(path).await == Result::Err("${path} isn't a file of vectors"))
   assert(file::write_bytes(path, FORMAT + numbers([0, 0, 0, 0])).await is Result::Ok)
-  assert(load(path).await == Result::Err { error: "${path} is damaged" })
+  assert(load(path).await == Result::Err("${path} is damaged"))
   assert(save(sampled(), path).await is Result::Ok)
   let all = match file::read_bytes(path).await {
-    Result::Ok { value } => value,
-    Result::Err { error } => b"",
+    Result::Ok(value) => value,
+    Result::Err(error) => b"",
   }
   for length in [4, 10, 100, all.length() - 1] {
     assert(file::write_bytes(path, all.slice(0, length)).await is Result::Ok)
-    assert(load(path).await == Result::Err { error: "${path} ends too early" })
+    assert(load(path).await == Result::Err("${path} ends too early"))
   }
   assert(file::remove(path).await is Result::Ok)
   assert(save(index::empty(3), "/tmp/no-such-folder/x").await is Result::Err)

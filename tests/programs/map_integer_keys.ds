@@ -2,8 +2,8 @@
 // limits.
 struct Input { n: i64, small: i32 }
 let input = match Input::decode("{\"n\": 0, \"small\": 5}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, small: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, small: 0 },
 }
 // (JSON's numbers don't go this far.)
 let n = input.n + 4611686018427387904

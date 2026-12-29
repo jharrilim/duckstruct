@@ -68,7 +68,7 @@ export function writePrograms(rows, elements, svg) {
     "",
     "// Whether the attribute is `want`, and so is the property.",
     "f check(name: string, attribute: Option<string>, want: string, right: boolean) {",
-    "  if attribute != (Option::Some { value: want }) || !right { print((name, attribute)) }",
+    "  if attribute != (Option::Some(want)) || !right { print((name, attribute)) }",
     "}",
   ];
   const tags = new Map(elements.map((e) => [e.interface, e.name]).reverse());
@@ -85,7 +85,7 @@ export function writePrograms(rows, elements, svg) {
     const { idlType: ty, nullable } = row.idl.idlType;
     const tests = {
       DOMString: nullable
-        ? [`${it} = "a"`, "a", `${it} == Option::Some { value: "a" }`]
+        ? [`${it} = "a"`, "a", `${it} == Option::Some("a")`]
         : [`${it} = "a"`, "a", `${it} == "a"`],
       boolean: [`${it} = true`, "", it],
       long: [`${it} = 5`, "5", `${it} == 5`],
@@ -211,7 +211,7 @@ export function writePrograms(rows, elements, svg) {
     "",
     "let older = window.performance.timing",
     'match window.performance.get_entries_by_type("navigation").get(0) {',
-    "  Option::Some { value: PerformanceNavigationTiming page } => {",
+    "  Option::Some(PerformanceNavigationTiming page) => {",
     ...when.map((r) => `    check("${r.declares}", ${timings[r.types[0]]}.${r.declares} >= 0)`),
     "  },",
     '  _ => print("the page came from nowhere"),',

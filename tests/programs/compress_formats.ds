@@ -5,18 +5,18 @@ use base64::{ decode as from_base64 }
 
 struct In { text: string, empty: string, gz: string, zl: string, raw: string, bad_check: string }
 let input = match In::decode("{\"text\": \"Duckstruct, ünïcode ✓ — compress me! \", \"empty\": \"\", \"gz\": \"H4sICAAAAAAC/25vdGVzLnR4dABzKU3OLi4pKk0u0VE4vCfv8Prk/JRUhUdzJis8apiikJyfW1CUWlyskJuqqAAALZL5wysAAAA=\", \"zl\": \"eNpzKU3OLi4pKk0u0VE4vCfv8Prk/JRUhUdzJis8apiikJyfW1CUWlyskJuqqAAApzASeQ==\", \"raw\": \"cylNzi4uKSpNLtFROLwn7/D65PyUVIVHcyYrPGqYopCcn1tQlFpcrJCbqqgAAA==\", \"bad_check\": \"H4sICAAAAAAC/25vdGVzLnR4dABzKU3OLi4pKk0u0VE4vCfv8Prk/JRUhUdzJis8apiikJyfW1CUWlyskJuqqAAALZL5wisAAAA=\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => In { text: "", empty: "", gz: "", zl: "", raw: "", bad_check: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => In { text: "", empty: "", gz: "", zl: "", raw: "", bad_check: "" },
 }
 
 f bytes_of(text: string): bytes = match from_base64(text) {
-  Result::Ok { value } => value,
-  Result::Err { error } => "".to_bytes(),
+  Result::Ok(value) => value,
+  Result::Err(error) => "".to_bytes(),
 }
 
 f shown(r: Result<bytes, CompressError>): string = match r {
-  Result::Ok { value } => "ok " + value.length() + ": " + value.to_text_lossy(),
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => "ok " + value.length() + ": " + value.to_text_lossy(),
+  Result::Err(error) => "error: " + error.message(),
 }
 
 let data = input.text.to_bytes()
@@ -30,8 +30,8 @@ for level in [0, 1, 6, 9] {
   let g = Gzip::compress(long, level = level)
   let back = [Deflate::decompress(d), Zlib::decompress(z), Gzip::decompress(g)]
   let same = for r in back |true| |ok| match r {
-    Result::Ok { value } => ok && value == long,
-    Result::Err { error } => false,
+    Result::Ok(value) => ok && value == long,
+    Result::Err(error) => false,
   }
   print(["level " + level, if same { "same" } else { "different" }, "gzip " + g.length() + " of " + long.length()])
 }

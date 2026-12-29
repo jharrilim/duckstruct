@@ -205,11 +205,11 @@ let ends = [
   Endpoint { address: 0x02, kind: EndpointKind::Bulk, size: 64 },
 ]
 let meter = Device::hidden("A meter", interfaces=[Interface { number: 0, endpoints: ends }])
-print(meter.claim().await)                  // Result::Ok { value: true }
-print(meter.write(0x02, b"MEASURE").await)  // Result::Ok { value: true }
+print(meter.claim().await)                  // Result::Ok(true)
+print(meter.write(0x02, b"MEASURE").await)  // Result::Ok(true)
 print(for s in meter.sent().await { s.data })   // [b"MEASURE"]
 meter.arrive(0x81, b"21.4 C")
-print(meter.read(0x81).await)               // Result::Ok { value: b"21.4 C" }
+print(meter.read(0x81).await)               // Result::Ok(b"21.4 C")
 ```
 
 #### `Device.info`

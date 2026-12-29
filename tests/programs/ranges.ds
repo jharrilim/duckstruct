@@ -14,7 +14,7 @@ print(sum_to(1000))
 print((2..5)[1])
 print((0..1000).length())
 f show(o: Option<number>) = match o {
-  Option::Some { value } => "found " + value,
+  Option::Some(value) => "found " + value,
   Option::None => "none",
 }
 print(show((1..20).find(f(x) = x * x > 50)))

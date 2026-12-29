@@ -210,7 +210,7 @@ f __days_in(year: f64, month: f64): f64 =
 f __num(s: string, a: i32, b: i32): f64 = {
   let part = s.slice(a, b)
   if part.length() == b - a && part.chars().all(f(c) = __is_digit(c.code())) {
-    match part.to_number() { Option::Some { value } => value, Option::None => -1.0 }
+    match part.to_number() { Option::Some(value) => value, Option::None => -1.0 }
   } else { -1.0 }
 }
 
@@ -296,7 +296,7 @@ f __scalar_of(t: string, at: i32): __Got = {
     else {
       let float = halves.length() == 2 || parts.length() == 2
       match t.replace("_", "").to_number() {
-        Option::Some { value } =>
+        Option::Some(value) =>
           if !float && (value >= 9007199254740992 || value <= -9007199254740992) { __got_fail("`" + t + "` is too big to hold exactly", at) }
           else { ok(Json::Number { value }) },
         Option::None => __got_fail("`" + t + "` isn't a number", at),
@@ -372,7 +372,7 @@ f __mark(doc: __Doc, names: [string], path: [string], k: i32, kind: i32): __Doc 
 // The `Json` of what's named `name` in `doc`.
 f __built(doc: __Doc, name: string): Json = {
   let kind = doc.defs.get_or(name, 0)
-  if kind == 4 { match doc.values.get(name) { Option::Some { value } => value, Option::None => Json::Null } }
+  if kind == 4 { match doc.values.get(name) { Option::Some(value) => value, Option::None => Json::Null } }
   else if kind == 5 { Json::Array { items: for i in 1..(doc.arrays.get_or(name, 0) + 1) { __table_built(doc, name + "\x02" + i) } } }
   else { __table_built(doc, name) }
 }
@@ -393,7 +393,7 @@ f __table_problem(doc: __Doc, path: [string], array: boolean): string = {
   let kind = doc.defs.get_or(names[names.length() - 1], 0)
   let whole = __written(path)
   match blocked {
-    Option::Some { value } => "`" + __written(path.slice(0, value + 1)) + "` is a value, so it can't have a table in it",
+    Option::Some(value) => "`" + __written(path.slice(0, value + 1)) + "` is a value, so it can't have a table in it",
     Option::None =>
       if array {
         if kind == 0 || kind == 5 { "" } else { "`" + whole + "` is already defined, and isn't an array of tables" }
@@ -424,7 +424,7 @@ f __value_problem(doc: __Doc, table: [string], keys: [string]): string = {
   let own = names.slice(table.length(), names.length())
   let blocked = own.slice(0, own.length() - 1).position(f(name) = doc.defs.get_or(name, 0) != 0 && doc.defs.get_or(name, 0) != 3)
   match blocked {
-    Option::Some { value } => {
+    Option::Some(value) => {
       let what = __written(keys.slice(0, value + 1))
       if doc.defs.get_or(own[value], 0) == 4 { "`" + what + "` is a value, so it can't have keys in it" }
       else { "`" + what + "` is a table defined elsewhere, so a dotted key can't add to it" }
@@ -588,9 +588,9 @@ pub f parse(text: string): Result<Json, TomlError> = {
   let read = while r.error == "" && r.at < d.length() |start| |r| __line(r, d)
   if read.error != "" {
     let p = __place(d, read.err)
-    Result::Err { error: TomlError { reason: read.error, line: p.line, column: p.column } }
+    Result::Err(TomlError { reason: read.error, line: p.line, column: p.column })
   }
-  else { Result::Ok { value: __table_built(read.doc, "") } }
+  else { Result::Ok(__table_built(read.doc, "")) }
 }
 
 // ---- Writing ----
@@ -633,7 +633,7 @@ f __inline_value(value: Json, path: [string]): __Out = match value {
   Json::Array { items } => {
     let parts = for k in 0..items.length() { __inline_value(items[k], path.push("" + k)) }
     match parts.find(f(p) = p.error != "") {
-      Option::Some { value } => value,
+      Option::Some(value) => value,
       Option::None => __Out { text: "[" + (for p in parts { p.text }).join(", ") + "]", error: "" },
     }
   },
@@ -641,7 +641,7 @@ f __inline_value(value: Json, path: [string]): __Out = match value {
     let kept = for field in fields where !(field.value is Json::Null) { field }
     let parts = for field in kept { __inline_value(field.value, path.push(field.key)) }
     match parts.find(f(p) = p.error != "") {
-      Option::Some { value } => value,
+      Option::Some(value) => value,
       Option::None => __Out {
         text: if kept.length() == 0 { "{}" } else { "{ " + (for k in 0..kept.length() { __key_text(kept[k].key) + " = " + parts[k].text }).join(", ") + " }" },
         error: "",
@@ -667,7 +667,7 @@ f __table_blocks(fields: [Field], path: [string], header: string): __Blocks = {
   let lines = for field in simple { __inline_value(field.value, path.push(field.key)) }
   let names = (for p in path { __key_text(p) }).join(".")
   match lines.find(f(l) = l.error != "") {
-    Option::Some { value } => __Blocks { blocks: [], error: value.error },
+    Option::Some(value) => __Blocks { blocks: [], error: value.error },
     Option::None => {
       let body = for k in 0..simple.length() { __key_text(simple[k].key) + " = " + lines[k].text }
       let shown = header != "" && (simple.length() > 0 || kept.length() == 0 || header.starts_with("[["))
@@ -705,8 +705,8 @@ f __table_blocks(fields: [Field], path: [string], header: string): __Blocks = {
 pub f stringify(value: Json): Result<string, TomlError> = match value {
   Json::Object { fields } => {
     let b = __table_blocks(fields, [], "")
-    if b.error != "" { Result::Err { error: TomlError { reason: b.error, line: 0, column: 0 } } }
-    else { Result::Ok { value: if b.blocks.length() == 0 { "" } else { b.blocks.join("\n\n") + "\n" } } }
+    if b.error != "" { Result::Err(TomlError { reason: b.error, line: 0, column: 0 }) }
+    else { Result::Ok(if b.blocks.length() == 0 { "" } else { b.blocks.join("\n\n") + "\n" }) }
   },
-  _ => Result::Err { error: TomlError { reason: "TOML's top level is a table, so it must be an object", line: 0, column: 0 } },
+  _ => Result::Err(TomlError { reason: "TOML's top level is a table, so it must be an object", line: 0, column: 0 }),
 }

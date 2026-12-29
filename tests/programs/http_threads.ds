@@ -8,8 +8,8 @@ use task::{ cancel, channel }
 use time::{ monotonic, sleep }
 
 f get(at: string, path: string): Task<string> = match (Client {}).get("http://" + at + path).await {
-  Result::Ok { value } => "${value.status} " + value.body.to_text_lossy(),
-  Result::Err { error } => "error " + error.message(),
+  Result::Ok(value) => "${value.status} " + value.body.to_text_lossy(),
+  Result::Err(error) => "error " + error.message(),
 }
 f fib(n: i32): i32 = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
 
@@ -39,10 +39,10 @@ let site = Server {}
 f ask(conn: Connection, path: string): Task<Result<string, Error>> = {
   conn.write_text("GET ${path} HTTP/1.1\r\nhost: here\r\n\r\n").await?
   let size = while true |0| |size| {
-    let line = match conn.read_line().await? { Option::Some { value } => value, Option::None => "" }
+    let line = match conn.read_line().await? { Option::Some(value) => value, Option::None => "" }
     if line == "" { break size }
     if line.starts_with("content-length: ") {
-      match line.slice(16).to_number() { Option::Some { value } => value as i32, Option::None => 0 }
+      match line.slice(16).to_number() { Option::Some(value) => value as i32, Option::None => 0 }
     } else { size }
   }
   conn.read_exact(size).await?.to_text_lossy()
@@ -69,7 +69,7 @@ f main() = {
 
   // It takes no more, and those it has go on.
   listener.close()
-  print(match serving.await { Result::Ok { value } => "ended", Result::Err { error } => error.message() })
+  print(match serving.await { Result::Ok(value) => "ended", Result::Err(error) => error.message() })
   print(ask(conns[1], "/hit").await?)
   for conn in conns { conn.close() }
 
@@ -80,12 +80,12 @@ f main() = {
     ready.send(mine.address())
     site.threads().listen_on(mine).await?
   })
-  let web_at = match ready.recv().await { Option::Some { value } => value, Option::None => "" }
+  let web_at = match ready.recv().await { Option::Some(value) => value, Option::None => "" }
   let left = connect(web_at).await?
   print(ask(left, "/hit").await?)
   print(cancel(web).await)
-  print(match connect(web_at).await { Result::Ok { value } => "still there", Result::Err { error } => "gone" })
-  print(match left.read().await { Result::Ok { value } => match value { Option::Some { value } => "more", Option::None => "closed" }, Result::Err { error } => "closed" })
+  print(match connect(web_at).await { Result::Ok(value) => "still there", Result::Err(error) => "gone" })
+  print(match left.read().await { Result::Ok(value) => match value { Option::Some(value) => "more", Option::None => "closed" }, Result::Err(error) => "closed" })
   0
 }
-match main().await { Result::Ok { value } => print("end"), Result::Err { error } => print(error.message()) }
+match main().await { Result::Ok(value) => print("end"), Result::Err(error) => print(error.message()) }

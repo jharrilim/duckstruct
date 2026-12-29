@@ -529,7 +529,7 @@ f __placed(image: Image, o: (f64, f64), u: (f64, f64), v: (f64, f64), clip: Box,
         }).to_bytes()
       })
     }
-    Option::Some { value: (Image { width: w, height: h, rgba }, box.x0, box.y0) }
+    Option::Some((Image { width: w, height: h, rgba }, box.x0, box.y0))
   } else {
     let cells = __cells([__inside(corners, box)], box.y1)
     if cells.length() == 0 { Option::None } else {
@@ -556,7 +556,7 @@ f __placed(image: Image, o: (f64, f64), u: (f64, f64), v: (f64, f64), clip: Box,
         }
         (while row.length() < w |row| |row| row.push(0 as u32)).to_le_bytes()
       }
-      Option::Some { value: (Image { width: w, height: h, rgba: __joined(made) }, box.x0, box.y0) }
+      Option::Some((Image { width: w, height: h, rgba: __joined(made) }, box.x0, box.y0))
     }
   }
 }
@@ -723,7 +723,7 @@ impl Surface {
     let clip = __clip(self)
     let placed = __placed(image, __apply(t, x, y), (t.a * w, t.b * w), (t.c * h, t.d * h), clip, smooth)
     match placed {
-      Option::Some { value: (image, x, y) } =>
+      Option::Some((image, x, y)) =>
         __surface(self, self.ops.push(Op::Blit { image, x, y, alpha: (alpha as f64).max(0.0).min(1.0), clip }), t, self.clips),
       Option::None => self,
     }

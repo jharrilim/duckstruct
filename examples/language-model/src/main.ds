@@ -37,8 +37,8 @@ f stop(why: string) {
 
 // The value of `result`, or the end of the program.
 f sure(result) = match result {
-  Result::Ok { value } => value,
-  Result::Err { error } => stop(error),
+  Result::Ok(value) => value,
+  Result::Err(error) => stop(error),
 }
 
 f whole(flags: Parsed, name: string, least: i32): i32 {
@@ -67,7 +67,7 @@ f train(flags: Parsed) {
 f make(flags: Parsed) {
   let path = flags.get("model")
   let model = match model::from_named(sure(safetensors::load(path).await), names::CHOICES) {
-    Option::Some { value } => value,
+    Option::Some(value) => value,
     Option::None => stop("${path} has another kind of model"),
   }
   let known =
@@ -81,13 +81,13 @@ f make(flags: Parsed) {
 }
 
 match commands.parse(args()) {
-  Result::Ok { value } => match value.command() {
-    Option::Some { value: { name, flags } } => if name == "train" {
+  Result::Ok(value) => match value.command() {
+    Option::Some({ name, flags }) => if name == "train" {
       train(flags)
     } else {
       make(flags)
     },
     Option::None => {},
   },
-  Result::Err { error } => stop(error.message()),
+  Result::Err(error) => stop(error.message()),
 }

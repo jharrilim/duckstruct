@@ -287,8 +287,8 @@ fn patterns_as_parameters() {
 #[test]
 fn guards() {
   check(
-    "f g(x) {\n  let Option::Some{value}=x else{ 0 }\n  guard value>0 else{ 1 }\n  value\n}",
-    "f g(x) {\n  let Option::Some { value } = x else { 0 }\n  guard value > 0 else { 1 }\n  value\n}\n",
+    "f g(x) {\n  let Option::Some(value)=x else{ 0 }\n  guard value>0 else{ 1 }\n  value\n}",
+    "f g(x) {\n  let Option::Some(value) = x else { 0 }\n  guard value > 0 else { 1 }\n  value\n}\n",
   );
 }
 
@@ -476,7 +476,7 @@ fn tuples() {
     "let t:( i32,string )=( 1 ,\"a\" )\nlet one=( 1, )\nlet ( a,( b,_ ) )=t\nprint(t.0 ,(t))\nfor ( i ,x ) in xs { i }",
     "let t: (i32, string) = (1, \"a\")\nlet one = (1,)\nlet (a, (b, _)) = t\nprint(t.0, (t))\nfor (i, x) in xs { i }\n",
   );
-  unchanged("match t {\n  (q, 0) => q,\n  (_, Option::Some { value }) => value,\n}\n");
+  unchanged("match t {\n  (q, 0) => q,\n  (_, Option::Some(value)) => value,\n}\n");
   unchanged("let single: (string,) = (\"a\",)\n");
 }
 

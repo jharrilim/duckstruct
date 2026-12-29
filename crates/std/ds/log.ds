@@ -36,12 +36,12 @@ f __rank(level: Level): i32 = match level {
 
 f __level_named(text: string): Option<Level> = {
   let t = text.trim().to_lowercase()
-  if t == "trace" { Option::Some { value: Level::Trace } }
-  else if t == "debug" { Option::Some { value: Level::Debug } }
-  else if t == "info" { Option::Some { value: Level::Info } }
-  else if t == "warn" || t == "warning" { Option::Some { value: Level::Warn } }
-  else if t == "error" { Option::Some { value: Level::Error } }
-  else if t == "off" { Option::Some { value: Level::Off } }
+  if t == "trace" { Option::Some(Level::Trace) }
+  else if t == "debug" { Option::Some(Level::Debug) }
+  else if t == "info" { Option::Some(Level::Info) }
+  else if t == "warn" || t == "warning" { Option::Some(Level::Warn) }
+  else if t == "error" { Option::Some(Level::Error) }
+  else if t == "off" { Option::Some(Level::Off) }
   else { Option::None }
 }
 
@@ -55,13 +55,13 @@ f __read_part(s: __Settings, part: string): __Settings = {
   let eq = part.index_of("=")
   if eq < 0 {
     match __level_named(part) {
-      Option::Some { value } => __Settings { all: Option::Some { value }, named: s.named, json: s.json, bad: s.bad },
+      Option::Some(value) => __Settings { all: Option::Some(value), named: s.named, json: s.json, bad: s.bad },
       Option::None => __Settings { all: s.all, named: s.named, json: s.json, bad: s.bad.push(part) },
     }
   } else {
     let name = part.slice(0, eq).trim()
     match __level_named(part.slice(eq + 1)) {
-      Option::Some { value } => __Settings { all: s.all, named: s.named.push(__Named { name, level: value }), json: s.json, bad: s.bad },
+      Option::Some(value) => __Settings { all: s.all, named: s.named.push(__Named { name, level: value }), json: s.json, bad: s.bad },
       Option::None => __Settings { all: s.all, named: s.named, json: s.json, bad: s.bad.push(part) },
     }
   }
@@ -71,7 +71,7 @@ f __read_settings(log: string, format: string): __Settings = {
   let start = __Settings { all: Option::None, named: [], json: Option::None, bad: [] }
   let read = for part in log.split(",") |start| |s| if part.trim() == "" { s } else { __read_part(s, part.trim()) }
   let style = format.trim().to_lowercase()
-  let json = if style == "json" { Option::Some { value: true } } else if style == "text" { Option::Some { value: false } } else { Option::None }
+  let json = if style == "json" { Option::Some(true) } else if style == "text" { Option::Some(false) } else { Option::None }
   let bad = if style == "" || style == "json" || style == "text" { read.bad } else { read.bad.push("LOG_FORMAT=" + format) }
   __Settings { all: read.all, named: read.named, json, bad }
 }
@@ -86,13 +86,13 @@ let __from_env = {
 // The level `logger` writes from: `LOG`'s for its name (the last, if named twice), else
 // `LOG`'s for every logger, else its own, else `Info`.
 f __threshold(logger: Logger): Level = {
-  let named = for n in __from_env.named |Option::None| |found| if n.name == logger.name { Option::Some { value: n.level } } else { found }
+  let named = for n in __from_env.named |Option::None| |found| if n.name == logger.name { Option::Some(n.level) } else { found }
   match named {
-    Option::Some { value } => value,
+    Option::Some(value) => value,
     Option::None => match __from_env.all {
-      Option::Some { value } => value,
+      Option::Some(value) => value,
       Option::None => match logger.threshold {
-        Option::Some { value } => value,
+        Option::Some(value) => value,
         Option::None => Level::Info,
       },
     },
@@ -168,7 +168,7 @@ f __json_line(r: Record): string = {
 }
 
 f __writes_json(logger: Logger): boolean = match __from_env.json {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => logger.format == "json",
 }
 
@@ -176,7 +176,7 @@ f __log(logger: Logger, level: Level, message: string | f(): string, fields: [Fi
   if __enabled(logger, level) {
     let record = Record { time: now(), level, logger: logger.name, message: __message(message), fields: __merged(logger.fields, fields) }
     match logger.handler {
-      Option::Some { value } => value(record),
+      Option::Some(value) => value(record),
       Option::None => __log_write(if __writes_json(logger) { __json_line(record) } else { __text_line(record) }),
     }
   }
@@ -199,7 +199,7 @@ trait Logging {
 impl Logging for Logger {
   // Writes lines from `level` up, unless `LOG` says otherwise.
   f level(self, level: Level): Logger =
-    Logger { name: self.name, threshold: Option::Some { value: level }, fields: self.fields, format: self.format, handler: self.handler }
+    Logger { name: self.name, threshold: Option::Some(level), fields: self.fields, format: self.format, handler: self.handler }
   // Puts `fields` (an object) on each of its lines, after its own.
   f with(self, fields): Logger =
     Logger { name: self.name, threshold: self.threshold, fields: __merged(self.fields, __fields_of(fields)), format: self.format, handler: self.handler }
@@ -211,7 +211,7 @@ impl Logging for Logger {
     Logger { name: self.name, threshold: self.threshold, fields: self.fields, format: "text", handler: self.handler }
   // Gives each line to `handler`, as a `Record`, in place of writing it.
   f to(self, handler: f(Record)): Logger =
-    Logger { name: self.name, threshold: self.threshold, fields: self.fields, format: self.format, handler: Option::Some { value: handler } }
+    Logger { name: self.name, threshold: self.threshold, fields: self.fields, format: self.format, handler: Option::Some(handler) }
   // Whether a line at `level` would be written.
   f enabled(self, level: Level): boolean = __enabled(self, level)
   // A line at each level: `message` is a string, or `f(): string`, called only when the

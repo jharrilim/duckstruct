@@ -14,8 +14,8 @@ f long(n: number) = {
 }
 struct Input { n: number }
 let input = match Input::decode("{\"n\": 30000}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 long(input.n)
 

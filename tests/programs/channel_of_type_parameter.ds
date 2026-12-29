@@ -27,7 +27,7 @@ let counts: Kept<Map<string, i32>> = also([:])
 counts.held.send(["x": 1])
 all(counts).await
 let maybe: Kept<Option<i32>> = kept(Option::None)
-maybe.held.send(Option::Some { value: 5 })
+maybe.held.send(Option::Some(5))
 all(maybe).await
 let small: Kept<u8> = kept(1)
 small.held.send(200)

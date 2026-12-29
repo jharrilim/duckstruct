@@ -24,7 +24,7 @@ print([Decimal::of(5), Decimal::of(t.u, 3), Decimal::of(1500, 2), Decimal::of(5,
 print([Decimal::from_f64(t.x), Decimal::from_f64(1e21), Decimal::from_f64(-2.5e-7), Decimal::from_f64(t.x / 0.0)])
 print((a.to_f64(), long.to_f64(), a.to_i64(), (a * 100).to_i64(), long.to_i64(), (a * 100).to_big(), a.to_big()))
 print((a.abs() == a, b.abs(), b.sign(), a.places(), (a - a).places(), a.pow(0), b.pow(3)))
-f read(text: string): string = match Decimal::parse(text) { Result::Ok { value } => "${value}", Result::Err { error } => error.message() }
+f read(text: string): string = match Decimal::parse(text) { Result::Ok(value) => "${value}", Result::Err(error) => error.message() }
 for text in ["1.50", "-.5", "5.", "+1e3", "1.25E-3", "-0.0", "1e9999".slice(0, 4), "", ".", "-", "1.2.3", "1.-5", "--1", "12é", "1e", "1e+", "1ex", "1e10000", "1e-99999999999999999999", "NaN", "0x10", " 1", "1,000"] { print("${text}: ${read(text)}") }
 
 // A bill: what's paid each month on a loan, to the cent.

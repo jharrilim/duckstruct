@@ -42,14 +42,14 @@ impl BigInt {
   f parse(text: string, base: i32 = 10): Result<BigInt, BigIntError> = {
     __base("parse", base)
     let wrong = __big_misread(text, base as f64)
-    if wrong < 0.0 { Result::Ok { value: BigInt { digits: __big_parse(text, base as f64) } } }
+    if wrong < 0.0 { Result::Ok(BigInt { digits: __big_parse(text, base as f64) }) }
     else {
       let at = wrong as i32
       let reason = match text.chars().get(at) {
-        Option::Some { value } => "`" + value + "` isn't a digit in base " + base,
+        Option::Some(value) => "`" + value + "` isn't a digit in base " + base,
         Option::None => "a digit is missing",
       }
-      Result::Err { error: BigIntError { reason, at } }
+      Result::Err(BigIntError { reason, at })
     }
   }
 
@@ -66,7 +66,7 @@ impl BigInt {
   }
 
   f to_i64(self): Option<i64> =
-    if __big_bits(self.digits) < 64.0 || __big_compare(self.digits, __big_of(-9223372036854775808)) == 0.0 { Option::Some { value: __big_to_i64(self.digits) } }
+    if __big_bits(self.digits) < 64.0 || __big_compare(self.digits, __big_of(-9223372036854775808)) == 0.0 { Option::Some(__big_to_i64(self.digits)) }
     else { Option::None }
   f to_f64(self): f64 = __big_to_f64(self.digits)
 
@@ -102,10 +102,10 @@ impl BigInt {
   f inverse_mod(self, by: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Option<BigInt> = {
     let m = __modulus("inverse_mod", by)
     // (Modulo 1 every number is 0, which is its own inverse.)
-    if __big_bits(m) == 1.0 { Option::Some { value: BigInt { digits: __big_of(0) } } }
+    if __big_bits(m) == 1.0 { Option::Some(BigInt { digits: __big_of(0) }) }
     else {
       let inverse = __big_inverse(self.digits, m)
-      if __big_sign(inverse) == 0.0 { Option::None } else { Option::Some { value: BigInt { digits: inverse } } }
+      if __big_sign(inverse) == 0.0 { Option::None } else { Option::Some(BigInt { digits: inverse }) }
     }
   }
   f gcd(self, other: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = BigInt { digits: __big_gcd(self.digits, __digits_of(other)) }

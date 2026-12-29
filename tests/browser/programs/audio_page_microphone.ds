@@ -7,7 +7,7 @@ use time::{ now, sleep }
 f is_loud(sound: Sound): boolean = sound.samples().any(f(s) = s > 0.05)
 
 print(microphones())
-match Microphone::open("Another").await { Result::Ok {} => print("opened"), Result::Err { error } => print(error.message()) }
+match Microphone::open("Another").await { Result::Ok(_) => print("opened"), Result::Err(error) => print(error.message()) }
 f hear(rate: i32, channels: i32): Task<Result<boolean, AudioError>> = {
   let mic = Microphone::open(rate=rate, channels=channels).await?
   let since = now()
@@ -24,4 +24,4 @@ print(hear(48000, 1).await?)
 print(hear(16000, 2).await?)
 
 f open(): Task<Result<Microphone, AudioError>> = Microphone::open().await
-match (sync open()) { Result::Ok {} => print("opened"), Result::Err { error } => print(error.message()) }
+match (sync open()) { Result::Ok(_) => print("opened"), Result::Err(error) => print(error.message()) }

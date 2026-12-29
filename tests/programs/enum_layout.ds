@@ -32,7 +32,7 @@ f deep(i: i32): Deep = match i % 5 {
   0 => Deep::One { small: small(i / 5), more: "more ${i}" },
   1 => Deep::Many { all: [small(i), small(i + 1), small(i + 2)], n: 0 - i },
   2 => Deep::Mix { m: Mixed { inner: Inner { a: (0 - i) as i16, b: 7 as i8 }, c: (0 - 7) as i8, d: true, e: (0 - i) as i64 } },
-  3 => Deep::Maybe { o: if i % 2 == 0 { Option::Some { value: small(i) } } else { Option::None } },
+  3 => Deep::Maybe { o: if i % 2 == 0 { Option::Some(small(i)) } else { Option::None } },
   _ => Deep::Tree { left: deep(i / 5), right: deep(i / 5 + 1) },
 }
 
@@ -40,7 +40,7 @@ f sum(d: Deep): i32 = match d {
   Deep::One { small, more } => more.length() as i32,
   Deep::Many { all, n } => all.length() as i32 + n,
   Deep::Mix { m } => m.inner.a as i32 + m.inner.b as i32 * 2 + m.c as i32 * 3 + (if m.d { 100 } else { 0 }) + m.e as i32,
-  Deep::Maybe { o } => match o { Option::Some { value } => 1, Option::None => 2 },
+  Deep::Maybe { o } => match o { Option::Some(value) => 1, Option::None => 2 },
   Deep::Tree { left, right } => sum(left) * 2 + sum(right),
 }
 
@@ -71,7 +71,7 @@ struct Gaps { a: i32, o: Option<i16>, x: bf16 }
 enum Key { Name { s: string }, Gap { g: Gaps, n: u64 }, Two { i: Inner, b: i8 } }
 f key(i: i32): Key = match i % 3 {
   0 => Key::Name { s: "k${i}" },
-  1 => Key::Gap { g: Gaps { a: i, o: Option::Some { value: (0 - i) as i16 }, x: (0 - i) as bf16 }, n: i as u64 },
+  1 => Key::Gap { g: Gaps { a: i, o: Option::Some((0 - i) as i16), x: (0 - i) as bf16 }, n: i as u64 },
   _ => Key::Two { i: Inner { a: i as i16, b: 1 as i8 }, b: (0 - i) as i8 },
 }
 let no_keys: Map<Key, i32> = [:]

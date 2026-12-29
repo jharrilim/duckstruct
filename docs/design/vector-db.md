@@ -38,7 +38,7 @@ Settings come from the environment, as `examples/api-server`'s do: `PORT`, `DATA
 
    ```duckstruct nocheck
    f keep(index: Index): Task<Index> = match asks.recv().await {
-     Option::Some { value: ask } => keep(take(index, ask)).await,
+     Option::Some(ask) => keep(take(index, ask)).await,
      Option::None => index,
    }
    ```
@@ -315,7 +315,7 @@ What's fixed, and with which step:
 | No quick way between `[f32]` and bytes | Missing | 4 |
 | A function called `read` or `write`, called from further up in the file, was taken for `file`'s | Refused | 4 |
 | A loop starting from `{ pieces: [], end: 0 }`, in a function of any `T`, couldn't fill the array | Refused | 4 |
-| `Result::Ok { ... }` at the end of a function with a `?` is an error that didn't say the function adds the `Ok` itself | Message | 4 |
+| `Result::Ok(...)` at the end of a function with a `?` is an error that didn't say the function adds the `Ok` itself | Message | 4 |
 | Reading numbers from JSON was slow, and so was making text of bytes | Slow | 5 |
 | A request that goes through channels asked the system 8 times whether there was anything new on a socket | Slow | 5 |
 | A function that gives a struct back as it was, or changed, counted each of its parts up and down either way. The graph's walk does so for each vector it meets | Slow | 5 |

@@ -28,7 +28,7 @@ f count_to(n: number, out: Channel<number>) = {
 }
 
 f total(numbers: Channel<number>, sum: number) = match numbers.recv().await {
-  Option::Some { value } => total(numbers, sum + value).await,
+  Option::Some(value) => total(numbers, sum + value).await,
   Option::None => sum,
 }
 
@@ -151,8 +151,8 @@ struct FetchError { url: string }
 
 f fetch(url: string, ms: number): Task<Result<string, FetchError>> = {
   sleep(ms).await
-  if url.contains("bad") { Result::Err { error: FetchError { url } } } else {
-    Result::Ok { value: "page at " + url }
+  if url.contains("bad") { Result::Err(FetchError { url }) } else {
+    Result::Ok("page at " + url)
   }
 }
 
@@ -161,14 +161,14 @@ print(group(f(g: Group<FetchError>) {
   g.start(fetch("b.example", 20))
   "both fetched"
 }).await)
-// Result::Ok { value: "both fetched" }
+// Result::Ok("both fetched")
 
 print(group(f(g: Group<FetchError>) {
   g.start(fetch("slow.example", 1000))
   g.start(fetch("bad.example", 10))
   "never"
 }).await)
-// Result::Err { error: FetchError { url: "bad.example" } }
+// Result::Err(FetchError { url: "bad.example" })
 ```
 
 Without a type on `body`'s parameter, the call is an error, with help saying how to write it.
@@ -285,8 +285,8 @@ let words: Channel<string> = channel()
 words.send("first")
 words.send("second")
 words.close()
-print(words.recv().await)   // Option::Some { value: "first" }
-print(words.recv().await)   // Option::Some { value: "second" }
+print(words.recv().await)   // Option::Some("first")
+print(words.recv().await)   // Option::Some("second")
 print(words.recv().await)   // Option::None
 ```
 
@@ -330,12 +330,12 @@ struct User { name: string }
 
 f fetch_user(id: number): Task<Result<User, FetchError>> = {
   sleep(10).await
-  Result::Ok { value: User { name: "Ann" } }
+  Result::Ok(User { name: "Ann" })
 }
 
 f log_visit(id: number): Task<Result<boolean, FetchError>> = {
   sleep(5).await
-  Result::Ok { value: true }
+  Result::Ok(true)
 }
 
 print(group(f(g: Group<FetchError>) {
@@ -343,7 +343,7 @@ print(group(f(g: Group<FetchError>) {
   g.start(log_visit(1))
   "hello " + user.await.name
 }).await)
-// Result::Ok { value: "hello Ann" }
+// Result::Ok("hello Ann")
 ```
 
 #### `Group.start`
@@ -367,7 +367,7 @@ use task::{ channel }
 struct Ask { n: number, answer: Channel<number> }
 
 f doubler(asks: Channel<Ask>) = match asks.recv().await {
-  Option::Some { value } => {
+  Option::Some(value) => {
     value.answer.send(value.n * 2)
     doubler(asks).await
   },
@@ -378,7 +378,7 @@ let asks: Channel<Ask> = channel()
 let worker = doubler(asks)
 let answers: Channel<number> = channel()
 asks.send(Ask { n: 21, answer: answers })
-print(answers.recv().await)   // Option::Some { value: 42 }
+print(answers.recv().await)   // Option::Some(42)
 asks.close()
 print(worker.await)           // done
 ```

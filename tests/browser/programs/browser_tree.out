@@ -16,11 +16,11 @@ true
 start<hr><b></b>textbefore<i></i>after
 ("<ul id=\"list\">only</ul>", true)
 false
-(Option::Some { value: "/x" }, Option::None, true, true)
+(Option::Some("/x"), Option::None, true, true)
 (["href", "title"], true, false, true)
 ["href=/x", "inert="]
 ("href", "/x", true, true)
-(true, true, true, Option::Some { value: "v" }, "v z w", 3)
+(true, true, true, Option::Some("v"), "v z w", 3)
 ("one two", 7, "one two", "two")
 <two!
 ("<t", "wo!", 2)
@@ -36,13 +36,13 @@ true
 1
 (true, "name", true)
 true
-[Option::Some { value: "a" }, Option::Some { value: "b" }, Option::Some { value: "c" }]
-(true, 4, Option::Some { value: "c" })
-("B", Option::None, Option::Some { value: HTMLDivElement })
+[Option::Some("a"), Option::Some("b"), Option::Some("c")]
+(true, 4, Option::Some("c"))
+("B", Option::None, Option::Some(HTMLDivElement))
 (true, "P", "P")
 (false, true, 0, 2, "abc")
 ("c", true)
-(Option::Some { value: "c" }, "ab", true)
+(Option::Some("c"), "ab", true)
 <p>a<b>b</b></p><s><hr></s>
 ("birds", 2, "text/xml")
 <birds><bird n="1"/><bird n="2"/></birds>

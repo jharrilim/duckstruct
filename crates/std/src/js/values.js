@@ -650,7 +650,7 @@ Duckstruct.Lib.Values =
           return json(e.key);
         }).join(",") + "]";
       }
-      if (own === "Option::Some") return json(v.value);
+      if (own === "Option::Some") return json(v[0]);
       // A `Json` value is the JSON it holds.
       if (name !== undefined && name.indexOf("json/Json::") === 0) {
         if (own === "Json::Null") return "null";

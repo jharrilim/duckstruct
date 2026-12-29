@@ -10,6 +10,6 @@ print((sync read("a.txt"))?)
 
 // Or handle a missing file yourself.
 match read("missing.txt").await {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print("couldn't read it: " + error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print("couldn't read it: " + error.message()),
 }

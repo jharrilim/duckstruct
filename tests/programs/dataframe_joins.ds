@@ -1,10 +1,10 @@
 // Tables joined by what their columns hold, and put end to end.
 use dataframe::{ DataFrame, DataFrameError, Column, Join, rows, sum }
-f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+f why(r) = match r { Result::Ok(value) => "ok", Result::Err(error) => error.message() }
 struct Texts { all: [Option<string>] }
 f texts(of: string): Column = match Texts::decode("{\"all\": " + of + "}") {
-  Result::Ok { value } => Column::optional_strings(value.all),
-  Result::Err { error } => Column::strings([error.message()]),
+  Result::Ok(value) => Column::optional_strings(value.all),
+  Result::Err(error) => Column::strings([error.message()]),
 }
 let sales = DataFrame::new([
   ("shop", texts("[\"Oslo\", \"Bergen\", null, \"Oslo\", \"Moss\"]")),

@@ -29,7 +29,7 @@ f judged(control) {
   (
     wrong,
     control.check_validity(),
-    match control.form { Option::Some { value } => value == form, _ => false },
+    match control.form { Option::Some(value) => value == form, _ => false },
   )
 }
 let button = document.create_element("button")
@@ -136,7 +136,7 @@ options.selected_index = 1
 print((select.value, select.named_item("c").expect("c").value))
 options.remove(0)
 select.remove(1)
-options.set(1, Option::Some { value: document.create_element("option") })
+options.set(1, Option::Some(document.create_element("option")))
 print((select.length, select.value, select.labels.length))
 form.add_event_listener(
   "formdata",
@@ -168,9 +168,9 @@ print((rows.rows.length, table.thead, table.tfoot, head.rows.length))
 
 // What opens by a button.
 let shown = document.create_element("div")
-shown.popover = Option::Some { value: "manual" }
+shown.popover = Option::Some("manual")
 body.append(shown)
-button.popover_target_element = Option::Some { value: shown }
+button.popover_target_element = Option::Some(shown)
 button.popover_target_action = "show"
 button.click()
 print((
@@ -216,7 +216,7 @@ film.controls = true
 film.loop = true
 film.preload = "none"
 film.default_muted = true
-film.cross_origin = Option::Some { value: "anonymous" }
+film.cross_origin = Option::Some("anonymous")
 film.preserves_pitch = false
 print((
   film.autoplay,
@@ -238,7 +238,7 @@ print((
 ))
 film.pause()
 film.load()
-print(match await film.play() { Result::Err { error } => error.name, _ => "playing" })
+print(match await film.play() { Result::Err(error) => error.name, _ => "playing" })
 print(TrackEvent::new("addtrack", { track: track.track }).track is Option::Some)
 
 // Scripts, frames and the rest.
@@ -273,7 +273,7 @@ print((
   image.fetch_priority,
   image.x,
 ))
-print(match await image.decode() { Result::Err { error } => error.name, _ => "decoded" })
+print(match await image.decode() { Result::Err(error) => error.name, _ => "decoded" })
 let link = document.create_element("a")
 link.href = "https://me:pw@a.example:81/b?c#d"
 link.text = "there"

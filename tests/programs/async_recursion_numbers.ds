@@ -20,6 +20,6 @@ print(depth([1, 2, 3, 4]).await)
 f countdown(n: number) = if n <= 0 { 0 } else { sleep(0).await; countdown(n - 1).await + n }
 let args = "10".to_number()
 match args {
-  Option::Some { value } => print(countdown(value).await),
+  Option::Some(value) => print(countdown(value).await),
   Option::None => print("no number"),
 }

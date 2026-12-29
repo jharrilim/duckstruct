@@ -6,7 +6,7 @@ use html::{ Template, TemplateError, escape, unescape }
 struct Input { none: string }
 
 // Read when it runs, so the checker can't work out what the texts are.
-let input = match Input::decode("{\"none\": \"\"}") { Result::Ok { value } => value, Result::Err { error } => Input { none: "" } }
+let input = match Input::decode("{\"none\": \"\"}") { Result::Ok(value) => value, Result::Err(error) => Input { none: "" } }
 let none = input.none
 
 // ---- Escaping ----
@@ -57,10 +57,10 @@ f shown(e: TemplateError): string = e.message()
 
 // `source` read and rendered with `value`, or what went wrong.
 f show(source: string, value) = match Template::parse(none + source) {
-  Result::Err { error } => print("parse: " + shown(error)),
-  Result::Ok { value: t } => match t.render(value) {
-    Result::Ok { value } => print(value),
-    Result::Err { error } => print("render: " + shown(error)),
+  Result::Err(error) => print("parse: " + shown(error)),
+  Result::Ok(t) => match t.render(value) {
+    Result::Ok(value) => print(value),
+    Result::Err(error) => print("render: " + shown(error)),
   },
 }
 
@@ -70,7 +70,7 @@ show("{{ if admin }}admin{{ else }}guest{{ end }} {{ if count }}some{{ else }}no
 // The whole value, numbers and booleans as `print` writes them, `null` as nothing.
 show("{{ . }}", none + "<b>")
 show("{{ a }} {{ b }} {{ c }} {{ d }}", ["a": 2.5, "b": 7, "c": 0, "d": -0.125])
-show("[{{ x }}] {{ y }}", ["x": Option::None, "y": Option::Some { value: true }])
+show("[{{ x }}] {{ y }}", ["x": Option::None, "y": Option::Some(true)])
 // Text in quotes, and `raw` between tags.
 show("{{ \"{{\" }} and {{ \"}} & <\" }}", 0)
 show("<div>{{ raw html }}</div>", ["html": none + "<b>bold</b>"])

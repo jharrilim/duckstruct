@@ -43,7 +43,7 @@ use web
 use http::{ Server, Request, json, send, text }
 
 f page(req: Request) = match web::file(req.param("file")) {
-  Option::Some { value } => send(200, value.body, value.kind),
+  Option::Some(value) => send(200, value.body, value.kind),
   Option::None => text(404, "not found"),
 }
 

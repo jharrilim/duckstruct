@@ -51,5 +51,5 @@ as JSON
 [[3,1,2],[2,4,3]]
 Tagged { name: "duck", tags: Set {"b", "a"} }
 {"name":"duck","tags":["b","a"]}
-Result::Err { error: JsonError { reason: "expected a string", at: -1, path: "tags[0]" } }
-Result::Err { error: JsonError { reason: "expected an array", at: -1, path: "tags" } }
+Result::Err(JsonError { reason: "expected a string", at: -1, path: "tags[0]" })
+Result::Err(JsonError { reason: "expected an array", at: -1, path: "tags" })

@@ -1,5 +1,5 @@
 https | ana | p@w | example.com | /a/b/c | q=bread+%26+jam&x | top
-Option::Some { value: 8443 }
+Option::Some(8443)
 https://ana:p%40w@example.com:8443/a/b/c?q=bread+%26+jam&x#top
 q = bread & jam
 x = 

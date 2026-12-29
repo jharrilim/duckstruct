@@ -21,7 +21,7 @@ print(first_two([1, 2, 3]))
 print(first_two([1]))
 
 f first_big(xs: [number]) {
-  let Option::Some { value } = xs.find(f(x) = x > 10) else { "nothing big" }
+  let Option::Some(value) = xs.find(f(x) = x > 10) else { "nothing big" }
   "first big one: " + value
 }
 print(first_big([3, 30, 300]))

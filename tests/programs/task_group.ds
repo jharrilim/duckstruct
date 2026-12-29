@@ -11,9 +11,9 @@ f hold(what: string) = Held { what }
 
 f work(name: string, ms: number, fails: boolean): Task<Result<string, Problem>> = with let h = hold(name) {
   sleep(ms).await
-  if fails { Result::Err { error: Problem { why: name + " failed" } } } else {
+  if fails { Result::Err(Problem { why: name + " failed" }) } else {
     print(name + " done")
-    Result::Ok { value: name }
+    Result::Ok(name)
   }
 }
 
@@ -39,7 +39,7 @@ print(group(f(g: Group<Problem>) = 42).await)
 f fan_out(g: Group<Problem>): Task<Result<string, Problem>> = {
   sleep(5).await
   g.start(work("later", 5, false))
-  Result::Ok { value: "fanned" }
+  Result::Ok("fanned")
 }
 print(group(f(g: Group<Problem>) {
   g.start(fan_out(g))
@@ -77,21 +77,21 @@ let timed = within(20, group(f(g: Group<Problem>) {
   "too slow"
 })).await
 match timed {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }
 
 // The group, kept past its end: starting in it then cancels the task, and says so.
 let kept = group(f(g: Group<Problem>) = g).await
 match kept {
-  Result::Ok { value } => print(value.start(work("too late", 10, false))),
-  Result::Err { error } => print(error.why),
+  Result::Ok(value) => print(value.start(work("too late", 10, false))),
+  Result::Err(error) => print(error.why),
 }
 
 // `spawn` puts a task in the group and gives its `Ok` value to await in the block.
 f count(name: string, ms: number): Task<Result<number, Problem>> = {
   sleep(ms).await
-  Result::Ok { value: name.length() }
+  Result::Ok(name.length())
 }
 print(group(f(g: Group<Problem>) {
   let name = g.spawn(work("spawned", 10, false))
@@ -116,9 +116,9 @@ print(group(f(g: Group<Problem>) {
 
 // Spawning after the end cancels the task too.
 match group(f(g: Group<Problem>) = g).await {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     let _ = value.spawn(work("spawned too late", 10, false))
     print("spawned too late, cancelled")
   },
-  Result::Err { error } => print(error.why),
+  Result::Err(error) => print(error.why),
 }

@@ -4,7 +4,7 @@
 ["a": 1, "k3": 7]
 k3
 Option::None
-Option::Some { value: 1 }
+Option::Some(1)
 1
 ["k3": 1]
 [:]

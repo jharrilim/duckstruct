@@ -3,8 +3,8 @@
 use time::{ sleep }
 struct Input { n: i32 }
 let input = match Input::decode("{\"n\": 3}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 enum E {
   N { n: i32 }, V { name: string },

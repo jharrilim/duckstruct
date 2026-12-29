@@ -599,15 +599,15 @@ fn javascript_builds_arrays_in_linear_time() {
     ("hex::decode", |n| {
       format!(
         "use hex\n{ZERO}match hex::decode(\"ab\".repeat(z + {n})) {{\n\
-         Result::Ok {{ value }} => print(value.length()),\n\
-         Result::Err {{ error }} => print(error.message()),\n}}"
+         Result::Ok(value) => print(value.length()),\n\
+         Result::Err(error) => print(error.message()),\n}}"
       )
     }),
     ("csv::parse", |n| {
       format!(
         "use csv\n{ZERO}match csv::parse(\"a,\\\"b\\\"\\n\".repeat(z + {n})) {{\n\
-         Result::Ok {{ value }} => print(value.length()),\n\
-         Result::Err {{ error }} => print(error.message()),\n}}"
+         Result::Ok(value) => print(value.length()),\n\
+         Result::Err(error) => print(error.message()),\n}}"
       )
     }),
     ("toml::parse", |n| {
@@ -615,8 +615,8 @@ fn javascript_builds_arrays_in_linear_time() {
         "use toml\nuse json::{{ Json }}\n{ZERO}\
          let keys = for i in z..z + {n} |\"\"| |s| s + \"k\" + i + \" = 1\\n\"\n\
          match toml::parse(\"a = [\" + \"1, \".repeat(z + {n}) + \"2]\\n\" + keys) {{\n\
-         Result::Ok {{ value }} => print(json::stringify(value).length()),\n\
-         Result::Err {{ error }} => print(error.message()),\n}}"
+         Result::Ok(value) => print(json::stringify(value).length()),\n\
+         Result::Err(error) => print(error.message()),\n}}"
       )
     }),
     ("yaml::parse", |n| {
@@ -625,8 +625,8 @@ fn javascript_builds_arrays_in_linear_time() {
          let keys = for i in z..z + {n} |\"\"| |s| s + \"k\" + i + \": 1\\n\"\n\
          let text = \"a:\\n\" + \"  - 1\\n\".repeat(z + {n}) + \"b: [\" + \"1, \".repeat(z + {n}) + \"2]\\n\" + keys\n\
          match yaml::parse(text) {{\n\
-         Result::Ok {{ value }} => print(json::stringify(value).length()),\n\
-         Result::Err {{ error }} => print(error.message()),\n}}"
+         Result::Ok(value) => print(json::stringify(value).length()),\n\
+         Result::Err(error) => print(error.message()),\n}}"
       )
     }),
     ("each character's code", |n| {
@@ -711,8 +711,8 @@ fn javascript_builds_arrays_in_linear_time() {
   // `json`'s `parse` (and with it `decode`) is the engine's `JSON.parse` there.
   let source = format!(
     "use json\n{ZERO}match json::parse(\"[\" + z + \"]\") {{\n\
-     Result::Ok {{ value }} => print(json::stringify(value)),\n\
-     Result::Err {{ error }} => print(error.message()),\n}}"
+     Result::Ok(value) => print(json::stringify(value)),\n\
+     Result::Err(error) => print(error.message()),\n}}"
   );
   fs::write(dir.path().join("main.ds"), source).expect("write program");
   Compiler::new()
@@ -1050,7 +1050,7 @@ fn threads_refuse_what_the_tasks_share() {
       "can't use `win`, which has a window",
     ),
     (
-      "use task::{ channel }\nuse net::{ Connection, connect }\nf go(): Task<number> = {\n  let c: Channel<Connection> = channel()\n  thread(f(stop) = c.length()).await\n}\nprint(go().await)\nprint(match connect(\"127.0.0.1:1\").await { Result::Ok { value } => 1, Result::Err { error } => 2 })",
+      "use task::{ channel }\nuse net::{ Connection, connect }\nf go(): Task<number> = {\n  let c: Channel<Connection> = channel()\n  thread(f(stop) = c.length()).await\n}\nprint(go().await)\nprint(match connect(\"127.0.0.1:1\").await { Result::Ok(value) => 1, Result::Err(error) => 2 })",
       "can't capture `c`, which has a connection",
     ),
     (
@@ -1116,11 +1116,11 @@ fn threads_refuse_what_the_tasks_share() {
 fn received_values_are_checked() {
   let cases = [
     (
-      "print(match c.recv().await { Option::Some { value } => want(value), Option::None => 0 })",
+      "print(match c.recv().await { Option::Some(value) => want(value), Option::None => 0 })",
       "`value` doesn't fit `want`'s `n` parameter",
     ),
     (
-      "f go(c: Channel<Size>) = match c.recv().await { Option::Some { value } => value.nope, Option::None => 0 }\nprint(go(c).await)",
+      "f go(c: Channel<Size>) = match c.recv().await { Option::Some(value) => value.nope, Option::None => 0 }\nprint(go(c).await)",
       "struct `Size` has no field `nope`",
     ),
     (
@@ -1128,7 +1128,7 @@ fn received_values_are_checked() {
       "this argument doesn't fit `want`'s `n` parameter",
     ),
     (
-      "print(match Size::decode(5) { Result::Ok { value } => 1, Result::Err { error } => 0 })",
+      "print(match Size::decode(5) { Result::Ok(value) => 1, Result::Err(error) => 0 })",
       "this argument doesn't fit `Size::decode`'s `text` parameter",
     ),
     // One whose versions have no end: with a number, and without.
@@ -1175,8 +1175,8 @@ let address = listener.address()
 
 let none: [Connection] = []
 let open = for _ in 0..100 |none| |acc, i| match connect(address).await {
-  Result::Ok { value } => acc.push(value),
-  Result::Err { error } => break acc,
+  Result::Ok(value) => acc.push(value),
+  Result::Err(error) => break acc,
 }
 print(if open.length() < 100 { "ran out" } else { "never ran out" })
 for c in open |0| |n, i| {
@@ -1187,7 +1187,7 @@ for c in open |0| |n, i| {
 let conn = connect(address).await?
 conn.write_text("GET / HTTP/1.1\r\nConnection: close\r\n\r\n").await?
 match conn.read_line().await? {
-  Option::Some { value } => print(value),
+  Option::Some(value) => print(value),
   Option::None => print("closed"),
 }
 conn.close()
@@ -1284,15 +1284,15 @@ let l = listen("127.0.0.1:0").await?
 
 // Hangs up on everyone.
 f refuse(): Task<number> = match l.accept().await {
-  Result::Ok { value } => { value.close(); refuse().await },
-  Result::Err { error } => 0,
+  Result::Ok(value) => { value.close(); refuse().await },
+  Result::Err(error) => 0,
 }
 
 let _ = refuse()
 print(for i in 0..300 |0| |n| match ask(l.address()).await {
-  Result::Ok { value } => n,
-  Result::Err { error: NetError::Closed } => n + 1,
-  Result::Err { error } => { print(error.message()); n },
+  Result::Ok(value) => n,
+  Result::Err(NetError::Closed) => n + 1,
+  Result::Err(error) => { print(error.message()); n },
 })
 l.close()
 "#;
@@ -1336,9 +1336,9 @@ fn programs_have_only_what_they_use_of_a_module() {
     let calls = |leaf: &str| ir.contains(&format!("@ds_net_{}(", leaf));
     (calls("connect"), calls("connect_tls"), calls("listen"))
   };
-  let server = "use http::{ Server, text, Request }\nlet app = Server {}.get(\"/\", f(req: Request) = text(200, \"hi\"))\nprint(match app.listen(\"127.0.0.1:0\").await { Result::Ok { value } => \"done\", Result::Err { error } => error.message() })\n";
-  let client = "use http::{ Client }\nlet got = (Client {}).get(\"http://127.0.0.1:9/\").await\nprint(match got { Result::Ok { value } => \"ok\", Result::Err { error } => error.message() })\n";
-  let plain = "use net::{ connect }\nprint(match connect(\"127.0.0.1:9\").await { Result::Ok { value } => \"ok\", Result::Err { error } => error.message() })\n";
+  let server = "use http::{ Server, text, Request }\nlet app = Server {}.get(\"/\", f(req: Request) = text(200, \"hi\"))\nprint(match app.listen(\"127.0.0.1:0\").await { Result::Ok(value) => \"done\", Result::Err(error) => error.message() })\n";
+  let client = "use http::{ Client }\nlet got = (Client {}).get(\"http://127.0.0.1:9/\").await\nprint(match got { Result::Ok(value) => \"ok\", Result::Err(error) => error.message() })\n";
+  let plain = "use net::{ connect }\nprint(match connect(\"127.0.0.1:9\").await { Result::Ok(value) => \"ok\", Result::Err(error) => error.message() })\n";
   let tls = plain.replace("connect", "connect_tls");
   let neither = "use http::{ text }\nprint(text(200, \"a b\").status)\n";
   assert_eq!(uses("server", server), (false, false, true));
@@ -1368,7 +1368,7 @@ f later(n: number) = { sleep(1).await; exit(n) }
 f maybe(n: number) = { sleep(1).await; if n > 1 { exit(n) }; n }
 f call(g: f(number): number, n: number) = g(n)
 f number(s: string): number = match s.to_number() {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => die("not a number: " + s),
 }
 
@@ -1463,8 +1463,8 @@ use time::{ sleep }
 
 f send(name: string) = {
   match await run("sh", ["-c", "kill -" + name + " $PPID"]) {
-    Result::Ok { value } => if !value.ok() { print(value.exit) },
-    Result::Err { error } => print("sh: " + error.message()),
+    Result::Ok(value) => if !value.ok() { print(value.exit) },
+    Result::Err(error) => print("sh: " + error.message()),
   }
   await sleep(50)
 }
@@ -1566,8 +1566,8 @@ use os::{ args, stdin, is_tty, spawn, Stdio }
 use time::{ sleep }
 
 f show(r: Result<Option<string>, ProcessError>): string = match r {
-  Result::Ok { value } => match value { Option::Some { value } => "line: " + value, Option::None => "the end" },
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => match value { Option::Some(value) => "line: " + value, Option::None => "the end" },
+  Result::Err(error) => "error: " + error.message(),
 }
 
 let what = args()[0]
@@ -1576,7 +1576,7 @@ if what == "lines" {
   let n = while true |0| |n| {
     let line = stdin().read_line().await
     print(show(line))
-    match line { Result::Ok { value: Option::Some { value } } => n + 1, _ => break }
+    match line { Result::Ok(Option::Some(value)) => n + 1, _ => break }
   }
   print(n)
 }
@@ -1587,7 +1587,7 @@ if what == "mixed" {
 }
 if what == "chunks" {
   let total = while true |0| |n| match stdin().read().await? {
-    Option::Some { value } => n + value.length(),
+    Option::Some(value) => n + value.length(),
     Option::None => break,
   }
   print(total)
@@ -1596,7 +1596,7 @@ if what == "answer" {
   let input = stdin()
   print("ready")
   let _ = while true |0| |n| match input.read_line().await? {
-    Option::Some { value } => { print("you said " + value); n + 1 },
+    Option::Some(value) => { print("you said " + value); n + 1 },
     Option::None => break,
   }
   print("bye")
@@ -1855,7 +1855,7 @@ for _ in 0..50 { let _ = run("surely-not-there").await }
 print(run("sh", ["-c", "wc -w < /proc/$PPID/task/$PPID/children"]).await?.text().trim())
 // With one running, there's no room for another's pipes, until it has ended.
 let first = run("sleep", ["0.2"])
-print(match run("true").await { Result::Ok { value } => "ran", Result::Err { error } => error.message() })
+print(match run("true").await { Result::Ok(value) => "ran", Result::Err(error) => error.message() })
 print(first.await?.ok())
 print(run("true").await?.ok())
 "#;
@@ -2132,7 +2132,7 @@ f {name}_of(text: string): {number} = match text {{
   }
   source += &format!(
     "let (type, op, x, y, rest) = (args()[0], args()[1], args()[3], args()[4], args()[5])
-f whole(text: string): i32 = match text.to_number() {{ Option::Some {{ value }} => value as i32, _ => 0 }}
+f whole(text: string): i32 = match text.to_number() {{ Option::Some(value) => value as i32, _ => 0 }}
 let (at, by) = (whole(args()[2]), whole(args()[6]))
 match type {{\n{calls}  _ => print(\"none\")\n}}\n"
   );
@@ -2686,16 +2686,16 @@ f send_slowly(server: Listener) = with let conn = server.accept().await? {
 
 // One `within` in another, so that what's read has further to go. The one that's due first gives up.
 f read_soon(conn: Connection, ms: number) = match within(ms, conn.read()).await {
-  Result::Ok { value } => value?,
-  Result::Err { error } => Option::Some { value: b"" },
+  Result::Ok(value) => value?,
+  Result::Err(error) => Option::Some(b""),
 }
 
 let server = listen("127.0.0.1:0").await?
 let sent = send_slowly(server)
 let conn = connect(server.address()).await?
 let got = while true |{ bytes: b"", inner: 0, outer: 0, n: 0 }| |s| match within(1, read_soon(conn, if s.n % 2 == 0 { 1 } else { 3 })).await {
-  Result::Ok { value } => match value? {
-    Option::Some { value } => {
+  Result::Ok(value) => match value? {
+    Option::Some(value) => {
       bytes: s.bytes + value,
       inner: if value.length() == 0 { s.inner + 1 } else { s.inner },
       outer: s.outer,
@@ -2703,7 +2703,7 @@ let got = while true |{ bytes: b"", inner: 0, outer: 0, n: 0 }| |s| match within
     },
     Option::None => break s,
   },
-  Result::Err { error } => { bytes: s.bytes, inner: s.inner, outer: s.outer + 1, n: s.n + 1 },
+  Result::Err(error) => { bytes: s.bytes, inner: s.inner, outer: s.outer + 1, n: s.n + 1 },
 }
 print(sent.await?)
 print(got.bytes.length())
@@ -2881,12 +2881,12 @@ fn hid_uses_devices() {
     r#"use hid::{ devices, open, Device, DeviceInfo, Report, HidError }
 use time::{ within, sleep }
 
-f show(r: Result<Report, HidError>): string = match r { Result::Ok { value } => "${value.id} ${value.data.to_text_lossy()}", Result::Err { error } => error.message() }
+f show(r: Result<Report, HidError>): string = match r { Result::Ok(value) => "${value.id} ${value.data.to_text_lossy()}", Result::Err(error) => error.message() }
 
 let all = devices().await
 for d in all { print((d.path, d.vendor, d.product, d.name, d.serial, d.usages, d.descriptor.length())) }
-for d in all { match d.open().await { Result::Ok => print("${d.path} opened"), Result::Err { error } => print((error, error.message())) } }
-match open(0x46d, 0xffff).await { Result::Ok => print("opened"), Result::Err { error } => print(error.message()) }
+for d in all { match d.open().await { Result::Ok => print("${d.path} opened"), Result::Err(error) => print((error, error.message())) } }
+match open(0x46d, 0xffff).await { Result::Ok => print("opened"), Result::Err(error) => print(error.message()) }
 
 let gadget = open(0x1209, 0x5dc).await?
 print(gadget.info().usages)
@@ -2897,10 +2897,10 @@ print(show(read.await))
 // Many, both ways, with none lost.
 let sent = for i in 0..300 { gadget.write([(i % 256) as u8, (i / 256) as u8].to_bytes(), id=1).await }
 let came = for i in 0..300 |0| |came| match gadget.read().await {
-  Result::Ok { value } => if value.id == 1 && value.data[0] == (i % 256) as u8 { came + 1 } else { came },
+  Result::Ok(value) => if value.id == 1 && value.data[0] == (i % 256) as u8 { came + 1 } else { came },
   Result::Err => came,
 }
-print((sent.all(f(r) = r == Result::Ok { value: true }), came))
+print((sent.all(f(r) = r == Result::Ok(true)), came))
 
 print(gadget.feature(2).await)
 gadget.set_feature(b"abcdef", id=2).await?
@@ -2988,11 +2988,11 @@ fn usb_uses_devices() {
     r#"use usb::{ devices, open, UsbError }
 use time::{ within, sleep }
 
-f show(r: Result<bytes, UsbError>): string = match r { Result::Ok { value } => value.to_text_lossy(), Result::Err { error } => error.message() }
-match open(0x46d, 0xffff).await { Result::Ok => print("opened"), Result::Err { error } => print(error.message()) }
+f show(r: Result<bytes, UsbError>): string = match r { Result::Ok(value) => value.to_text_lossy(), Result::Err(error) => error.message() }
+match open(0x46d, 0xffff).await { Result::Ok => print("opened"), Result::Err(error) => print(error.message()) }
 let every = devices().await
 for d in every { print(d) }
-for d in every { match d.open().await { Result::Ok { value } => print(("opened", value.close())), Result::Err { error } => print((error, error.message())) } }
+for d in every { match d.open().await { Result::Ok(value) => print(("opened", value.close())), Result::Err(error) => print((error, error.message())) } }
 
 let gadget = open(0x1209, 0x5dc).await?
 print(show(gadget.read(0x81).await))
@@ -3143,8 +3143,8 @@ use thread::{ thread }
 use os::{ args }
 
 f on_a_thread() = thread(f(stop) = match Window::open("thread's", 1, 1) {
-  Result::Ok { value } => "opened",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "opened",
+  Result::Err(error) => error.message(),
 })
 
 f report(win: Window) {
@@ -3154,7 +3154,7 @@ f report(win: Window) {
 
 if args().length() > 0 { print(on_a_thread().await) } else {
   match Window::open("one 🦆", 320, 240, resizable=true) {
-    Result::Ok { value: win } => {
+    Result::Ok(win) => {
       let other = Window::open("two", 64, 64)?
       print((win.size(), win.scale(), win.pixels()))
       win.text_input(true)
@@ -3191,7 +3191,7 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       print(other.preferences())
       print((other.events(), other.preferences(), unseen.events(), win.preferences()))
     },
-    Result::Err { error } => print(error.message()),
+    Result::Err(error) => print(error.message()),
   }
 }
 "#
@@ -3338,16 +3338,16 @@ use thread::{ thread }
 use os::{ args }
 
 f open(name: string) = match Speakers::open(name) {
-  Result::Ok { value } => "opened",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "opened",
+  Result::Err(error) => error.message(),
 }
 
 f listen(name: string) = match Microphone::open(name, rate=16000).await {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print((value.listen(0.25).await, value.read().duration()))
     print([value.hear([0.5]), value.is_open(), value.close(), value.is_open()])
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 
 if args().length() > 0 { print(thread(f(stop) = open("")).await) } else {
@@ -3444,7 +3444,7 @@ use os::{ args, exit }
 use time::{ sleep }
 
 f echo_keys(): Task<number> = match keys().await {
-  Option::Some { value } => if value.contains(Key::Ctrl { c: "q" }) { 0 } else {
+  Option::Some(value) => if value.contains(Key::Ctrl { c: "q" }) { 0 } else {
     print(value)
     echo_keys().await
   },
@@ -3453,7 +3453,7 @@ f echo_keys(): Task<number> = match keys().await {
 
 print(size())
 match raw() {
-  Result::Ok { value } => {
+  Result::Ok(value) => {
     print("raw")
     if args().length() == 0 {
       let _ = echo_keys().await
@@ -3466,7 +3466,7 @@ match raw() {
       sleep(60000).await
     }
   },
-  Result::Err { error } => print(error.message()),
+  Result::Err(error) => print(error.message()),
 }
 "#
     .to_string(),
@@ -3591,7 +3591,7 @@ match raw() {
   assert!(status.success(), "{:?}", status);
   assert_eq!(
     output.join().expect("reads"),
-    "Option::Some { value: Size { rows: 24, cols: 80 } }\nraw\n[Key::Char { c: \"a\" }]\n[Key::Up]\n[Key::Ctrl { c: \"c\" }]\n[Key::Esc]\n[Key::Char { c: \"é\" }]\n[Key::Paste { text: \"paste\" }]\n[Key::Mouse { mouse: Mouse { action: MouseAction::Press, button: 0, row: 1, col: 2, shift: false, ctrl: false, alt: false } }]\n[Key::Mod { key: Key::Up, shift: false, ctrl: true, alt: false }]\ntrue\nfalse\n"
+    "Option::Some(Size { rows: 24, cols: 80 })\nraw\n[Key::Char { c: \"a\" }]\n[Key::Up]\n[Key::Ctrl { c: \"c\" }]\n[Key::Esc]\n[Key::Char { c: \"é\" }]\n[Key::Paste { text: \"paste\" }]\n[Key::Mouse { mouse: Mouse { action: MouseAction::Press, button: 0, row: 1, col: 2, shift: false, ctrl: false, alt: false } }]\n[Key::Mod { key: Key::Up, shift: false, ctrl: true, alt: false }]\ntrue\nfalse\n"
   );
 
   // Put back when it exits in raw mode, and when a signal ends it, with the mouse and marked

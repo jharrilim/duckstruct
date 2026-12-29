@@ -18,19 +18,19 @@ f request(content_type: string, body: bytes): Request =
   }
 
 f pairs(r: Result<[Pair], FormError>): string = match r {
-  Result::Ok { value } => (for p in value { "${p.name}=[${p.value}]" }).join(" "),
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => (for p in value { "${p.name}=[${p.value}]" }).join(" "),
+  Result::Err(error) => "error: " + error.message(),
 }
 
 f part(p: Part): string = {
-  let file = match p.filename { Option::Some { value } => " file=[${value}]", Option::None => "" }
-  let body = match p.body.to_text() { Result::Ok { value } => "[${value}]", Result::Err { error } => p.body.to_hex() }
+  let file = match p.filename { Option::Some(value) => " file=[${value}]", Option::None => "" }
+  let body = match p.body.to_text() { Result::Ok(value) => "[${value}]", Result::Err(error) => p.body.to_hex() }
   "${p.name}${file} ${p.content_type} ${p.headers.length()} headers ${body}"
 }
 
 f parts(r: Result<[Part], FormError>): string = match r {
-  Result::Ok { value } => "${value.length()} parts" + (for p in value { "\n  " + part(p) }).join(""),
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => "${value.length()} parts" + (for p in value { "\n  " + part(p) }).join(""),
+  Result::Err(error) => "error: " + error.message(),
 }
 
 // Forms: `+` is a space, `%xx` a byte, a name without `=` has "".
@@ -71,8 +71,8 @@ print(parts(request("multipart/form-data; boundary=b", "--b and more\r\nContent-
 
 // Through a server: an upload, and a handler giving a form's error as a 400.
 let upload = f (req: Request) = match req.multipart() {
-  Result::Ok { value } => text(200, (for p in value { part(p) }).join("; ")),
-  Result::Err { error } => text(400, error.message()),
+  Result::Ok(value) => text(200, (for p in value { part(p) }).join("; ")),
+  Result::Err(error) => text(400, error.message()),
 }
 let listener = listen("127.0.0.1:0").await?
 let serving = Server {}.post("/upload", upload).listen_on(listener)

@@ -1,8 +1,8 @@
 // Maps: made, read, changed and gone through, with keys and values read as the program runs.
 struct Input { text: string, n: number }
 let input = match Input::decode("{\"text\": \"the cat the dog the end\", \"n\": 2}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { text: "", n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { text: "", n: 0 },
 }
 let words = input.text.split(" ")
 
@@ -20,7 +20,7 @@ let fewer = older.remove("ana").set("cy", 5).set("ana", 1)
 print(fewer.keys().join(",") + " " + older.keys().join(",") + " " + ages.remove("nobody").length())
 
 // Keys that may not be there.
-f show(found) = match found { Option::Some { value } => "got " + value, Option::None => "nothing" }
+f show(found) = match found { Option::Some(value) => "got " + value, Option::None => "nothing" }
 print(show(ages.get("bo")) + ", " + show(ages.get("cy")))
 print(ages.has("bo"))
 print(ages.has("cy"))
@@ -65,7 +65,7 @@ let nested = for n in 0..6 |[:]| |acc| acc.set(n % 2, acc.get_or(n % 2, [:]).set
 for { key, value } in nested { print(key + " " + value.values().join(",")) }
 let mixed: Map<string, number | string> = ["a": input.n]
 for { key, value } in mixed.set("b", "two") { print(key + " " + value) }
-let maybe = ["a": Option::None].set("b", Option::Some { value: input.n })
+let maybe = ["a": Option::None].set("b", Option::Some(input.n))
 print(show(maybe["a"]) + ", " + show(maybe["b"]))
 
 // A method for every map.

@@ -31,8 +31,8 @@ b.send_to(b"by name", "localhost:" + port).await?
 print(waiting.await?.data.to_text_lossy())
 
 f describe(r) = match r {
-  Result::Ok { value } => "ok",
-  Result::Err { error } => error.message(),
+  Result::Ok(value) => "ok",
+  Result::Err(error) => error.message(),
 }
 print(describe(a.send_to(b"x", "nowhere").await))
 print(describe(bind(a.address()).await) == "address already in use: " + a.address())

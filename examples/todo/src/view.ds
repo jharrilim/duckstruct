@@ -54,8 +54,8 @@ f after(win: Window, ui: Ui, list: List, events: [Event]): (Ui, List) =
 // (A machine that has none of the fonts has nothing to test the window with.)
 test "an item is typed, done and removed, with the keyboard alone" {
   match a_font().await {
-    Result::Err { error } => print(error.message()),
-    Result::Ok { value } => {
+    Result::Err(error) => print(error.message()),
+    Result::Ok(value) => {
       let win = Window::hidden(420, 520)
       let typed = [key(Key::Tab), Event::Text { text: "Wash the car" }, key(Key::Enter)]
       let (ui, list) = after(win, Ui::new(value), empty(), typed)
@@ -77,8 +77,8 @@ test "an item is typed, done and removed, with the keyboard alone" {
 
 test "the close button closes it" {
   match a_font().await {
-    Result::Err { error } => print(error.message()),
-    Result::Ok { value } => {
+    Result::Err(error) => print(error.message()),
+    Result::Ok(value) => {
       let win = Window::hidden(420, 520)
       after(win, Ui::new(value), empty(), [Event::CloseRequested])
       assert(!win.is_open())

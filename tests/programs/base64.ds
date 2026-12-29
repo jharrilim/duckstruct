@@ -4,13 +4,13 @@ use base64::{ encode, decode, Base64Error }
 
 struct Input { words: [string], duck: string, wrapped: string, bad: [string] }
 let input = match Input::decode("{\"words\": [\"\", \"f\", \"fo\", \"foo\", \"foob\", \"fooba\", \"foobar\"], \"duck\": \"héllo 🦆\", \"wrapped\": \"Zm9v\\r\\nYmFy\\n YmF6\\t\\n\", \"bad\": [\"Zm9vYg=\", \"Zm9vY===\", \"Zm9vYg===\", \"Zm9vYg==x\", \"Zm9v!\", \"-_8\", \"Zh==\", \"Zm8\", \"Z\", \"=Zm9\", \"Zm9vé\", \"Zm9vYg==Zg==\"]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { words: [], duck: "", wrapped: "", bad: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { words: [], duck: "", wrapped: "", bad: [] },
 }
 
 f show(r: Result<bytes, Base64Error>) = match r {
-  Result::Ok { value } => print(value.to_hex() + " " + value.to_text_lossy()),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_hex() + " " + value.to_text_lossy()),
+  Result::Err(error) => print(error.message()),
 }
 
 // RFC 4648's examples, there and back.
@@ -25,7 +25,7 @@ let all = (for i in 0..256 { i }).to_bytes()
 let text = encode(all)
 print(text.length())
 print(text.slice(0, 24) + "..." + text.slice(320))
-print(match decode(text) { Result::Ok { value } => value == all, Result::Err { error } => false })
+print(match decode(text) { Result::Ok(value) => value == all, Result::Err(error) => false })
 
 // The URL-safe alphabet: `-` and `_` for `+` and `/`.
 let edges = b"\xfb\xff\xbf\xff"
@@ -50,5 +50,5 @@ let n = 40000 + input.words.length()
 let big = (for i in 0..n { (i * 7 % 256) as u8 }).to_bytes()
 let big_text = encode(big)
 print(big_text.length())
-match decode(big_text) { Result::Ok { value } => print(value == big), Result::Err { error } => print(error.message()) }
-match decode(encode(big, url = true, padding = false), url = true) { Result::Ok { value } => print(value == big), Result::Err { error } => print(error.message()) }
+match decode(big_text) { Result::Ok(value) => print(value == big), Result::Err(error) => print(error.message()) }
+match decode(encode(big, url = true, padding = false), url = true) { Result::Ok(value) => print(value == big), Result::Err(error) => print(error.message()) }

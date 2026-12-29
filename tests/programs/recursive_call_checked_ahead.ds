@@ -8,19 +8,19 @@ struct Input { start: number }
 
 // Read when it runs, so the checker can't work it out.
 let input = match Input::decode("{\"start\": 1}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { start: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { start: 0 },
 }
 
 // Defined after what calls it.
 f first_above(n: number): Option<number> = match count_up(n) {
-  Option::Some { value } => Option::Some { value: value * 10 },
+  Option::Some(value) => Option::Some(value * 10),
   Option::None => Option::None,
 }
 
 f count_up(n: number): Option<number> = match n {
   0 => Option::None,
-  _ => if n > 3 { Option::Some { value: n } } else { count_up(n + 1) },
+  _ => if n > 3 { Option::Some(n) } else { count_up(n + 1) },
 }
 
 print(first_above(input.start))
@@ -28,7 +28,7 @@ print(first_above(input.start - 1))
 
 // As tasks.
 f waited(n: number): Task<Option<number>> = match waited_count(n).await {
-  Option::Some { value } => Option::Some { value: value * 10 },
+  Option::Some(value) => Option::Some(value * 10),
   Option::None => Option::None,
 }
 
@@ -36,7 +36,7 @@ f waited_count(n: number): Task<Option<number>> = {
   sleep(1).await
   match n {
     0 => Option::None,
-    _ => if n > 3 { Option::Some { value: n } } else { waited_count(n + 1).await },
+    _ => if n > 3 { Option::Some(n) } else { waited_count(n + 1).await },
   }
 }
 
@@ -66,13 +66,13 @@ print(one(("aa" + input.start).slice(0, 2), 0))
 // It gave a type that wasn't known, which a `match` around it left out, so `count_up` gave
 // only `Option::None`.
 f bare_first_above(n: number) = match bare_count_up(n) {
-  Option::Some { value } => Option::Some { value: value * 10 },
+  Option::Some(value) => Option::Some(value * 10),
   Option::None => Option::None,
 }
 
 f bare_count_up(n: number) = match n {
   0 => Option::None,
-  _ => if n > 3 { Option::Some { value: n } } else { bare_count_up(n + 1) },
+  _ => if n > 3 { Option::Some(n) } else { bare_count_up(n + 1) },
 }
 
 print(bare_first_above(input.start))
@@ -82,7 +82,7 @@ f bare_waited(n: number) = {
   sleep(1).await
   match n {
     0 => Option::None,
-    _ => if n > 3 { Option::Some { value: n } } else { bare_waited(n + 1).await },
+    _ => if n > 3 { Option::Some(n) } else { bare_waited(n + 1).await },
   }
 }
 
@@ -91,7 +91,7 @@ print(bare_waited(input.start).await)
 // Two that call each other: each is checked inside a check of the other, which keeps its
 // guess. (Natively, the `Option::Some` `even` gives was taken for `odd`'s `Option::None`,
 // which stopped the program.)
-f even(n: number) = match n { 0 => Option::Some { value: true }, _ => odd(n - 1) }
+f even(n: number) = match n { 0 => Option::Some(true), _ => odd(n - 1) }
 f odd(n: number) = match n { 0 => Option::None, _ => even(n - 1) }
 
 print(even(input.start + 3))

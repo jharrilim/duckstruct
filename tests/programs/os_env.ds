@@ -5,7 +5,7 @@
 use os::{ env }
 
 f describe(o: Option<string>) = match o {
-  Option::Some { value } => if value.length() > 0 { "set" } else { "set, empty" },
+  Option::Some(value) => if value.length() > 0 { "set" } else { "set, empty" },
   Option::None => "not set",
 }
 

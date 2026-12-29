@@ -3,8 +3,8 @@
 enum Color { Red, Rgb { r: number } }
 struct Input { n: number, name: string }
 let input = match Input::decode("{\"n\": 3, \"name\": \"a\\\"b\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0, name: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, name: "" },
 }
 f color(n: number): Color = if n > 1 { Color::Rgb { r: n } } else { Color::Red }
 

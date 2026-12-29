@@ -10,7 +10,7 @@ let title = Input::decode("{\"title\": \"Ducks\"}")?.title
 
 f without(shelf: Shelf, title: string): Shelf = match shelf.places.get(title) {
   Option::None => shelf,
-  Option::Some { value } => Shelf {
+  Option::Some(value) => Shelf {
     books: shelf.books.set(value, ""),
     places: shelf.places.remove(title),
   },

@@ -2,8 +2,8 @@
 // it's declared to hold, whatever it's known to hold already.
 struct Input { n: number }
 let input = match Input::decode("{\"n\": 3}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
 }
 let key = "k" + input.n
 

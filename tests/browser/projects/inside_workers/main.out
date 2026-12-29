@@ -8,7 +8,7 @@
 ["told", "a duck"]
 ["an error", true]
 in control
-Result::Ok { value: "from the cache" }
+Result::Ok("from the cache")
 ["told", "a goose", true, "", 0]
 ["the page", 1, "top-level", "window", true]
 ["found by its id", true]

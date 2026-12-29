@@ -85,7 +85,7 @@ fn to_table(name: &str, ty: &str, kept: &[Kept]) -> String {
         }
         (true, None) => format!("    Column::optional_{column}(for r in rows {{ r.{field} }}),\n"),
         (true, Some(held)) => format!(
-          "    Column::optional_{column}(for r in rows {{ match r.{field} {{ Option::Some {{ value }} => Option::Some {{ value: value as {held} }}, Option::None => Option::None }} }}),\n"
+          "    Column::optional_{column}(for r in rows {{ match r.{field} {{ Option::Some(value) => Option::Some(value as {held}), Option::None => Option::None }} }}),\n"
         ),
       }
     })
@@ -131,7 +131,7 @@ fn from_table(name: &str, ty: &str, kept: &[Kept]) -> String {
         (_, None) => format!("{field}: __ds_f_{field}[i]"),
         (false, Some(_)) => format!("{field}: __ds_f_{field}[i] as {ty}"),
         (true, Some(_)) => format!(
-          "{field}: match __ds_f_{field}[i] {{ Option::Some {{ value }} => Option::Some {{ value: value as {ty} }}, Option::None => Option::None }}"
+          "{field}: match __ds_f_{field}[i] {{ Option::Some(value) => Option::Some(value as {ty}), Option::None => Option::None }}"
         ),
       }
     })

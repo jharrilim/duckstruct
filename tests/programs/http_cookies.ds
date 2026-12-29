@@ -8,15 +8,15 @@ use crypto::{ sign_token, verify_token }
 f request(headers: [Pair]): Request =
   Request { method: "GET", target: "/", path: "/", query: [], headers, body: b"", params: [], remote: "test" }
 
-f shown(o: Option<string>): string = match o { Option::Some { value } => "\"" + value + "\"", Option::None => "none" }
+f shown(o: Option<string>): string = match o { Option::Some(value) => "\"" + value + "\"", Option::None => "none" }
 
 let secret = "0123456789abcdef0123456789abcdef".to_bytes()
 
 // Who's logged in: the user in the signed `session` cookie, if it's good and under a week old.
 f user(req: Request): string = match req.cookie("session") {
-  Option::Some { value } => match verify_token(value, secret, max_age = 604800, purpose = "session") {
-    Result::Ok { value } => value,
-    Result::Err { error } => "nobody (" + error.message() + ")",
+  Option::Some(value) => match verify_token(value, secret, max_age = 604800, purpose = "session") {
+    Result::Ok(value) => value,
+    Result::Err(error) => "nobody (" + error.message() + ")",
   },
   Option::None => "nobody",
 }

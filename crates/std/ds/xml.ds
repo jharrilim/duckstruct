@@ -40,7 +40,7 @@ pub struct Document { prolog: [Node], element: Element, epilog: [Node] }
 impl Element {
   // The value of the attribute named `name` (as written), if the element has one.
   f attribute(self, name: string): Option<string> = match self.attributes.find(f(a) = a.name == name) {
-    Option::Some { value } => Option::Some { value: value.value },
+    Option::Some(value) => Option::Some(value.value),
     Option::None => Option::None,
   }
 
@@ -56,7 +56,7 @@ impl Element {
 
 f __first_named(nodes: [Node], name: string): Option<Element> = {
   let found = __named(nodes, name)
-  if found.length() > 0 { Option::Some { value: found[0] } } else { Option::None }
+  if found.length() > 0 { Option::Some(found[0]) } else { Option::None }
 }
 
 f __named(nodes: [Node], name: string): [Element] = {
@@ -245,7 +245,7 @@ f __check_use(e: __Ent, name: string, open: [string], spent: i32, limit: i32): _
 
 // The general entity `name` refers to, to expand.
 f __use(r: __R, name: string, open: [string], spent: i32): __Use = match r.general.get(name) {
-  Option::Some { value } => __check_use(value, name, open, spent, r.limit),
+  Option::Some(value) => __check_use(value, name, open, spent, r.limit),
   Option::None => __Use {
     text: "".to_bytes(),
     error: "entity `&" + name + ";` isn't declared" + (if r.unread { " (the external DTD, which may declare it, is never read)" } else { "" }),
@@ -360,7 +360,7 @@ f __tag(s: bytes, from: i32, r: __R, open: [string], spent: i32): __Tag = {
 // defaults of those it declares that weren't given.
 f __defaults(r: __R, element: string, given: [__Pair]): [__Pair] = match r.attlists.get(element) {
   Option::None => given,
-  Option::Some { value: declared } => {
+  Option::Some(declared) => {
     let value = declared.list.values()
     let no: Map<string, boolean> = [:]
     let tokens = for d in value where d.tokens |no| |m| m.set(d.name, true)
@@ -391,7 +391,7 @@ f __declare(scope: Map<string, string>, a: __Pair): __Scope = {
 
 // The namespace `prefix` is bound to, if it's bound.
 f __bound(scope: Map<string, string>, prefix: string): Option<string> =
-  if prefix == "xml" { Option::Some { value: __xml_ns() } } else if prefix == "xmlns" { Option::None } else { scope.get(prefix) }
+  if prefix == "xml" { Option::Some(__xml_ns()) } else if prefix == "xmlns" { Option::None } else { scope.get(prefix) }
 
 // An element named `name` with attributes `atts`, in `outer`'s namespaces: its names
 // resolved, and the namespaces in force inside it.
@@ -404,7 +404,7 @@ f __namespaces(name: string, atts: [__Pair], outer: Map<string, string>): __Ns =
   let declared = for a in atts |__Scope { scope: outer, error: "" }| |acc| if acc.error != "" { acc } else { __declare(acc.scope, a) }
   let scope = declared.scope
   let q = __qname(name)
-  let space = if q.prefix == "" { Option::Some { value: scope.get_or("", "") } } else { __bound(scope, q.prefix) }
+  let space = if q.prefix == "" { Option::Some(scope.get_or("", "")) } else { __bound(scope, q.prefix) }
   let start = __As { list: [:], seen: [:], error: "" }
   let resolved = for a in atts |start| |acc| if acc.error != "" { acc } else { __resolve(acc, a, scope) }
   if declared.error != "" { fail(declared.error) }
@@ -414,7 +414,7 @@ f __namespaces(name: string, atts: [__Pair], outer: Map<string, string>): __Ns =
   else {
     match space {
       Option::None => fail("the prefix `" + q.prefix + "` isn't declared (with `xmlns:" + q.prefix + "=\"...\"`)"),
-      Option::Some { value } => __Ns {
+      Option::Some(value) => __Ns {
         element: Element { name, prefix: q.prefix, local: q.local, namespace: value, attributes: resolved.list.values(), children: [] },
         scope,
         error: "",
@@ -426,8 +426,8 @@ f __namespaces(name: string, atts: [__Pair], outer: Map<string, string>): __Ns =
 f __resolve(acc: __As, a: __Pair, scope: Map<string, string>): __As = {
   let { list, seen } = acc
   let q = __qname(a.name)
-  let space = if a.name == "xmlns" || q.prefix == "xmlns" { Option::Some { value: __xmlns_ns() } }
-    else if q.prefix == "" { Option::Some { value: "" } }
+  let space = if a.name == "xmlns" || q.prefix == "xmlns" { Option::Some(__xmlns_ns()) }
+    else if q.prefix == "" { Option::Some("") }
     else { __bound(scope, q.prefix) }
   let fail = f(error: string): __As = __As { list: [:], seen: [:], error }
   if a.name == "xmlns" { __As { list: list.set(list.length(), Attribute { name: a.name, prefix: "", local: "xmlns", namespace: __xmlns_ns(), value: a.value }), seen, error: "" } }
@@ -435,7 +435,7 @@ f __resolve(acc: __As, a: __Pair, scope: Map<string, string>): __As = {
   else {
     match space {
       Option::None => fail("the prefix `" + q.prefix + "` isn't declared (with `xmlns:" + q.prefix + "=\"...\"`)"),
-      Option::Some { value } => {
+      Option::Some(value) => {
         let key = value + " " + q.local
         let other = seen.get_or(key, "")
         if value != "" && other != "" { fail("attributes `" + other + "` and `" + a.name + "` are the same attribute: both are `" + q.local + "` in namespace `" + value + "`") }
@@ -632,7 +632,7 @@ f __declaration_step(s: bytes, in_doc: boolean, open: [string], limit: i32, x: _
     else {
       match params.get(name) {
         Option::None => __dfail("parameter entity `%" + name + ";` isn't declared", p),
-        Option::Some { value } => {
+        Option::Some(value) => {
           let u = __check_use(value, "%" + name, open, spent, limit)
           if u.error != "" { __dfail(u.error, p) }
           else {
@@ -828,7 +828,7 @@ f __att_def(s: bytes, element: string, r: __R, open: [string], x: __AL): __AL = 
 f __att_type(s: bytes, at: i32): __Txt = {
   let words = ["CDATA", "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES", "NMTOKEN", "NMTOKENS"]
   match words.find(f(w) = __keyword(s, at, w)) {
-    Option::Some { value } => __got(if value == "CDATA" { "CDATA" } else { "tokens" }, at + value.length(), 0),
+    Option::Some(value) => __got(if value == "CDATA" { "CDATA" } else { "tokens" }, at + value.length(), 0),
     Option::None => {
       let p = __ws(s, at + 8)
       if __keyword(s, at, "NOTATION") && p == at + 8 { __no(__expected(s, p, "whitespace and `(` after `NOTATION`"), p) }
@@ -1244,7 +1244,7 @@ pub f parse(input: string | bytes): Result<Document, XmlError> = {
   let n = i.d.length()
   let limit = if n > 200000000 { 2000000000 } else if n > 100000 { n * 10 } else { 1000000 }
   let r = if i.error == "" { __read_document(i.d, limit) } else { __docfail(i.error, i.err) }
-  if r.error != "" { Result::Err { error: __error(i.d, r.error, r.err) } } else { Result::Ok { value: r.doc } }
+  if r.error != "" { Result::Err(__error(i.d, r.error, r.err)) } else { Result::Ok(r.doc) }
 }
 
 // ---- Writing ----
@@ -1288,7 +1288,7 @@ f __write_pi(target: string, data: string): __W = {
 
 // The first of `ws` that's an error, or `""`.
 f __first_error(ws: [__W]): string = match ws.find(f(w) = w.error != "") {
-  Option::Some { value } => value.error,
+  Option::Some(value) => value.error,
   Option::None => "",
 }
 
@@ -1368,6 +1368,6 @@ pub f stringify(doc: Document): Result<string, XmlError> = {
   let after = for node in doc.epilog { __write_outside(node) }
   let error = if __first_error(before) != "" { __first_error(before) } else if top.error != "" { top.error } else { __first_error(after) }
   let lines = (for w in before where w.text != "" { w.text + "\n" }).join("") + top.text + (for w in after where w.text != "" { "\n" + w.text }).join("")
-  if error != "" { Result::Err { error: XmlError { reason: error, line: 0, column: 0 } } }
-  else { Result::Ok { value: "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + lines + "\n" } }
+  if error != "" { Result::Err(XmlError { reason: error, line: 0, column: 0 }) }
+  else { Result::Ok("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + lines + "\n") }
 }

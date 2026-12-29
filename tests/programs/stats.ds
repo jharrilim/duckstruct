@@ -1,7 +1,7 @@
 // The stats module: each function on runtime values, then the edge cases.
 use stats
 struct In { xs: [f64], ys: [i32], e: [f64], big: [i64], one: [f64] }
-let i = match In::decode("{\"xs\": [3, 0.5, -1, 2, 2], \"ys\": [5, 1, 3, 3, 9], \"e\": [], \"big\": [0, 1, 2], \"one\": [4]}") { Result::Ok { value } => value, Result::Err { error } => In { xs: [], ys: [], e: [], big: [], one: [] } }
+let i = match In::decode("{\"xs\": [3, 0.5, -1, 2, 2], \"ys\": [5, 1, 3, 3, 9], \"e\": [], \"big\": [0, 1, 2], \"one\": [4]}") { Result::Ok(value) => value, Result::Err(error) => In { xs: [], ys: [], e: [], big: [], one: [] } }
 print(stats::sum(i.xs))
 print(stats::mean(i.ys))
 print(stats::min(i.xs))

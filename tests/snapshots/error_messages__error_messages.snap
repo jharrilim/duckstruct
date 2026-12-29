@@ -834,8 +834,8 @@ error: could not compile `main.ds` due to 1 error
 error[type::destructure]: a `let` pattern can't check the value's type
  --> main.ds:2:7
   |
-2 |   let Option::Some { value } = x
-  |       ^^^^^^^^^^^^^^^^^^^^^^ a value may not match this
+2 |   let Option::Some(value) = x
+  |       ^^^^^^^^^^^^^^^^^^^ a value may not match this
   |
   = help: add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`
 
@@ -1607,13 +1607,13 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== match missing a variant inside a field
-error[type::non_exhaustive]: `match` doesn't cover `Result::Err { error: E::B }`
+error[type::non_exhaustive]: `match` doesn't cover `Result::Err(E::B)`
  --> main.ds:2:29
   |
 2 | f g(r: Result<number, E>) = match r {
-  |                             ^^^^^^^ `Result::Err { error: E::B }` not covered
+  |                             ^^^^^^^ `Result::Err(E::B)` not covered
   |
-  = help: add a case for `Result::Err { error: E::B }`, or `_` for everything else
+  = help: add a case for `Result::Err(E::B)`, or `_` for everything else
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1823,7 +1823,7 @@ error[type::mismatch]: `first` returns the wrong type
   | |                     |
   | |                     `first` is declared to return `Option<i32>` here
 7 | |   let x = xs.find(f(x) = x > 0)?
-8 | |   Option::Some { value: x }
+8 | |   Option::Some(x)
 9 | | }
   | |_^ expected `Option<i32>`, found `Option<Option::Some<i32>>`
   |

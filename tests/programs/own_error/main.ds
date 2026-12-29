@@ -8,17 +8,17 @@ struct Input { text: string }
 
 f why(e: Error) = match e { Error::Bad { why } => why, Error::Worse => "worse" }
 f read(text: string) = match Input::decode(text) {
-  Result::Ok { value } => value.text,
-  Result::Err { error } => "not an input: " + error.message(),
+  Result::Ok(value) => value.text,
+  Result::Err(error) => "not an input: " + error.message(),
 }
 
 for e in [Error::Bad { why: "bad" }, Error::Worse] { print(why(e)) }
 print(read("{\"text\": \"hi\"}"))
 print(read("{\"text\": 1}"))
-print(match parse("[1") { Result::Ok { value } => "parsed", Result::Err { error } => error.message() })
+print(match parse("[1") { Result::Ok(value) => "parsed", Result::Err(error) => error.message() })
 for b in [b"ok", b"\xff"] {
-  print(match b.to_text() { Result::Ok { value } => value, Result::Err { error } => error.message() })
+  print(match b.to_text() { Result::Ok(value) => value, Result::Err(error) => error.message() })
 }
 for side in [2, -1] {
-  print(match area(side) { Result::Ok { value } => "${value}", Result::Err { error } => error.message() })
+  print(match area(side) { Result::Ok(value) => "${value}", Result::Err(error) => error.message() })
 }

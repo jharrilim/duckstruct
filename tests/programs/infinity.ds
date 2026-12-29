@@ -10,8 +10,8 @@ print(big > 1000000)
 // Only known when it runs: the checker doesn't decode, so `zero` is any number to it.
 struct Input { zero: number }
 let zero = match Input::decode("{\"zero\": 0}") {
-  Result::Ok { value } => value.zero,
-  Result::Err { error } => 1,
+  Result::Ok(value) => value.zero,
+  Result::Err(error) => 1,
 }
 print(1 / zero)
 print(-1 / zero)

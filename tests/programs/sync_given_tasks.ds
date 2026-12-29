@@ -40,8 +40,8 @@ print(sync waits(later(t.await)))
 print(sync waits({ let n = t.await; later(n + 1) }))
 
 f quick(ms: number) = match within(ms, later(30)).await {
-  Result::Ok { value } => value,
-  Result::Err { error } => 0,
+  Result::Ok(value) => value,
+  Result::Err(error) => 0,
 }
 print(sync waits(quick(500)))
 

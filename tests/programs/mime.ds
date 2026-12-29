@@ -3,19 +3,19 @@ use mime
 
 struct Input { text: string }
 let input = match Input::decode("{\"text\": \"multipart/Form-Data; Boundary=\\\"x \\\\\\\"y\\\" ;; charset=UTF-8;\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { text: "" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { text: "" },
 }
 // "" when it runs, but not known while compiling: what's added to it is worked out then.
 let none = input.text.slice(0, 0)
 
 for p in ["photo.PNG", "a/b/index.html", "style.css", "app.mjs", "data.json", "noext", ".bashrc", "archive.tar.gz", "dir.d/file", "x.unknown", "font.woff2", ""] {
-  print("\"" + p + "\" -> " + match mime::type_of(p + none) { Option::Some { value } => value, Option::None => "none" })
+  print("\"" + p + "\" -> " + match mime::type_of(p + none) { Option::Some(value) => value, Option::None => "none" })
 }
 
 f shown(r: Result<mime::MediaType, mime::MimeError>): string = match r {
-  Result::Ok { value } => value.kind + " " + (for p in value.params |""| |acc| acc + "[" + p.name + "=" + p.value + "]") + " => " + value.to_string(),
-  Result::Err { error } => "error: " + error.message(),
+  Result::Ok(value) => value.kind + " " + (for p in value.params |""| |acc| acc + "[" + p.name + "=" + p.value + "]") + " => " + value.to_string(),
+  Result::Err(error) => "error: " + error.message(),
 }
 
 print(input.text)
@@ -28,12 +28,12 @@ for t in [
 }
 
 match mime::parse_list("text/html, application/json;q=0.9, , */*; q=\"a,b\"" + none) {
-  Result::Ok { value } => for m in value { print(m.to_string()) },
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => for m in value { print(m.to_string()) },
+  Result::Err(error) => print(error.message()),
 }
-match mime::parse_list("" + none) { Result::Ok { value } => print(value.length()), Result::Err { error } => print(error.message()) }
-match mime::parse_list("text/html, bad" + none) { Result::Ok { value } => print(value.length()), Result::Err { error } => print(error.message()) }
+match mime::parse_list("" + none) { Result::Ok(value) => print(value.length()), Result::Err(error) => print(error.message()) }
+match mime::parse_list("text/html, bad" + none) { Result::Ok(value) => print(value.length()), Result::Err(error) => print(error.message()) }
 match mime::parse("a/b; charset=utf-8" + none) {
-  Result::Ok { value } => { print(value.param("CHARSET")); print(value.param("boundary")) },
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => { print(value.param("CHARSET")); print(value.param("boundary")) },
+  Result::Err(error) => print(error.message()),
 }

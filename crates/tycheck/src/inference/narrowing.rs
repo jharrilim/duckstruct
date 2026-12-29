@@ -446,7 +446,7 @@ impl TyCheck {
       // Values whose type is known must be covered; others are checked at runtime.
       let (known, unknown) = Self::known_part(&space);
       if !known.is_empty() {
-        let missing = Self::space_written(&known);
+        let missing = self.space_written(&known);
         self.diagnostics.push(
           diagnostics::Diagnostic::error(
             "type::non_exhaustive",

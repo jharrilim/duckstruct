@@ -22,22 +22,22 @@ const COLUMNS: [(&str, &str, &str); 4] = [
   (
     "number",
     "a number",
-    "Value::Number { value } => Result::Ok { value }",
+    "Value::Number { value } => Result::Ok(value)",
   ),
   (
     "string",
     "text",
-    "Value::Text { value } => Result::Ok { value }",
+    "Value::Text { value } => Result::Ok(value)",
   ),
   (
     "boolean",
     "0 or 1",
-    "Value::Number { value } => Result::Ok { value: value != 0 }",
+    "Value::Number { value } => Result::Ok(value != 0)",
   ),
   (
     "bytes",
     "bytes",
-    "Value::Bytes { value } => Result::Ok { value }",
+    "Value::Bytes { value } => Result::Ok(value)",
   ),
 ];
 
@@ -50,7 +50,7 @@ pub f __ds_row_found(v: Value): string = match v {
   Value::Bytes { value } => "bytes",
 }
 pub f __ds_row_fail(column: string, expected: string, found: string) =
-  Result::Err { error: SqliteError::Mismatch { column, expected, found } }
+  Result::Err(SqliteError::Mismatch { column, expected, found })
 "#;
 
 /// Readers for `requests`, the structs' names in the linked program, and for each that
@@ -65,21 +65,21 @@ pub(crate) fn generate(
     source += &format!(
       r#"
 pub f __ds_row_{ty}(row: Row, column: string): Result<{ty}, SqliteError> = match row.get(column) {{
-  Option::Some {{ value: v }} => match v {{
+  Option::Some(v) => match v {{
     {case},
     _ => __ds_row_fail(column, "{expected}", __ds_row_found(v)),
   }},
   Option::None => __ds_row_fail(column, "{expected}", "no such column"),
 }}
 pub f __ds_row_maybe_{ty}(row: Row, column: string): Result<Option<{ty}>, SqliteError> = match row.get(column) {{
-  Option::Some {{ value: v }} => match v {{
-    Value::Null => Result::Ok {{ value: Option::None }},
+  Option::Some(v) => match v {{
+    Value::Null => Result::Ok(Option::None),
     _ => match __ds_row_{ty}(row, column) {{
-      Result::Ok {{ value }} => Result::Ok {{ value: Option::Some {{ value }} }},
-      Result::Err {{ error }} => Result::Err {{ error }},
+      Result::Ok(value) => Result::Ok(Option::Some(value)),
+      Result::Err(error) => Result::Err(error),
     }},
   }},
-  Option::None => Result::Ok {{ value: Option::None }},
+  Option::None => Result::Ok(Option::None),
 }}
 "#
     );

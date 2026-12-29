@@ -1,8 +1,8 @@
 // Operators on a program's own types: each is its method from the prelude's traits.
 struct Input { x: f64, cents: i64, n: i32 }
 let input = match Input::decode("{\"x\": 1.5, \"cents\": 1050, \"n\": 3}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { x: 0, cents: 0, n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { x: 0, cents: 0, n: 0 },
 }
 
 struct Point { x: f64, y: f64 }

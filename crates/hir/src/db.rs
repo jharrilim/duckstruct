@@ -2070,7 +2070,7 @@ impl Database {
 
   /// A `match` case's pattern: a literal (`0`), or a type (`written_ty`, `None` when there's
   /// no place for one, as in `let x = ... else`) with a name or a pattern taking the value
-  /// apart (`number n`, `Option::Some { value }`). `_` and a literal have no type to test.
+  /// apart (`number n`, `Option::Some(value)`). `_` and a literal have no type to test.
   fn lower_case_pattern(
     &mut self,
     literals: Vec<ast::Expr>,

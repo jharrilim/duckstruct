@@ -120,7 +120,7 @@ f subtle_wait() {
 }
 let locks = window.navigator.locks
 let held = await locks.request("pond", f(lock) = match lock {
-  Option::Some { value } => print((value.name, value.mode)),
+  Option::Some(value) => print((value.name, value.mode)),
   Option::None => print("someone has it"),
 })
 print(held is Result::Ok)
@@ -158,7 +158,7 @@ print((
   source.ready_state == EventSource::CONNECTING,
 ))
 print(match attempt(f() = WebSocket::new("nonsense:")) {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   _ => "a socket",
 })
 let socket = WebSocket::new("ws://localhost:1/", ["a"])

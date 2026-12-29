@@ -9,7 +9,7 @@ f by_id(id: string): Element = document.get_element_by_id(id).expect("the page h
 pub f say(text: string) { by_id("status").text_content = text }
 
 f asked(): string = match URL::new(window.location.href).search_params.get("q") {
-  Option::Some { value } => value,
+  Option::Some(value) => value,
   Option::None => "",
 }
 

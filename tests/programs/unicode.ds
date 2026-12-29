@@ -3,7 +3,7 @@ use unicode
 use unicode::{ Direction }
 
 struct Input { text: string }
-let input = match Input::decode("{\"text\": \"Zoe\\u0308's café\"}") { Result::Ok { value } => value, Result::Err { error } => Input { text: "" } }
+let input = match Input::decode("{\"text\": \"Zoe\\u0308's café\"}") { Result::Ok(value) => value, Result::Err(error) => Input { text: "" } }
 
 f numbers(all: [i32]): string = (for n in all { "${n}" }).join(" ")
 f codes(text: string): string = (for c in text.chars() { c.code().to_hex() }).join(" ")

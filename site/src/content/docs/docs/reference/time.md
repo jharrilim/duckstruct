@@ -160,8 +160,8 @@ f cook(minutes: number) = {
 
 for minutes in [1, 50] {
   match within(100, cook(minutes)).await {
-    Result::Ok { value } => print(value),             // 1 minutes
-    Result::Err { error } => print(error.message()),  // took longer than 100 ms
+    Result::Ok(value) => print(value),             // 1 minutes
+    Result::Err(error) => print(error.message()),  // took longer than 100 ms
   }
 }
 ```
@@ -280,8 +280,8 @@ millisecond from 0 to 999), or the date is outside the [range](#range).
 use time::{ DateTime }
 
 match DateTime::of(2026, 2, 30) {
-  Result::Ok { value } => print(value.to_iso()),
-  Result::Err { error } => print(error.message()),   // the day must be from 1 to 28 in February 2026, not 30
+  Result::Ok(value) => print(value.to_iso()),
+  Result::Err(error) => print(error.message()),   // the day must be from 1 to 28 in February 2026, not 30
 }
 ```
 
@@ -307,8 +307,8 @@ Returns the date and time in UTC with these parts.
 use time::{ DateTime }
 
 match DateTime::of_utc(2026, 12, 16, hour=21, minute=47) {
-  Result::Ok { value } => print(value.to_iso()),     // 2026-12-16T21:47:00.000Z
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_iso()),     // 2026-12-16T21:47:00.000Z
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -329,8 +329,8 @@ counted from 0.
 use time::{ DateTime, TimeError }
 
 f show(r: Result<DateTime, TimeError>) = match r {
-  Result::Ok { value } => print(value.to_utc().to_iso()),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_utc().to_iso()),
+  Result::Err(error) => print(error.message()),
 }
 
 show(DateTime::parse("2026-12-16T21:47:23.5+05:30"))   // 2026-12-16T16:17:23.500Z
@@ -493,8 +493,8 @@ f both() = with let job = (Job { name: "both" }) {
 }
 
 match within(20, both()).await {
-  Result::Ok { value } => print("done"),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print("done"),
+  Result::Err(error) => print(error.message()),
 }
 // stopped left
 // stopped right

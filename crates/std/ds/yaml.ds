@@ -185,7 +185,7 @@ f __resolve(s: string): __Val = {
     let both = (if filled.starts_with(".") { "0" + filled } else { filled })
     let whole = if both.ends_with(".") { both + "0" } else { both }
     match whole.to_number() {
-      Option::Some { value } => ok(Json::Number { value: sign * value }),
+      Option::Some(value) => ok(Json::Number { value: sign * value }),
       Option::None => ok(Json::String { value: s }),
     }
   }
@@ -444,7 +444,7 @@ f __alias(d: bytes, at: i32, anchors: Map<string, Json>): __Got = {
   let end = __name_end(d, at + 1)
   let name = d.slice(at + 1, end).to_text_lossy()
   match anchors.get(name) {
-    Option::Some { value } => __ok(value, end, anchors),
+    Option::Some(value) => __ok(value, end, anchors),
     Option::None => __fail(if name == "" { "an alias needs a name after `*`" } else { "`*" + name + "` names no anchor before it" }, at, anchors),
   }
 }
@@ -781,7 +781,7 @@ f __error(d: bytes, reason: string, at: i32): YamlError = {
 pub f parse_all(text: string): Result<[Json], YamlError> = {
   let d = __bytes(text)
   let r = __read(d)
-  if r.error != "" { Result::Err { error: __error(d, r.error, r.err) } } else { Result::Ok { value: r.docs } }
+  if r.error != "" { Result::Err(__error(d, r.error, r.err)) } else { Result::Ok(r.docs) }
 }
 
 // The value YAML `text` holds: its mappings objects, its sequences arrays, and its scalars
@@ -790,10 +790,10 @@ pub f parse_all(text: string): Result<[Json], YamlError> = {
 pub f parse(text: string): Result<Json, YamlError> = {
   let d = __bytes(text)
   let r = __read(d)
-  if r.error != "" { Result::Err { error: __error(d, r.error, r.err) } }
-  else if r.docs.length() > 1 { Result::Err { error: __error(d, "more than one document (read them with `parse_all`)", r.starts[1]) } }
-  else if r.docs.length() == 0 { Result::Ok { value: Json::Null } }
-  else { Result::Ok { value: r.docs[0] } }
+  if r.error != "" { Result::Err(__error(d, r.error, r.err)) }
+  else if r.docs.length() > 1 { Result::Err(__error(d, "more than one document (read them with `parse_all`)", r.starts[1])) }
+  else if r.docs.length() == 0 { Result::Ok(Json::Null) }
+  else { Result::Ok(r.docs[0]) }
 }
 
 // ---- Writing ----

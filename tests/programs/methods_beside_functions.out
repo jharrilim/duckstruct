@@ -2,8 +2,8 @@
 6
 [2, 6]
 10
-Result::Ok { value: [1, 5] }
-Result::Err { error: "none" }
+Result::Ok([1, 5])
+Result::Err("none")
 102
 <P 5>
 9

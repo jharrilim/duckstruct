@@ -16,8 +16,8 @@ print(is_odd(9))
 // The same, on numbers decoded when the program runs.
 struct Input { seven: number, three: number, half: number, xs: [number] }
 let { seven, three, half, xs } = match Input::decode("{\"seven\": 7, \"three\": 3, \"half\": 7.5, \"xs\": [1, 2, 3, 4, 5, 6]}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { seven: 0, three: 1, half: 0, xs: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { seven: 0, three: 1, half: 0, xs: [] },
 }
 print(rem(seven, three))
 print(rem(-seven, three))

@@ -981,7 +981,7 @@ pub(super) fn let_stmt(p: &mut Parser) -> CompletedMarker {
   p.bump();
 
   // A name, `{ ... }` or `[ ... ]` as a plain `let` writes them; any other pattern
-  // (`Option::Some { value }`, `number n`, a literal) as a `match` case writes it, for a
+  // (`Option::Some(value)`, `number n`, a literal) as a `match` case writes it, for a
   // `let ... else`.
   let plain_name = p.at(TokenKind::Identifier)
     && matches!(
@@ -1942,7 +1942,7 @@ fn match_case(p: &mut Parser) {
 }
 
 /// A `match` case's pattern without its literal form: a type, then a name or `{ ... }`
-/// (`Option::Some { value }`, `number n`, `_`, `x`), or an array pattern alone
+/// (`Option::Some(value)`, `number n`, `_`, `x`), or an array pattern alone
 /// (`[a, b]`, which only an array matches). A literal is a `MatchLiteral`.
 fn case_pattern(p: &mut Parser) {
   case_pattern_alone(p);

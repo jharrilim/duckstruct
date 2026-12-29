@@ -118,7 +118,7 @@ print((
 ))
 print((await live.suspend()) is Result::Ok)
 print(match attempt(f() = AudioWorkletNode::new(live, "none")) {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   _ => "made",
 })
 

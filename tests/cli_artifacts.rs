@@ -58,7 +58,7 @@ for file in web::files() {
   print("${file.path}, ${file.kind}, ${file.body.to_hex()}")
 }
 print(match web::file("nothing.txt") {
-  Option::Some { value } => value.path,
+  Option::Some(value) => value.path,
   Option::None => "there's no nothing.txt",
 })
 "#;
@@ -170,7 +170,7 @@ fn a_program_is_checked_without_building_the_page() {
     &[
       (
         "main.ds",
-        "use web\nprint(match web::file(\"index.js\") {\n  Option::Some { value } => value.body[0],\n  Option::None => 0,\n})\nif web::files().length() == 0 { print(\"none\") }\n",
+        "use web\nprint(match web::file(\"index.js\") {\n  Option::Some(value) => value.body[0],\n  Option::None => 0,\n})\nif web::files().length() == 0 { print(\"none\") }\n",
       ),
       ("web/main.ds", "let x: string = 1\n"),
     ],

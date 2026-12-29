@@ -30,7 +30,7 @@ f kept(): Task<Result<_, BrowserError>> {
   let read = open.read("....".to_bytes(), { at: 0 })
   open.close()
   say(["kept", wrote, size, read.to_text()])
-  Result::Ok { value: true }
+  Result::Ok(true)
 }
 let _ = kept().await
 

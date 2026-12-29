@@ -5,12 +5,12 @@ clicked once
 10
 30
 5
-[Option::Some { value: "one" }, Option::Some { value: "two" }, Option::Some { value: "three" }]
+[Option::Some("one"), Option::Some("two"), Option::Some("three")]
 0
 style
 style=height: 20px; overflow: scroll;
 (1, 1, true)
-Option::Some { value: "tall" }
+Option::Some("tall")
 (true, "a\\ b")
 { id: 5 }
 childList: 1 added

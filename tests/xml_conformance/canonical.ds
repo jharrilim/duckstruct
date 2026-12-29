@@ -27,7 +27,7 @@ f canonical_nodes(nodes: [Node]): string = (for node in nodes {
 f canonical_element(e: Element): string = {
   let names = (for a in e.attributes { a.name }).sort()
   let attributes = (for name in names {
-    let value = match e.attribute(name) { Option::Some { value } => value, Option::None => "" }
+    let value = match e.attribute(name) { Option::Some(value) => value, Option::None => "" }
     " " + name + "=\"" + escaped(value) + "\""
   }).join("")
   "<" + e.name + attributes + ">" + canonical_nodes(e.children) + "</" + e.name + ">"
@@ -36,24 +36,24 @@ f canonical_element(e: Element): string = {
 f canonical(doc: Document): string = canonical_nodes(doc.prolog) + canonical_element(doc.element) + canonical_nodes(doc.epilog)
 
 let input = match Cases::decode(CASES_JSON) {
-  Result::Ok { value } => value,
-  Result::Err { error } => Cases { cases: [] },
+  Result::Ok(value) => value,
+  Result::Err(error) => Cases { cases: [] },
 }
 
 for c in input.cases {
-  let data = match hex::decode(c.data) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }
+  let data = match hex::decode(c.data) { Result::Ok(value) => value, Result::Err(error) => "".to_bytes() }
   match xml::parse(data) {
-    Result::Ok { value } => {
+    Result::Ok(value) => {
       print(c.id + "\tok\t" + json::stringify(Json::String { value: canonical(value) }))
       // Written with `stringify` and read again, it's the same document.
       match xml::stringify(value) {
-        Result::Ok { value: text } => match xml::parse(text) {
-          Result::Ok { value: again } => if canonical(again) != canonical(value) { print(c.id + "\tround\treads back differently") },
-          Result::Err { error } => print(c.id + "\tround\twritten, it doesn't read: " + error.message()),
+        Result::Ok(text) => match xml::parse(text) {
+          Result::Ok(again) => if canonical(again) != canonical(value) { print(c.id + "\tround\treads back differently") },
+          Result::Err(error) => print(c.id + "\tround\twritten, it doesn't read: " + error.message()),
         },
-        Result::Err { error } => print(c.id + "\tround\tit can't be written: " + error.message()),
+        Result::Err(error) => print(c.id + "\tround\tit can't be written: " + error.message()),
       }
     },
-    Result::Err { error } => print(c.id + "\terror\t" + error.message()),
+    Result::Err(error) => print(c.id + "\terror\t" + error.message()),
   }
 }

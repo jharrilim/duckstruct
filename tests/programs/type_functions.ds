@@ -34,8 +34,8 @@ impl string {
 
 struct Input { xs: [f64], words: [string], n: i32 }
 let input = match Input::decode("{\"xs\": [1, 2, 6], \"words\": [\"a\", \"b\"], \"n\": 2}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { xs: [], words: [], n: 0 },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { xs: [], words: [], n: 0 },
 }
 
 print(Point::origin())

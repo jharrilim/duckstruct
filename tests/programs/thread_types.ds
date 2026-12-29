@@ -2,7 +2,7 @@
 // What a thread gives has the type of what its function does, so `?` and `match` know it.
 use thread::{ thread }
 use time::{ sleep }
-f go(n: i32): Task<Result<i32, Error>> = { sleep(1).await; Result::Ok { value: n } }
+f go(n: i32): Task<Result<i32, Error>> = { sleep(1).await; Result::Ok(n) }
 let t = thread(f(stop) = go(1).await)
 print(t.await?)
 let ts = for i in 0..2 { thread(f(stop) = go(i).await) }

@@ -1,7 +1,7 @@
 // A fold that starts from `[]` and loops over its accumulator: the loop runs over what
 // the accumulator has become, not over the empty array it started as.
 struct Input { n: number }
-let input = match Input::decode("{\"n\": 3}") { Result::Ok { value } => value, Result::Err { error } => Input { n: 0 } }
+let input = match Input::decode("{\"n\": 3}") { Result::Ok(value) => value, Result::Err(error) => Input { n: 0 } }
 
 f cat(a: [number], b: [number]): [number] = for x in b |a| |acc| acc.push(x)
 

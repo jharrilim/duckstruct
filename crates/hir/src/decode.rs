@@ -273,9 +273,9 @@ fn is_wide(name: &str) -> bool {
 /// and an error there.
 const HELPERS: &str = r#"
 pub f __ds_json_field(fields: [Field], key: string): Option<Json> =
-  for field in fields |Option::None| |acc, i| if field.key == key { Option::Some { value: field.value } } else { acc }
+  for field in fields |Option::None| |acc, i| if field.key == key { Option::Some(field.value) } else { acc }
 pub f __ds_json_key(at: string, key: string): string = if at == "" { key } else { at + "." + key }
-pub f __ds_json_fail(reason: string, at: string) = Result::Err { error: JsonError { reason: reason, at: -1, path: at } }
+pub f __ds_json_fail(reason: string, at: string) = Result::Err(JsonError { reason: reason, at: -1, path: at })
 "#;
 
 /// A struct or enum named `name`, if the program has one: its fields, or its variants.
@@ -524,7 +524,7 @@ impl Gen<'_> {
   fn dec(&mut self, ty: &TypeExpr, v: &str, at: &str) -> String {
     let kind = |k: usize, variant: &str, what: &str| {
       format!(
-        "match {v} {{ Json::{variant} {{ value: __ds_n{k} }} => Result::Ok {{ value: __ds_n{k} }}, _ => __ds_json_fail(\"expected {what}\", {at}) }}"
+        "match {v} {{ Json::{variant} {{ value: __ds_n{k} }} => Result::Ok(__ds_n{k}), _ => __ds_json_fail(\"expected {what}\", {at}) }}"
       )
     };
     match ty {
@@ -535,7 +535,7 @@ impl Gen<'_> {
         ([p], []) if p == "f32" || p == "f16" || p == "bf16" => {
           let k = self.fresh();
           format!(
-            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => Result::Ok {{ value: __ds_n{k} as {p} }}, _ => __ds_json_fail(\"expected a number\", {at}) }}"
+            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => Result::Ok(__ds_n{k} as {p}), _ => __ds_json_fail(\"expected a number\", {at}) }}"
           )
         }
         // (From 2^53 on, a `Json`'s number may not be the one that was written: another close to
@@ -554,18 +554,18 @@ impl Gen<'_> {
             format!("if {past} {{ __ds_json_fail(\"expected a whole number {which} (a larger one may not be exact)\", {at}) }} else ")
           });
           format!(
-            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => {refuse}if __ds_n{k} as {p} as f64 == __ds_n{k} {{ Result::Ok {{ value: __ds_n{k} as {p} }} }} else {{ __ds_json_fail(\"expected a whole number that fits in {a} {p}\", {at}) }}, _ => __ds_json_fail(\"expected a number\", {at}) }}",
+            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => {refuse}if __ds_n{k} as {p} as f64 == __ds_n{k} {{ Result::Ok(__ds_n{k} as {p}) }} else {{ __ds_json_fail(\"expected a whole number that fits in {a} {p}\", {at}) }}, _ => __ds_json_fail(\"expected a number\", {at}) }}",
             a = if p.starts_with('i') { "an" } else { "a" },
           )
         }
         ([p], []) if p == "string" => kind(self.fresh(), "String", "a string"),
         ([p], []) if p == "boolean" => kind(self.fresh(), "Bool", "true or false"),
-        ([p], []) if p == "json/Json" => format!("Result::Ok {{ value: {} }}", v),
+        ([p], []) if p == "json/Json" => format!("Result::Ok({})", v),
         ([p], [inner]) if p == self.option => {
           let k = self.fresh();
           let inner = self.dec(inner, v, at);
           format!(
-            "match {v} {{ Json::Null => Result::Ok {{ value: Option::None }}, _ => match {inner} {{ Result::Ok {{ value: __ds_o{k} }} => Result::Ok {{ value: Option::Some {{ value: __ds_o{k} }} }}, Result::Err {{ error: __ds_e{k} }} => Result::Err {{ error: __ds_e{k} }} }} }}"
+            "match {v} {{ Json::Null => Result::Ok(Option::None), _ => match {inner} {{ Result::Ok(__ds_o{k}) => Result::Ok(Option::Some(__ds_o{k})), Result::Err(__ds_e{k}) => Result::Err(__ds_e{k}) }} }}"
           )
         }
         // An array of its elements, each once.
@@ -573,7 +573,7 @@ impl Gen<'_> {
           let k = self.fresh();
           let elements = self.dec(&TypeExpr::Array(Box::new(inner.clone())), v, at);
           format!(
-            "match {elements} {{ Result::Ok {{ value: __ds_s{k} }} => Result::Ok {{ value: __ds_s{k}.to_set() }}, Result::Err {{ error: __ds_e{k} }} => Result::Err {{ error: __ds_e{k} }} }}"
+            "match {elements} {{ Result::Ok(__ds_s{k}) => Result::Ok(__ds_s{k}.to_set()), Result::Err(__ds_e{k}) => Result::Err(__ds_e{k}) }}"
           )
         }
         ([p], [_, value]) if is_map_name(p) => {
@@ -584,7 +584,7 @@ impl Gen<'_> {
           )
         }
         ([p], _) => format!("__ds_json_from{}({}, {})", self.ask(p, Makes::Value), v, at),
-        _ => format!("Result::Ok {{ value: {} }}", v),
+        _ => format!("Result::Ok({})", v),
       },
       TypeExpr::Array(elem) => {
         let k = self.array(elem);
@@ -604,7 +604,7 @@ impl Gen<'_> {
           let k = self.fresh();
           let first = self.dec(m, v, at);
           out = format!(
-            "match {first} {{ Result::Ok {{ value: __ds_u{k} }} => Result::Ok {{ value: __ds_u{k} }}, _ => {out} }}"
+            "match {first} {{ Result::Ok(__ds_u{k}) => Result::Ok(__ds_u{k}), _ => {out} }}"
           );
         }
         out
@@ -614,7 +614,7 @@ impl Gen<'_> {
         format!("__ds_json_tup{}({}, {})", k, v, at)
       }
       TypeExpr::Function { .. } | TypeExpr::CFunction { .. } | TypeExpr::Missing => {
-        format!("Result::Ok {{ value: {} }}", v)
+        format!("Result::Ok({})", v)
       }
     }
   }
@@ -741,12 +741,12 @@ impl Gen<'_> {
       let read = self.dec(&field.ty, "__ds_v", &at);
       let missing = match &field.ty {
         TypeExpr::Named { path, args, .. } if path == &[self.option] && args.len() == 1 => {
-          "Result::Ok { value: Option::None }".to_string()
+          "Result::Ok(Option::None)".to_string()
         }
         _ => format!("__ds_json_fail(\"missing field `{}`\", at)", name),
       };
       reads += &format!(
-        "    let __ds_f_{name} = (match __ds_json_field(fields, \"{name}\") {{ Option::Some {{ value: __ds_v }} => {read}, Option::None => {missing} }})?\n"
+        "    let __ds_f_{name} = (match __ds_json_field(fields, \"{name}\") {{ Option::Some(__ds_v) => {read}, Option::None => {missing} }})?\n"
       );
       made.push(format!("{}: __ds_f_{}", name, name));
     }
@@ -823,7 +823,7 @@ impl Gen<'_> {
 pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = match j {{
   Json::String {{ value: tag }} => {by_name},
   Json::Object {{ fields }} => match __ds_json_field(fields, "type") {{
-    Option::Some {{ value: kind }} => match kind {{
+    Option::Some(kind) => match kind {{
       Json::String {{ value: tag }} => {by_object},
       _ => __ds_json_fail("expected a string", __ds_json_key(at, "type"))?,
     }},
@@ -856,7 +856,7 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
           let k = self.fresh();
           let inner = self.enc(inner, &format!("__ds_s{}", k), makes);
           format!(
-            "match {v} {{ Option::Some {{ value: __ds_s{k} }} => {inner}, Option::None => {} }}",
+            "match {v} {{ Option::Some(__ds_s{k}) => {inner}, Option::None => {} }}",
             makes.null()
           )
         }
@@ -899,7 +899,7 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
           match m {
             TypeExpr::Named { path, args, .. } if path == &[self.option] && args.len() == 1 => {
               let inner = self.enc(&args[0], &name, makes);
-              cases.push(format!("Option::Some {{ value: {name} }} => {inner}"));
+              cases.push(format!("Option::Some({name}) => {inner}"));
               cases.push(format!("Option::None => {}", makes.null()));
             }
             TypeExpr::Array(_) => {

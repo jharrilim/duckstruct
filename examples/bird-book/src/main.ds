@@ -5,15 +5,15 @@ use shelf::{ keep, kept }
 use page::{ say, show }
 
 match await fetched("birds.json", f(bytes) = say("${bytes} bytes so far")) {
-  Result::Ok { value: birds } => {
+  Result::Ok(birds) => {
     show(birds)
     say(match await keep(birds) {
       Result::Ok => "Up to date, and kept for when there's no network.",
-      Result::Err { error } => "Up to date, but not kept: ${error}.",
+      Result::Err(error) => "Up to date, but not kept: ${error}.",
     })
   },
-  Result::Err { error } => match await kept() {
-    Option::Some { value } => {
+  Result::Err(error) => match await kept() {
+    Option::Some(value) => {
       show(value)
       say("As it was last time: ${error}.")
     },

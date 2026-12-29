@@ -4,8 +4,8 @@
 // doesn't end a string, in comparing, searching, splitting, sorting or printing.
 struct Input { empty: string }
 let { empty } = match Input::decode("{\"empty\": \"\"}") {
-  Result::Ok { value } => value,
-  Result::Err { error } => Input { empty: "?" },
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { empty: "?" },
 }
 
 let escapes = [

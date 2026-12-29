@@ -16,7 +16,7 @@ impl Error for TookTooLong { f message(self) = "took longer than " + self.ms + "
 // started with it (docs/design/cancelling.md).
 pub f within<T>(ms: number, task: Task<T>): Task<Result<T, TookTooLong>> = {
   let outcome = await __time_within(if ms > 0 { ms } else { 0 }, task)
-  if outcome.ok { Result::Ok { value: task.await } } else { Result::Err { error: TookTooLong { ms } } }
+  if outcome.ok { Result::Ok(task.await) } else { Result::Err(TookTooLong { ms }) }
 }
 
 // A clock that never goes back, for measuring how long something takes: milliseconds, with
@@ -178,11 +178,11 @@ impl DateTime {
     millisecond: i32 = 0,
   ): Result<DateTime, TimeError> = {
     let wrong = __wrong(year, month, day, hour, minute, second, millisecond)
-    if wrong != "" { Result::Err { error: TimeError { reason: wrong, at: -1 } } }
+    if wrong != "" { Result::Err(TimeError { reason: wrong, at: -1 }) }
     else {
       let t = __from_local(__wall(year, month, day, hour, minute, second, millisecond))
-      if __out_of_range(t) { Result::Err { error: TimeError { reason: __RANGE, at: -1 } } }
-      else { Result::Ok { value: __at(t, __local_offset(t)) } }
+      if __out_of_range(t) { Result::Err(TimeError { reason: __RANGE, at: -1 }) }
+      else { Result::Ok(__at(t, __local_offset(t))) }
     }
   }
 
@@ -197,17 +197,17 @@ impl DateTime {
     millisecond: i32 = 0,
   ): Result<DateTime, TimeError> = {
     let wrong = __wrong(year, month, day, hour, minute, second, millisecond)
-    if wrong != "" { Result::Err { error: TimeError { reason: wrong, at: -1 } } }
+    if wrong != "" { Result::Err(TimeError { reason: wrong, at: -1 }) }
     else {
       let t = __wall(year, month, day, hour, minute, second, millisecond)
-      if __out_of_range(t) { Result::Err { error: TimeError { reason: __RANGE, at: -1 } } }
-      else { Result::Ok { value: __at(t, 0) } }
+      if __out_of_range(t) { Result::Err(TimeError { reason: __RANGE, at: -1 }) }
+      else { Result::Ok(__at(t, 0)) }
     }
   }
 }
 
 // Reading text, a character at a time.
-f __fail<T>(reason: string, at: i32): Result<T, TimeError> = Result::Err { error: TimeError { reason, at } }
+f __fail<T>(reason: string, at: i32): Result<T, TimeError> = Result::Err(TimeError { reason, at })
 
 f __char(cs: [string], at: i32): string = if at < cs.length() { cs[at] } else { "" }
 
@@ -215,27 +215,27 @@ f __shown(c: string): string = if c == "" { "the end" } else { "`" + c + "`" }
 
 // The number written in `n` digits from `at`.
 f __number(cs: [string], at: i32, n: i32, what: string): Result<i32, TimeError> =
-  for k in 0..n |Result::Ok { value: 0 }| |r| {
+  for k in 0..n |Result::Ok(0)| |r| {
     let d = "0123456789".index_of(__char(cs, at + k))
     match r {
-      Result::Ok { value } =>
+      Result::Ok(value) =>
         if d < 0 || __char(cs, at + k) == "" {
           __fail("expected a digit of the " + what + ", not " + __shown(__char(cs, at + k)), at + k)
-        } else { Result::Ok { value: value * 10 + d } },
-      Result::Err { error } => r,
+        } else { Result::Ok(value * 10 + d) },
+      Result::Err(error) => r,
     }
   }
 
 // Fine if the character at `at` is `c`.
 f __expect(cs: [string], at: i32, c: string, after: string): Result<i32, TimeError> =
-  if __char(cs, at) == c { Result::Ok { value: at + 1 } }
+  if __char(cs, at) == c { Result::Ok(at + 1) }
   else { __fail("expected `" + c + "` after the " + after + ", not " + __shown(__char(cs, at)), at) }
 
 // A part that must be from `low` to `high`.
 f __within(value: i32, low: i32, high: i32, what: string, at: i32, width: i32): Result<i32, TimeError> =
   if value < low || value > high {
     __fail("the " + what + " must be from " + __pad(low, width) + " to " + __pad(high, width) + ", not " + __pad(value, width), at)
-  } else { Result::Ok { value } }
+  } else { Result::Ok(value) }
 
 // How many digits of a fraction of a second there are from `at` (at most 9), and the
 // milliseconds they write (the rest dropped).

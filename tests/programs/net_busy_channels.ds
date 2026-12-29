@@ -12,7 +12,7 @@ let done: Channel<boolean> = channel()
 
 // Sends on what it gets, until the other's channel is closed.
 f answer(): Task<i32> = match there.recv().await {
-  Option::Some { value } => { let _ = back.send(value + 1); answer().await },
+  Option::Some(value) => { let _ = back.send(value + 1); answer().await },
   Option::None => { back.close(); 0 },
 }
 f ask(n: i32): Task<i32> = if done.length() == 2 {
@@ -21,14 +21,14 @@ f ask(n: i32): Task<i32> = if done.length() == 2 {
 } else {
   let _ = there.send(n)
   match back.recv().await {
-    Option::Some { value } => ask(value).await,
+    Option::Some(value) => ask(value).await,
     Option::None => n,
   }
 }
 f serve(server: Listener) {
   let conn = server.accept().await?
   let count = for _ in 0..50 |0| |n| match conn.read_line().await? {
-    Option::Some { value } => { let _ = conn.write_text("${value}, ${n}\n").await?; n + 1 },
+    Option::Some(value) => { let _ = conn.write_text("${value}, ${n}\n").await?; n + 1 },
     Option::None => n,
   }
   conn.close()
@@ -39,7 +39,7 @@ f talk(address: string) {
   let heard = for i in 0..50 |0| |n| {
     let _ = conn.write_text("line ${i}\n").await?
     match conn.read_line().await? {
-      Option::Some { value } => if value == "line ${i}, ${i}" { n + 1 } else { n },
+      Option::Some(value) => if value == "line ${i}, ${i}" { n + 1 } else { n },
       Option::None => n,
     }
   }

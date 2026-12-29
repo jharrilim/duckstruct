@@ -23,8 +23,8 @@ use base32::{ encode, decode }
 print(encode("duck"))   // MR2WG2Y=
 
 match decode("mr2w g2y") {
-  Result::Ok { value } => print(value.to_text_lossy()),   // duck
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_text_lossy()),   // duck
+  Result::Err(error) => print(error.message()),
 }
 ```
 
@@ -71,8 +71,8 @@ accept, saying what's wrong and where.
 use base32::{ decode }
 
 f show(text: string) = match decode(text) {
-  Result::Ok { value } => print(value.to_hex()),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value.to_hex()),
+  Result::Err(error) => print(error.message()),
 }
 
 show("MZXW6YTBOI======")   // 666f6f626172

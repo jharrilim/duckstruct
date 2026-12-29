@@ -102,11 +102,11 @@ print((await Response::new(form).form_data())?.get("a"))
 let stop = AbortController::new()
 stop.abort()
 print(match await window.fetch("main.js", { signal: stop.signal }) {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   _ => "got it",
 })
 print(match await window.fetch("main.js", { signal: AbortSignal::timeout(0) }) {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   _ => "TimeoutError",
 })
 
@@ -160,7 +160,7 @@ print((
   TextDecoder::new("utf-16le", { fatal: true, ignore_bom: true }).encoding,
 ))
 print(match attempt(f() = TextDecoder::new("nonsense")) {
-  Result::Err { error } => error.name,
+  Result::Err(error) => error.name,
   _ => "known",
 })
 
@@ -194,7 +194,7 @@ print((writer.desired_size, written.locked))
 let _ = await writer.ready
 let _ = await writer.write("last")
 let _ = await writer.close()
-print(match await writer.write("too late") { Result::Err { error } => error.name, _ => "written" })
+print(match await writer.write("too late") { Result::Err(error) => error.name, _ => "written" })
 let small = (await Response::new(Blob::new(["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
   .stream()
   .pipe_through(CompressionStream::new("gzip"))).blob())?

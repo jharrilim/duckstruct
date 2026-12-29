@@ -416,7 +416,7 @@ impl TyCheck {
         Some((_, declared_ty)) => {
           let converted = self.convert_to(typed, declared_ty, value_span);
           // The type a parameter was given by the literal itself: where another is asked for
-          // (`let a: Option<u32> = Option::Some { value: 1 }`), it can be that.
+          // (`let a: Option<u32> = Option::Some(1)`), it can be that.
           if converted != typed && !params.is_empty() {
             self.settled_literals.entry(converted).or_insert(typed);
           }
@@ -697,6 +697,18 @@ impl TyCheck {
     Self::members_help(name, declared, &[])
   }
 
+  /// How the `count` values of the tuple struct `name` are read, where one was asked for by a name.
+  fn positions_help(name: &str, count: usize) -> String {
+    let own = crate::own_name(name);
+    match count {
+      1 => format!("its value has no name: read it as `.0`, or take it apart as `{own}(x)`"),
+      n => format!(
+        "its values have no names: read them as `.0` to `.{}`, or take them apart as `{own}(...)`, in order",
+        n - 1
+      ),
+    }
+  }
+
   /// What a struct has: its fields, and the `methods` it implements. Neither those whose
   /// names start with `__`, which are the prelude's own (the `__elements` of a `Set`).
   fn members_help(name: &str, declared: &[(String, Ty)], methods: &[String]) -> String {
@@ -936,7 +948,10 @@ impl TyCheck {
               span,
             )
             .with_primary_label("unknown field".to_string())
-            .with_help(Self::members_help(&name, &declared, &methods)),
+            .with_help(match self.positional.get(name.as_str()) {
+              Some(count) => Self::positions_help(&name, *count),
+              None => Self::members_help(&name, &declared, &methods),
+            }),
           );
           Ty::Error
         }

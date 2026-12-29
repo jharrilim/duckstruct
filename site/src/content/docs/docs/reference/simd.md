@@ -306,7 +306,7 @@ use simd::{ u8x16 }
 let digits = u8x16::load("0123456789abcdef".to_bytes(), 0)
 let bytes = u8x16::load("The quick brown fox".to_bytes(), 0)
 let low = digits.lookup(bytes & u8x16::splat(15))
-print(low.store(b"................", 0).to_text())   // Result::Ok { value: "48501593b022f7e0" }
+print(low.store(b"................", 0).to_text())   // Result::Ok("48501593b022f7e0")
 ```
 
 ### `low`

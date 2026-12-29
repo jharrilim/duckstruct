@@ -11,11 +11,11 @@ there or something may fail, and the methods of strings, bytes, arrays, maps and
 **Backends:** both.
 
 ```duckstruct
-f half(n: number) = if n % 2 == 0 { Result::Ok { value: n / 2 } } else { Result::Err { error: "odd" } }
+f half(n: number) = if n % 2 == 0 { Result::Ok(n / 2) } else { Result::Err("odd") }
 
 print("hello")                  // hello
 print(from_code(233))           // é
-print(half(10))                 // Result::Ok { value: 5 }
+print(half(10))                 // Result::Ok(5)
 print([1, 2].get(5))            // Option::None
 ```
 
@@ -241,7 +241,7 @@ print(-Point { x: 1, y: 2 })   // Point { x: -1, y: -2 }
 ### `Option`
 
 ```duckstruct nocheck
-enum Option<T> { Some { value: T }, None }
+enum Option<T> { Some(T), None }
 ```
 
 Holds a value that may not be there.
@@ -253,7 +253,7 @@ It's what [`xs.get(i)`](../arrays/#get), [`xs.find(keep)`](../arrays/#find) and 
 
 ```duckstruct
 f describe(o: Option<number>) = match o {
-  Option::Some { value } => "got " + value,
+  Option::Some(value) => "got " + value,
   Option::None => "nothing",
 }
 
@@ -306,7 +306,7 @@ print(Money { cents: 1250 } % 100)   // 50
 ### `Result`
 
 ```duckstruct nocheck
-enum Result<T, E> { Ok { value: T }, Err { error: E } }
+enum Result<T, E> { Ok(T), Err(E) }
 ```
 
 Holds the value of something that can fail, or what went wrong.
@@ -318,8 +318,8 @@ It's what [`read`](../file/) and bytes' [`to_text`](../bytes/#to_text) return, a
 
 ```duckstruct
 match b"caf\xc3".to_text() {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),
 }
 // not UTF-8: the character at byte 3 (195) isn't valid
 ```
@@ -464,7 +464,7 @@ What the file can't do is name the prelude's:
 
 `?`, and a `for` loop that starts from its first element, also work with your own `Result`
 or `Option` in that file if it has the prelude's variants and fields, such as
-`enum Option { Some { value: number }, None }`.
+`enum Option { Some(number), None }`.
 
 An `Option`, `Result`, `TextError`, `Error` or operator's trait declared just as the prelude's is
 the same as the prelude's, and changes nothing.

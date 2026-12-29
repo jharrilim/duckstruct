@@ -127,7 +127,7 @@ That's the shortest one that reads back as the same float, so 0.1 for `0.1`, whi
 ```duckstruct
 use decimal::{ Decimal }
 
-print(Decimal::from_f64(0.1))           // Option::Some { value: 0.1 }
+print(Decimal::from_f64(0.1))           // Option::Some(0.1)
 print(Decimal::from_f64(1.0 / 0.0))     // Option::None
 ```
 
@@ -250,9 +250,9 @@ Round it first to have a whole one.
 ```duckstruct
 use decimal::{ Decimal }
 
-print(Decimal::of(5).to_big())                // Option::Some { value: 5 }
+print(Decimal::of(5).to_big())                // Option::Some(5)
 print(Decimal::of(5, 1).to_big())             // Option::None
-print(Decimal::of(5, 1).round().to_big())     // Option::Some { value: 0 }
+print(Decimal::of(5, 1).round().to_big())     // Option::Some(0)
 ```
 
 #### `Decimal.to_f64`
@@ -305,7 +305,7 @@ So an amount in cents, for a database:
 use decimal::{ Decimal }
 
 let price = Decimal::of(1999, 2)
-print((price * 100).to_i64())     // Option::Some { value: 1999 }
+print((price * 100).to_i64())     // Option::Some(1999)
 print(price.to_i64())             // Option::None
 ```
 
@@ -322,8 +322,8 @@ Says why text isn't a number. `reason` is what's wrong, and `at` is at which cha
 use decimal::{ Decimal }
 
 match Decimal::parse("1,000") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),     // `,` isn't a digit at character 1
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),     // `,` isn't a digit at character 1
 }
 ```
 

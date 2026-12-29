@@ -9,7 +9,7 @@ GMT
 duck
 true
 false
-Option::Some { value: 40 }
+Option::Some(40)
 Option::None
 [7, 40, 7]
 40

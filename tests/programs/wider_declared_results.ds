@@ -6,16 +6,16 @@ struct Cat { name: string }
 struct Dog { name: string, good: boolean }
 
 f adopt(pet): Result<Cat | Dog, _> = match pet {
-  Cat { name } => Result::Ok { value: pet },
-  Dog { name } => Result::Ok { value: pet },
+  Cat { name } => Result::Ok(pet),
+  Dog { name } => Result::Ok(pet),
 }
 
 f describe(r: Result<Cat | Dog, _>): string = match r {
-  Result::Ok { value } => match value {
+  Result::Ok(value) => match value {
     Cat { name } => "cat " + name,
     Dog { name, good } => "dog " + name + (if good { ", good" } else { "" }),
   },
-  Result::Err { error } => "none",
+  Result::Err(error) => "none",
 }
 
 print(describe(adopt(Cat { name: "tom" })))
@@ -24,7 +24,7 @@ print(describe(adopt(Dog { name: "rex", good: true })))
 // Starting from a cat, a fold may end with a dog.
 let last = for n in ["ann", "bo"] |adopt(Cat { name: "first" })?| |pet, i|
   if i == 1 { Dog { name: n, good: false } } else { pet }
-print(describe(Result::Ok { value: last }))
+print(describe(Result::Ok(last)))
 
 enum Outcome { Hit { at: number }, Miss }
 

@@ -7,11 +7,11 @@ use time::{ sleep, within }
 use file::{ read }
 
 f memory(): Task<number> = match read("/proc/self/status").await {
-  Result::Ok { value } => match value.split("VmRSS:")[1].split("kB")[0].trim().to_number() {
-    Option::Some { value: n } => n,
+  Result::Ok(value) => match value.split("VmRSS:")[1].split("kB")[0].trim().to_number() {
+    Option::Some(n) => n,
     Option::None => 0,
   },
-  Result::Err { error } => 0,
+  Result::Err(error) => 0,
 }
 
 struct Held { rounds: i32, last: [string] }
@@ -20,7 +20,7 @@ f keep(
   held: Held,
   answers: Channel<Held>,
 ): Task<Held> = match asks.recv().await {
-  Option::Some { value } => {
+  Option::Some(value) => {
     let next = Held {
       rounds: held.rounds + 1,
       last: if held.last.length() == 3 { [value] } else { held.last.push(value) },
@@ -36,7 +36,7 @@ f ask(asks: Channel<string>, answers: Channel<Held>, from: i32, to: i32): Task<i
 } else {
   asks.send("ask ${from}")
   match answers.recv().await {
-    Option::Some { value } => {
+    Option::Some(value) => {
       assert(value.rounds == from + 1)
       ask(asks, answers, from + 1, to).await
     },
@@ -83,6 +83,6 @@ f rounds(n: i32): Task<i32> {
   rounds(waited + 1).await
 }
 match within(200, rounds(0)).await {
-  Result::Ok { value } => print("ended ${value}"),
-  Result::Err { error } => print("out of time"),
+  Result::Ok(value) => print("ended ${value}"),
+  Result::Err(error) => print("out of time"),
 }

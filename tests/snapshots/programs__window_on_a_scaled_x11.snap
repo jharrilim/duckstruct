@@ -29,7 +29,7 @@ Event::CloseRequested
 [true, false, true, true, true]
 [true, true, true]
 [false, false, true, true, true]
-(1, Option::Some { value: SystemWindow::X11 { display: 139637976731755, window: 107 } })
+(1, Option::Some(SystemWindow::X11 { display: 139637976731755, window: 107 }))
 [false, true, true]
 [true, false, true]
 Option::None

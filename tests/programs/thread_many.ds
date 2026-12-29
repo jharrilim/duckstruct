@@ -23,12 +23,12 @@ f main() = {
   // Each of these waits for the one after it.
   let links: [Channel<number>] = for i in 0..51 |[]| |all| { let c: Channel<number> = channel(); all.push(c) }
   let chain = for i in 0..50 |[]| |all| all.push(thread(f(stop) {
-    let got = match links[i + 1].recv().await { Option::Some { value } => value, Option::None => -1000 }
+    let got = match links[i + 1].recv().await { Option::Some(value) => value, Option::None => -1000 }
     links[i].send(got + 1)
     got
   }))
   links[50].send(0)
-  print(match links[0].recv().await { Option::Some { value } => value, Option::None => -1 })
+  print(match links[0].recv().await { Option::Some(value) => value, Option::None => -1 })
   print(add_up(chain).await)
 
   // A thread for each half, and for each half of that.
@@ -44,8 +44,8 @@ f main() = {
   }))
   print(add_up(computing).await)
   let cpus = match run("getconf", ["_NPROCESSORS_ONLN"]).await {
-    Result::Ok { value } => match value.stdout.to_text_lossy().trim().to_number() { Option::Some { value } => value, Option::None => 0 },
-    Result::Err { error } => 0,
+    Result::Ok(value) => match value.stdout.to_text_lossy().trim().to_number() { Option::Some(value) => value, Option::None => 0 },
+    Result::Err(error) => 0,
   }
   print(busy.get().most as f64 <= if cpus > 4 { cpus } else { 4 })
 

@@ -21,9 +21,9 @@ let cli = Flags::new("fetch", "Downloads a page.")
   .positional("url", "the page")
 
 match cli.parse(args()) {
-  Result::Ok { value } => ...value.on("verbose")...value.number("retries")...value.rest()...,
-  Result::Err { error: FlagError::Help { text } } => print(text),
-  Result::Err { error } => { eprint(error.message()); exit(2) },
+  Result::Ok(value) => ...value.on("verbose")...value.number("retries")...value.rest()...,
+  Result::Err(FlagError::Help { text }) => print(text),
+  Result::Err(error) => { eprint(error.message()); exit(2) },
 }
 ```
 

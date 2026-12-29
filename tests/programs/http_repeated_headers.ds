@@ -42,7 +42,7 @@ let res = client.get("/login").await?
 print(res.header_values("SET-cookie").join(" | "))
 print(res.header_values("content-type").join(" | "))
 print(res.header_values("location").length())
-print(match res.header("set-cookie") { Option::Some { value } => value, Option::None => "none" })
+print(match res.header("set-cookie") { Option::Some(value) => value, Option::None => "none" })
 
 let two = client.with_header("x-duck", "Dot").with_header("X-Duck", "Pip")
 print(two.get("/asked").await?.text()?)

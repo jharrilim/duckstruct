@@ -35,7 +35,7 @@ impl Buffer {
   f length(self): i64 = self.count
   // The value at `i`, copied, or `None` past the end.
   f get(self, i: i64) =
-    if i < 0 || i >= self.count { Option::None } else { Option::Some { value: unsafe { self.first.offset(i).read() } } }
+    if i < 0 || i >= self.count { Option::None } else { Option::Some(unsafe { self.first.offset(i).read() }) }
   // Whether `i` is in it, and `value` written there if it is.
   f set(self, i: i64, value): boolean =
     if i < 0 || i >= self.count { false } else { unsafe { self.first.offset(i).write(value) }; true }

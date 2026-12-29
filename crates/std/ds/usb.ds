@@ -93,8 +93,8 @@ pub f devices(): Task<[DeviceInfo]> = {
   let r = await __usb(0, 0, 0, 0, 0, b"")
   for line in r.data.to_text_lossy().split("\u{1e}") where line != "" {
     let parts = line.split("\u{1f}")
-    let number = f(i: i32): i32 = match parts[i].to_number() { Option::Some { value } => value as i32, Option::None => 0 }
-    let about = __read(match decode(parts[7]) { Result::Ok { value } => value, Result::Err => b"" }, number(6))
+    let number = f(i: i32): i32 = match parts[i].to_number() { Option::Some(value) => value as i32, Option::None => 0 }
+    let about = __read(match decode(parts[7]) { Result::Ok(value) => value, Result::Err => b"" }, number(6))
     DeviceInfo {
       path: parts[0], vendor: number(1), product: number(2), name: parts[3], maker: parts[4], serial: parts[5],
       class: about.class, configuration: about.configuration, interfaces: about.interfaces,
@@ -105,8 +105,8 @@ pub f devices(): Task<[DeviceInfo]> = {
 // Opens the first device that's connected with these numbers.
 pub f open(vendor: i32, product: i32): Task<Result<Device, UsbError>> =
   match devices().await.find(f(d) = d.vendor == vendor && d.product == product) {
-    Option::Some { value } => __open(value).await,
-    Option::None => Result::Err { error: UsbError::Gone { device: "device ${__four(vendor)}:${__four(product)}" } },
+    Option::Some(value) => __open(value).await,
+    Option::None => Result::Err(UsbError::Gone { device: "device ${__four(vendor)}:${__four(product)}" }),
   }
 
 f __open(info: DeviceInfo): Task<Result<Device, UsbError>> = {
@@ -115,13 +115,13 @@ f __open(info: DeviceInfo): Task<Result<Device, UsbError>> = {
     let about = __read(r.data, info.configuration)
     let handle = r.n
     if about.vendor == info.vendor && about.product == info.product {
-      Result::Ok { value: Device { handle, info: DeviceInfo { ...info, configuration: about.configuration, interfaces: about.interfaces } } }
+      Result::Ok(Device { handle, info: DeviceInfo { ...info, configuration: about.configuration, interfaces: about.interfaces } })
     } else {
       // Another can be where it was by now.
       let _ = __usb_now(0, handle, 0, b"")
-      Result::Err { error: UsbError::Gone { device: __called(info) } }
+      Result::Err(UsbError::Gone { device: __called(info) })
     }
-  } else { Result::Err { error: __usb_error(r.text, __called(info)) } }
+  } else { Result::Err(__usb_error(r.text, __called(info))) }
 }
 
 impl DeviceInfo {
@@ -154,26 +154,26 @@ impl Device {
 
   // Has an endpoint that stalled go on.
   f clear_halt(self, endpoint: i32): Task<Result<boolean, UsbError>> = match __find(self, endpoint) {
-    Result::Ok { value } => __do(self, 5, endpoint, value.0).await,
-    Result::Err { error } => Result::Err { error },
+    Result::Ok(value) => __do(self, 5, endpoint, value.0).await,
+    Result::Err(error) => Result::Err(error),
   }
 
   // Waits for what comes from an endpoint: up to `length` bytes, or a packet's worth.
   f read(self, endpoint: i32, length: i32 = 0): Task<Result<bytes, UsbError>> = {
     if length < 0 || length > 262144 { __stop("usb: a read is of up to 262144 bytes, not ${length}") }
     match __find(self, endpoint) {
-      Result::Err { error } => Result::Err { error },
-      Result::Ok { value } => if endpoint < 128 { __failed(self, "endpoint 0x${__two_digits(endpoint)} is only written to") } else {
+      Result::Err(error) => Result::Err(error),
+      Result::Ok(value) => if endpoint < 128 { __failed(self, "endpoint 0x${__two_digits(endpoint)} is only written to") } else {
         let r = await __usb(6, self.handle, endpoint, value.0, if length > 0 { length } else { value.1 }, b"")
-        if r.ok { Result::Ok { value: r.data } } else { Result::Err { error: __usb_error(r.text, __called(self.info)) } }
+        if r.ok { Result::Ok(r.data) } else { Result::Err(__usb_error(r.text, __called(self.info))) }
       },
     }
   }
 
   // Sends `data` to an endpoint, and waits until the device has it.
   f write(self, endpoint: i32, data: bytes): Task<Result<boolean, UsbError>> = match __find(self, endpoint) {
-    Result::Err { error } => Result::Err { error },
-    Result::Ok { value } => if endpoint >= 128 { __failed(self, "endpoint 0x${__two_digits(endpoint)} is only read from") } else {
+    Result::Err(error) => Result::Err(error),
+    Result::Ok(value) => if endpoint >= 128 { __failed(self, "endpoint 0x${__two_digits(endpoint)} is only read from") } else {
       // In parts, each of whole packets, as the system may not take all of it at once.
       let whole = if value.1 < 65536 { 65536 / value.1 * value.1 } else { value.1 }
       let (_, code) = while true |0| |at| {
@@ -183,7 +183,7 @@ impl Device {
         if at + whole >= data.length() { break (at, "") }
         at + whole
       }
-      if code == "" { Result::Ok { value: true } } else { Result::Err { error: __usb_error(code, __called(self.info)) } }
+      if code == "" { Result::Ok(true) } else { Result::Err(__usb_error(code, __called(self.info))) }
     },
   }
 
@@ -193,7 +193,7 @@ impl Device {
     to: Recipient = Recipient::Device,
   ): Task<Result<bytes, UsbError>> = {
     let r = await __usb(8, self.handle, 0, 0, 0, __setup(128, request, value, index, __two(length, "a length"), kind, to))
-    if r.ok { Result::Ok { value: r.data } } else { Result::Err { error: __usb_error(r.text, __called(self.info)) } }
+    if r.ok { Result::Ok(r.data) } else { Result::Err(__usb_error(r.text, __called(self.info))) }
   }
 
   // Tells the device something, by a control transfer.
@@ -202,7 +202,7 @@ impl Device {
     to: Recipient = Recipient::Device,
   ): Task<Result<boolean, UsbError>> = {
     let r = await __usb(8, self.handle, 0, 0, 0, __setup(0, request, value, index, __two(data.length(), "a length"), kind, to) + data)
-    if r.ok { Result::Ok { value: true } } else { Result::Err { error: __usb_error(r.text, __called(self.info)) } }
+    if r.ok { Result::Ok(true) } else { Result::Err(__usb_error(r.text, __called(self.info))) }
   }
 
   // Closes it: whether it was open. What goes on with it ends with an error, and its interfaces are released.
@@ -248,11 +248,11 @@ f __two(n: i32, what: string): bytes = {
 }
 
 f __failed<T>(device: Device, reason: string): Result<T, UsbError> =
-  Result::Err { error: UsbError::Failed { device: __called(device.info), reason } }
+  Result::Err(UsbError::Failed { device: __called(device.info), reason })
 
 f __do(device: Device, what: number, a: i32, b: i32): Task<Result<boolean, UsbError>> = {
   let r = await __usb(what, device.handle, a, b, 0, b"")
-  if r.ok { Result::Ok { value: true } } else { Result::Err { error: __usb_error(r.text, __called(device.info)) } }
+  if r.ok { Result::Ok(true) } else { Result::Err(__usb_error(r.text, __called(device.info))) }
 }
 
 // The interface that has an endpoint, and the most bytes a packet of it has in any of the interface's forms.
@@ -265,7 +265,7 @@ f __find(device: Device, endpoint: i32): Result<(i32, i32), UsbError> = {
   }
   if interface < 0 { __failed(device, "it has no endpoint 0x${__two_digits(endpoint)}") }
   else if timed { __failed(device, "endpoint 0x${__two_digits(endpoint)} is isochronous, which `usb` can't use") }
-  else { Result::Ok { value: (interface, size) } }
+  else { Result::Ok((interface, size)) }
 }
 
 f __setup(way: i32, request: i32, value: i32, index: i32, length: bytes, kind: RequestKind, to: Recipient): bytes = {

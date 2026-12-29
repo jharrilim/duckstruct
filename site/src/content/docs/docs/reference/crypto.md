@@ -108,12 +108,12 @@ f main() = {
   let stored = hash_password("hunter2").await
   print(stored.starts_with("\$scrypt\$ln=15,r=8,p=1\$"))   // true
   match verify_password("hunter2", stored).await {
-    Result::Ok { value } => print(value),             // true
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value),             // true
+    Result::Err(error) => print(error.message()),
   }
   match verify_password("hunter3", stored).await {
-    Result::Ok { value } => print(value),             // false
-    Result::Err { error } => print(error.message()),
+    Result::Ok(value) => print(value),             // false
+    Result::Err(error) => print(error.message()),
   }
 }
 main().await
@@ -301,12 +301,12 @@ let secret = "0123456789abcdef0123456789abcdef".to_bytes()   // for a real one, 
 let token = sign_token("user 7", secret, purpose = "reset")
 
 match verify_token(token, secret, max_age = 3600, purpose = "reset") {
-  Result::Ok { value } => print(value),                           // user 7
-  Result::Err { error } => print(error.message()),
+  Result::Ok(value) => print(value),                           // user 7
+  Result::Err(error) => print(error.message()),
 }
 match verify_token(token.replace("dXNlciA3", "dXNlciA4"), secret, purpose = "reset") {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),   // the token's signature doesn't match
+  Result::Ok(value) => print(value),
+  Result::Err(error) => print(error.message()),   // the token's signature doesn't match
 }
 ```
 
