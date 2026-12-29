@@ -1,4 +1,5 @@
 // skip-js: `file` needs a native build
+// memory-varies: it writes out inode numbers, which are of any length
 // Symbolic links, what a file really is, asking about many at once, and paths that are bytes.
 use file::{ info, infos, exists, list, list_bytes, make_folder, make_link, read_link, read_link_bytes, read, read_bytes, write, write_bytes, open, rename, remove, remove_all, set_mode, default_mode, OpenMode, FileKind, Info }
 use os::{ run }

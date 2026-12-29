@@ -488,6 +488,37 @@ AT ONCE 0 on new connections
   assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 }
 
+/// A body sent as it's made over TLS, more than anything on the way holds, while the client waits for
+/// the answer: which is one more of it.
+#[test]
+fn http_client_uploads_over_tls() {
+  let servers = Servers::start();
+  let source = r#"
+use http::{ Client, Sender }
+use os::{ env }
+
+let url = match env("URL") { Option::Some(value) => value, Option::None => "" }
+let piece = (for i in 0..100000 { i % 251 }).to_bytes()
+let all = for _ in 0..30 |b""| |all| all + piece
+with let res = ((Client {}).upload("PUT", url, f(out: Sender) = for _ in 0..30 |0| |n| n + out.send_bytes(piece).await?, length = 3000000).await?) {
+  print(res.status)
+  print(res.read_all().await? == all)
+}
+"#;
+  let (_dir, exe) = build("http_client_uploads_over_tls", source);
+  let (stdout, stderr) = run_with_stderr(
+    Command::new(&exe)
+      .env("SSL_CERT_FILE", servers.path("ca.pem"))
+      .env(
+        "URL",
+        format!("https://localhost:{}/", servers.port("echo")),
+      ),
+  )
+  .expect("runs");
+  assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+  assert_eq!(stdout, "201\ntrue\n");
+}
+
 /// `http`'s client through a proxy (`tests/tls/server.py`'s): the one it's given, or the one the
 /// environment says, and for which hosts.
 #[test]

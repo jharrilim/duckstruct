@@ -646,6 +646,24 @@ over server-sent events, and a client reading a model's streamed answer.
 - **`open` doesn't follow redirects, and its connection is never kept.** It's for streams, not
   for every request; following them could come later with no change to what it gives.
 
+### A request's body, sent as it's made
+
+`Client.upload(method, url, write, length)` is the other way round: `write` is given a `Sender`, as a
+handler's `stream` gives it, and what it sends goes through a pipe to the connection, in chunks or as a body of
+`length` bytes. A method of its own rather than another kind of `body` for `request` and `open`, as so much
+of what it does differs:
+
+- **It gives a `ResponseStream`,** as `open` does, since what's too large to hold one way often is the other.
+- **The answer is waited for from the start,** beside the sending. A server that turns a body away says so and
+  closes, and a client that only reads once it has sent everything sees a reset connection instead. A 2xx before
+  the end lets the rest be sent meanwhile; any other cancels `write`.
+- **The `timeout` is for the server, not for `write`:** for connecting, for how long it may take nothing, and for
+  the answer once all of it is sent.
+- **What isn't a whole body never looks like one.** When `write` fails, or `length` was wrong, the last chunk isn't sent, and
+  the connection is closed.
+- **It's never sent twice:** redirects aren't followed, and it's on a new connection, as a kept one the server is just closing
+  would lose it.
+
 ## Compression
 
 Gzip, over the `compress` module's `Gzip` (from [compress.md](compress.md)):

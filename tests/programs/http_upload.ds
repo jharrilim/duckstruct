@@ -1,0 +1,157 @@
+// skip-js: `net` and `http` need a native build
+// memory-varies: how much of a body is read at once depends on when it comes
+// A client's `upload`: a request's body sent as it's made, chunked or with a length, or from a file,
+// and what happens when it isn't a whole one, or the server answers before it has it.
+use net::{ listen, Listener, Connection }
+use time::{ sleep }
+use file::{ write_bytes, open, remove }
+use http::{ Server, Client, Sender, Request, Response, ResponseStream, text, stream }
+
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("  writer: closed " + self.name) }
+
+let listener = listen("127.0.0.1:0").await?
+f said(req: Request, name: string): string = match req.header(name) { Option::Some(value) => value, Option::None => "-" }
+let serving = Server { max_body: 50000000 }
+  .route("PUT", "/told", f(req: Request) = text(201, "${req.method} length=${said(req, "content-length")} coding=${said(req, "transfer-encoding")} type=${said(req, "content-type")} ${req.body.length()}: ${req.body.slice(0, 40).to_text_lossy()}"))
+  .post("/sum", f(req: Request) = {
+    let sum = for b in req.body |0.0| |sum| sum + b as f64
+    text(200, "${req.body.length()} ${sum}")
+  })
+  .listen_on(listener)
+let client = Client { base: "http://" + listener.address(), timeout: 3000 }
+
+f shown(got: Result<ResponseStream, HttpError>): Task<string> = match got {
+  Result::Ok(value) => with let res = value {
+    match res.read_all().await {
+      Result::Ok(body) => "${res.status} ${body.to_text_lossy()}",
+      Result::Err(error) => "${res.status} then " + error.message(),
+    }
+  },
+  Result::Err(error) => "error: " + error.message(),
+}
+
+f words(out: Sender) = for word in ["sent ", "a ", "", "word ", "at ", "a ", "time"] |0| |n| {
+  out.send(word).await?
+  sleep(2).await
+  n + 1
+}
+
+print("-- whole ones")
+print(shown(client.upload("PUT", "/told", words, content_type = "text/plain").await).await)
+print(shown(client.upload("PUT", "/told", words, length = 21).await).await)
+print(shown(client.upload("PUT", "/told", f(out: Sender) = 0).await).await)
+print(shown(client.upload("PUT", "/told", f(out: Sender) = 0, length = 0).await).await)
+// More than anything on the way holds at once.
+let piece = (for i in 0..100000 { i % 251 }).to_bytes()
+f many(out: Sender) = for _ in 0..200 |0| |sent| sent + out.send_bytes(piece).await?
+let each = for b in piece |0.0| |sum| sum + b as f64
+let expected = "200 20000000 ${each * 200.0}"
+print(shown(client.upload("POST", "/sum", many).await).await == expected)
+print(shown(client.upload("POST", "/sum", many, length = 20000000).await).await == expected)
+// A file, whole and from its cursor.
+write_bytes("body.bin", piece).await?
+print(shown(with let file = open("body.bin").await? {
+  let length = file.size().await?
+  client.upload("POST", "/sum", f(out: Sender) = out.send_file(file), length = length).await
+}).await == "200 100000 ${each}")
+print(shown(with let file = open("body.bin").await? {
+  file.seek(99999).await?
+  client.upload("POST", "/sum", f(out: Sender) = out.send_file(file)).await
+}).await)
+remove("body.bin").await?
+
+print("-- ones that aren't")
+print(shown(client.upload("PUT", "/told", words, length = 22).await).await)
+print(shown(client.upload("PUT", "/told", words, length = 20).await).await)
+f fails(out: Sender) = {
+  out.send("half of ").await?
+  Result::Err(TextError { at: 0, byte: 255 })?
+  out.send("it").await?
+}
+print(shown(client.upload("PUT", "/told", fails).await).await)
+print(shown(client.upload("PUT", "/told", fails, length = 10).await).await)
+print(shown(client.upload("PUT", "nowhere", words).await).await)
+print(shown(client.upload("P T", "/told", words).await).await)
+print(shown(Client { timeout: 3000, max_body: 5 }.upload("PUT", "http://127.0.0.1:1/", words).await).await)
+
+// A server by hand: it reads the headers, says `first`, reads the rest of the body, and says `then`.
+f by_hand(at: Listener, first: string, then: string, reads: boolean): Task<Result<string, NetError>> = {
+  with let conn = at.accept().await? {
+    let head = while true |[]| |lines| match conn.read_line().await? {
+      Option::Some(value) => if value == "" { break lines } else { lines.push(value) },
+      Option::None => break lines,
+    }
+    let _ = if first == "" { 0 } else { conn.write_text(first).await? }
+    let body = if !reads { sleep(300).await; "not read" }
+      else {
+        while true |""| |all| match conn.read().await? {
+          Option::Some(value) => {
+            let more = all + value.to_text_lossy()
+            if more.ends_with("0\r\n\r\n") { break more } else { more }
+          },
+          Option::None => break all + "(cut off)",
+        }
+      }
+    let _ = if then == "" { 0 } else { conn.write_text(then).await? }
+    (for h in head.slice(1) where !h.starts_with("host") { h }).join(", ") + " | " + body.split("\r\n").join("|")
+  }
+}
+f heard(r: Result<string, NetError>): string = match r { Result::Ok(value) => "  server: " + value, Result::Err(error) => "  server: " + error.message() }
+
+let raw = listen("127.0.0.1:0").await?
+let to = "http://" + raw.address() + "/"
+
+print("-- as it's sent")
+let serving_one = by_hand(raw, "", "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok", true)
+let quick = Client { timeout: 3000, headers: [Pair { name: "transfer-encoding", value: "gzip" }, Pair { name: "x-a", value: "b" }] }
+print(shown(quick.upload("PUT", to, words).await).await)
+print(heard(serving_one.await))
+// One cut off doesn't end as a whole one would.
+let serving_cut = by_hand(raw, "", "", true)
+print(shown(client.upload("PUT", to, fails).await).await)
+print(heard(serving_cut.await))
+
+print("-- an answer before the end")
+// A 2xx: its body comes while the request's is still being sent.
+let serving_both = by_hand(raw, "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n4\r\nsoon\r\n", "5\r\n late\r\n0\r\n\r\n", true)
+f slow(out: Sender) = with let door = (Door { name: "slow" }) { sleep(50).await; words(out).await? }
+with let res = (client.upload("PUT", to, slow).await?) {
+  print("  client: ${res.status}")
+  while true |0| |n| match res.read().await? {
+    Option::Some(value) => { print("  client: " + value.to_text_lossy()); n + 1 },
+    Option::None => break n,
+  }
+}
+print(heard(serving_both.await))
+// Any other: what makes the body is stopped.
+let serving_no = by_hand(raw, "HTTP/1.1 403 Forbidden\r\ncontent-length: 2\r\n\r\nno", "", false)
+f endless(out: Sender) = with let door = (Door { name: "endless" }) {
+  while true |0| |n| { out.send("again and again ").await?; sleep(1).await; n + 1 }
+}
+print(shown(client.upload("PUT", to, endless).await).await)
+print(heard(serving_no.await))
+
+print("-- a server that doesn't answer, or stops reading")
+let hasty = Client { timeout: 150 }
+let serving_quiet = by_hand(raw, "", "", false)
+print(shown(hasty.upload("PUT", to, words).await).await.split(raw.address()).join("HOST"))
+let _ = serving_quiet.await
+let serving_stuck = by_hand(raw, "", "", false)
+print(shown(hasty.upload("PUT", to, many).await).await.split(raw.address()).join("HOST"))
+let _ = serving_stuck.await
+// Making the body slowly isn't the server's fault.
+let serving_patient = by_hand(raw, "", "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok", true)
+print(shown(hasty.upload("PUT", to, f(out: Sender) = { sleep(400).await; words(out).await? }).await).await)
+let _ = serving_patient.await
+
+print("-- a server's own stream, from a file")
+write_bytes("page.txt", b"a page, from a file").await?
+let paged = Server {}
+  .get("/", f(req: Request) = stream(200, "text/plain", f(out: Sender) = with let file = open("page.txt").await? { out.send_file(file).await? }))
+  .listen_on(raw)
+print(client.get(to).await?.body.to_text_lossy())
+remove("page.txt").await?
+raw.close()
+listener.close()

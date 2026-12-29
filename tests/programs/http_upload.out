@@ -1,0 +1,37 @@
+-- whole ones
+201 PUT length=- coding=chunked type=text/plain 21: sent a word at a time
+201 PUT length=21 coding=- type=- 21: sent a word at a time
+201 PUT length=- coding=chunked type=- 0: 
+201 PUT length=0 coding=- type=- 0: 
+true
+true
+true
+200 1 101
+-- ones that aren't
+error: the body is 21 bytes, not the 22 it was said to be
+error: the body is more than the 20 bytes it was said to be
+error: not UTF-8: the character at byte 0 (255) isn't valid
+error: not UTF-8: the character at byte 0 (255) isn't valid
+error: not an http:// or https:// URL: nowhere
+error: not a method: P T
+error: connection refused by 127.0.0.1:1
+-- as it's sent
+200 ok
+  server: x-a: b, transfer-encoding: chunked | 5|sent |2|a |5|word |3|at |2|a |4|time|0||
+error: not UTF-8: the character at byte 0 (255) isn't valid
+  server: transfer-encoding: chunked | 8|half of |(cut off)
+-- an answer before the end
+  client: 200
+  client: soon
+  writer: closed slow
+  client:  late
+  server: transfer-encoding: chunked | 5|sent |2|a |5|word |3|at |2|a |4|time|0||
+  writer: closed endless
+403 no
+  server: transfer-encoding: chunked | not read
+-- a server that doesn't answer, or stops reading
+error: timed out waiting for HOST
+error: timed out waiting for HOST
+200 ok
+-- a server's own stream, from a file
+a page, from a file

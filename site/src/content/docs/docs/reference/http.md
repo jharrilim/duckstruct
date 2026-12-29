@@ -410,7 +410,8 @@ Sends a request, as [`request`](#clientrequest) does, and returns the response a
 status and headers have come: a [`ResponseStream`](#responsestream), whose body is read as it
 arrives.
 
-Use it for a body that's sent over time, such as a model's answer, or one too large to hold.
+Use it for a body that's sent over time, such as a model's answer, or one too large to hold. To
+send one that is, see [`upload`](#clientupload).
 
 - **`timeout` is for getting the status and headers.** The body's reads have no limit, so a
   long answer can take as long as it takes; to give up on one, put the reading in a
@@ -487,6 +488,58 @@ f set_header(self, name: string, value: string): Client
 ```
 
 Returns a new `Client` that sends this header in place of any of that name.
+
+#### `Client.upload`
+
+```duckstruct nocheck
+f upload(self, method: string, url: string, write: f(Sender), length: number = -1, content_type: string = ""): Task<Result<ResponseStream, HttpError>>
+```
+
+Sends a request whose body `write` sends a piece at a time, and returns the response as
+[`open`](#clientopen) does.
+
+None of the body is held but the piece being sent, so it can be larger than there's memory for. `write` is
+given a [`Sender`](#sender), as [`stream`](#stream)'s is. With a `length` the body has to be that many bytes,
+and the server is told so. Without, it's sent in chunks (`transfer-encoding: chunked`), which HTTP/1.1
+servers take.
+
+- **`timeout` isn't for the whole request,** as a body can take as long to make as it likes. It's for
+  connecting; then for how long the server may take none of what's sent; and then, once it's all sent, for its answer.
+- **The server can answer first.** If it's a 2xx, the response is returned, and the rest of the body goes on being
+  sent while you read it. If it isn't, `write` is cancelled, as the server has said no.
+- **Redirects aren't followed**, and it's never sent twice: the body can't be made again.
+
+**Errors:** those of `open`. And when `write` returns an `Err`, or sends more or less than `length`,
+`HttpError::InvalidRequest` with what was wrong: the connection is closed where the body had got to, so the server can't take
+part of it for the whole.
+
+```duckstruct
+use http::{ Server, Client, Sender, Request, text }
+use net::{ listen }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .post("/ducks", f(req: Request) = text(201, "${req.body.length()} bytes"))
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address() }
+f ducks(out: Sender) = for i in 0..1000 |0| |sent| sent + out.send("duck ${i}\n").await?
+with let res = (client.upload("POST", "/ducks", ducks, content_type = "text/plain").await?) {
+  print("${res.status} ${res.read_all().await?.to_text_lossy()}")   // 201 8890 bytes
+}
+listener.close()
+```
+
+A file, with [`Sender.send_file`](#sendersend_file):
+
+```duckstruct nocheck
+with let file = open("ducks.tar").await? {
+  let length = file.size().await?
+  with let res = (client.upload("PUT", "/ducks.tar", f(out: Sender) = out.send_file(file), length = length).await?) {
+    print(res.status)
+  }
+}
+```
 
 #### `Client.with_header`
 
@@ -1003,8 +1056,8 @@ Returns the next line without its line break (`\n` or `\r\n`), or `None` at the 
 pub struct Sender { conn: Connection }
 ```
 
-What a streamed body is sent through, a piece at a time. [`stream`](#stream) and
-[`events`](#events) give one to their `write`.
+What a streamed body is sent through, a piece at a time. [`stream`](#stream),
+[`events`](#events) and [`Client.upload`](#clientupload) pass one to their `write`.
 
 #### `Sender.event`
 
@@ -1036,6 +1089,18 @@ f send_bytes(self, data: bytes): Task<Result<number, NetError>>
 ```
 
 Sends `data` at once, as [`send`](#sendersend) does text.
+
+#### `Sender.send_file`
+
+```duckstruct nocheck
+f send_file(self, file: File): Task<Result<number, HttpError>>
+```
+
+Sends the rest of an open [`File`](../file/#file), from its cursor, and returns how many bytes that was.
+
+It's read a piece at a time, so the file can be any size.
+
+**Errors:** `HttpError::File` when it can't be read, and `HttpError::Network` once the other side has gone.
 
 ### `Server`
 

@@ -38,7 +38,7 @@ pub struct Response { status: number, headers: [Pair], body: bytes, streams: [St
 // `id` tells it from any other.
 pub struct Streamed { from: Connection, writer: Task<number>, id: number }
 
-// What a streamed body (`stream`) is sent through, a piece at a time.
+// What a streamed body (`stream`, or a client's `upload`) is sent through, a piece at a time.
 pub struct Sender { conn: Connection }
 
 // A server-sent event (`text/event-stream`): its `data`, a line break in it sent as another
@@ -303,10 +303,14 @@ impl ResponseParts for Response {
     self.with_cookie(Cookie { name, value: "", path, domain, max_age: 0 })
 }
 
+// How much of a file `send_file` reads at once: what a pipe holds, on Linux.
+let __SENT = 65536
+
 trait Sending {
   f send(self, text: string);
   f send_bytes(self, data: bytes);
   f event(self, e: Event);
+  f send_file(self, file: File);
 }
 
 impl Sending for Sender {
@@ -315,6 +319,13 @@ impl Sending for Sender {
   f send_bytes(self, data: bytes): Task<Result<number, NetError>> = self.conn.write(data)
   // Sends a server-sent event at once.
   f event(self, e: Event): Task<Result<number, NetError>> = self.conn.write(__event_text(e).to_bytes())
+  // Sends the rest of an open file, from its cursor, a piece at a time: how many bytes.
+  f send_file(self, file: File): Task<Result<number, HttpError>> = while true |0| |sent| {
+    match __saved(file.read(__SENT).await)? {
+      Option::Some(value) => sent + __network(self.conn.write(value).await)?,
+      Option::None => break sent,
+    }
+  }
 }
 
 // A response whose body is sent over time: `write` is given a `Sender`, and each piece it
@@ -1304,6 +1315,14 @@ f __open_stream(client: Client, method: string, url: string, body: bytes, conten
 f __stream_answer(conn: Connection, method: string, url: string, sent: bytes): Task<Result<ResponseStream, HttpError>> = {
   // Even if it couldn't all be sent: a server may answer without reading it all.
   let wrote = conn.write(sent).await
+  let stream = __answer_stream(conn, method, url).await?
+  let _ = __limit_writes(conn, 0)
+  stream
+}
+
+// Reads the status and headers of the response to a `method` request, whose body is then read as it
+// comes, however long that takes.
+f __answer_stream(conn: Connection, method: string, url: string): Task<Result<ResponseStream, HttpError>> = {
   let answer = __read_answer(conn, url).await?
   let chunked = match __lookup(answer.headers, "transfer-encoding", true) {
     Option::Some(value) => value.to_lowercase().ends_with("chunked"),
@@ -1324,8 +1343,124 @@ f __stream_answer(conn: Connection, method: string, url: string, sent: bytes): T
     else if length >= 0 { __frame_body(conn, length) }
     else { 0 }
   let _ = __limit_reads(conn, 0)
-  let _ = __limit_writes(conn, 0)
   ResponseStream { status: answer.status, headers: answer.headers, url, conn }
+}
+
+f __upload(client: Client, method: string, url: string, write: f(Sender), length: number, content_type: string): Task<Result<ResponseStream, HttpError>> = {
+  let whole = __whole(client.base, url)
+  let to = __parse_url(whole)?
+  let way = __way(client.proxy, to)?
+  let sized = if length < 0 { "transfer-encoding: chunked\r\n" } else { "content-length: " + ((length as f64) as i64) + "\r\n" }
+  let head = __request_head(__with_all(client.headers, way.headers), method, way.to, sized, content_type)?
+  let conn = __open_way(way, client.timeout).await?
+  match __sent_as_made(conn, client.timeout, method, whole, head, write, length).await {
+    Result::Ok(value) => value,
+    Result::Err(error) => {
+      let _ = conn.close()
+      Result::Err(error)?
+    },
+  }
+}
+
+// Sends a request's `head`, and then its body as it's made, while waiting for the answer.
+f __sent_as_made(conn: Connection, timeout: number, method: string, url: string, head: bytes, write: f(Sender), length: number): Task<Result<ResponseStream, HttpError>> = {
+  // From here on it's as slow as it's made, and as the server takes it.
+  let _ = __limit_reads(conn, 0)
+  let _ = __limit_writes(conn, timeout)
+  let wrote = conn.write(head).await
+  let ends = __pipe()
+  if ends.id == 0 { Result::Err(HttpError::Network { error: NetError::Failed { address: conn.peer(), code: "EMFILE" } })? }
+  else {
+    let writer = __made(write, ends.to)
+    let sending = __send_made(ends.from, conn, writer, length, timeout)
+    match __answer_stream(conn, method, url).await {
+      Result::Ok(value) => {
+        // It has said no: the rest is of no use to it. (If it's all been sent, there's none to stop.)
+        let _ = if value.status >= 300 { __stop_making(ends.from, writer).await } else { 0 }
+        value
+      },
+      Result::Err(error) => {
+        // What went wrong with the body is why there was none.
+        match sending.await {
+          Option::Some(value) => Result::Err(value)?,
+          Option::None => Result::Err(error)?,
+        }
+      },
+    }
+  }
+}
+
+// `write`'s body, into the pipe `to`, which is closed when it's done or cancelled: "", or why it failed.
+f __made(write: f(Sender), to: Connection): Task<string> = with let pipe = to {
+  __why_not(write(Sender { conn: pipe }).await)
+}
+
+f __why_not(r): string = match r {
+  Result::Err(error) => error.message(),
+  _ => "",
+}
+
+// What's read from `from` to its end, sent on `conn` as a body of `length` bytes, or chunked, and then the
+// time the answer has starts. When it isn't a whole body, or the server took none of it for too long,
+// `conn` is closed instead, so that the server can't take it for one, and that's why. That the
+// server has gone isn't: it may have said something first.
+f __send_made(from: Connection, conn: Connection, writer: Task<string>, length: number, timeout: number): Task<Option<HttpError>> = with let pipe = from {
+  let sent = while true |Result::Ok(0)| |sent| {
+    let before = match sent { Result::Ok(value) => value, Result::Err(error) => 0 }
+    match pipe.read().await {
+      Result::Ok(Option::Some(value)) => {
+        let now = before + value.length()
+        if length >= 0 && now > length { break Result::Ok(now) }
+        else {
+          match (if length < 0 { __send_chunk(conn, value) } else { conn.write(value) }).await {
+            Result::Ok(n) => Result::Ok(now),
+            Result::Err(error) => break Result::Err(error),
+          }
+        }
+      },
+      Result::Ok(Option::None) => break Result::Ok(before),
+      Result::Err(error) => break Result::Err(error),
+    }
+  }
+  match sent {
+    Result::Err(NetError::TimedOut { address }) => __cut_off(conn, HttpError::Network { error: NetError::TimedOut { address } }),
+    Result::Err(error) => __answer_in(conn, timeout),
+    Result::Ok(value) => {
+      let problem = if length >= 0 && value > length { "the body is more than the ${length} bytes it was said to be" }
+        else {
+          let why = writer.await
+          if why == "" && length >= 0 && value < length { "the body is ${value} bytes, not the ${length} it was said to be" } else { why }
+        }
+      if problem != "" { __cut_off(conn, HttpError::InvalidRequest { problem }) }
+      else {
+        let _ = if length < 0 { conn.write("0\r\n\r\n".to_bytes()).await } else { Result::Ok(0) }
+        __answer_in(conn, timeout)
+      }
+    },
+  }
+}
+
+f __answer_in(conn: Connection, timeout: number): Option<HttpError> = {
+  let _ = __limit_reads(conn, timeout)
+  Option::None
+}
+
+f __cut_off(conn: Connection, error: HttpError): Option<HttpError> = {
+  let _ = conn.close()
+  Option::Some(error)
+}
+
+// Ends the sending of a body, which its pipe's end is for, and cancels what's making it, by losing a
+// race to a task that ends on the next turn.
+f __stop_making(from: Connection, writer: Task<string>): Task<number> = {
+  let _ = from.close()
+  let _ = race([__no_problem(), writer]).await
+  0
+}
+
+f __no_problem(): Task<string> = {
+  sleep(0).await
+  ""
 }
 
 // What `get` and `delete` send when they aren't given a body.
@@ -1342,6 +1477,7 @@ trait Requests {
   f request(self, method: string, url: string, body: bytes = b"", content_type: string = "");
   f download(self, url: string, path: string);
   f open(self, method: string, url: string, body: bytes = b"", content_type: string = "");
+  f upload(self, method: string, url: string, write: f(Sender), length: number = -1, content_type: string = "");
 }
 
 impl Requests for Client {
@@ -1374,6 +1510,14 @@ impl Requests for Client {
   // done (`with let` does).
   f open(self, method: string, url: string, body: bytes, content_type: string): Task<Result<ResponseStream, HttpError>> =
     __open_stream(self, method, url, body, content_type)
+  // `open`, with a body that `write` sends a piece at a time, so it's never held whole: `length`
+  // bytes, or when that's below 0, chunked. If `write` gives an `Err`, or sends more or less than
+  // `length`, the request is cut off where it is and that's the error. A server can answer before it
+  // has had all of it: a 2xx is given while the rest is sent, and for any other `write` is cancelled.
+  // `timeout` is for connecting, then for how long the server may take none of the body, then for its
+  // answer.
+  f upload(self, method: string, url: string, write: f(Sender), length: number, content_type: string): Task<Result<ResponseStream, HttpError>> =
+    __upload(self, method, url, write, length, content_type)
 }
 
 f __maybe_with(client: Client, method: string, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> =
@@ -1861,6 +2005,14 @@ f __frames(h: Pair): boolean = {
 // The request as written. How the message is framed is the client's own business, so
 // headers that say so are left out; the rest of `headers` win over what it would send.
 f __request_bytes(headers: [Pair], method: string, to: Endpoint, body: bytes, content_type: string): Result<bytes, HttpError> = {
+  let takes_body = method == "POST" || method == "PUT" || method == "PATCH"
+  let sized = if takes_body || body.length() > 0 { "content-length: " + body.length() + "\r\n" } else { "" }
+  __request_head(headers, method, to, sized, content_type)? + body
+}
+
+// The request as written, to where its body starts. `sized` is the header that says how its body is
+// sent, or "" when it has none.
+f __request_head(headers: [Pair], method: string, to: Endpoint, sized: string, content_type: string): Result<bytes, HttpError> = {
   match __unsendable(headers) {
     Option::Some(value) => Result::Err(HttpError::InvalidRequest { problem: "can't send the header `" + value.name + "`: it has a line break, or a name that isn't one" }),
     Option::None => {
@@ -1875,9 +2027,7 @@ f __request_bytes(headers: [Pair], method: string, to: Endpoint, body: bytes, co
           if __frames(h) { acc } else { acc + h.name + ": " + h.value + "\r\n" }
         }
         let typed = if content_type == "" || __has(headers, "content-type") { own } else { own + "content-type: " + content_type + "\r\n" }
-        let takes_body = method == "POST" || method == "PUT" || method == "PATCH"
-        let sized = if takes_body || body.length() > 0 { typed + "content-length: " + body.length() + "\r\n" } else { typed }
-        Result::Ok((sized + "\r\n").to_bytes() + body)
+        Result::Ok((typed + sized + "\r\n").to_bytes())
       }
     },
   }
