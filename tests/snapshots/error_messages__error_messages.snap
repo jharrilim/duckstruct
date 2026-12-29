@@ -475,12 +475,12 @@ error[type::print_bytes]: `print` doesn't write bytes
 error: could not compile `main.ds` due to 1 error
 
 
-==== comparing bytes by order
-error[type::operand]: cannot compare a `bytes` with a `bytes`
+==== comparing bytes with a string by order
+error[type::operand]: cannot compare a `bytes` with a `string`
  --> main.ds:1:7
   |
-1 | print(b"a" < b"b")
-  |       ^^^^^^^^^^^ `<` compares two numbers or two strings
+1 | print(b"a" < "b")
+  |       ^^^^^^^^^^ `<` compares two numbers, two strings or two `bytes`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -638,7 +638,7 @@ error[type::operand]: cannot compare a `number` with a `string`
  --> main.ds:1:7
   |
 1 | print(1 < "a")
-  |       ^^^^^^^ `<` compares two numbers or two strings
+  |       ^^^^^^^ `<` compares two numbers, two strings or two `bytes`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -987,7 +987,7 @@ error[type::not_sortable]: cannot sort by `boolean`
  --> main.ds:1:7
   |
 1 | print([true, false].sort().length())
-  |       ^^^^^^^^^^^^^^^^^^^^ only numbers and strings, and tuples or arrays of them, have an order
+  |       ^^^^^^^^^^^^^^^^^^^^ only numbers, strings and bytes, and tuples or arrays of them, have an order
   |
   = help: give a key to sort each by: `.sort_by(f(x) = (x.a, x.b))`
 
@@ -999,7 +999,7 @@ error[type::not_sortable]: cannot sort by `i32 | string`
  --> main.ds:1:7
   |
 1 | print([1, "a"].sort().length())
-  |       ^^^^^^^^^^^^^^^ numbers and strings have no order together
+  |       ^^^^^^^^^^^^^^^ numbers, strings and bytes have no order together
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1009,7 +1009,7 @@ error[type::not_sortable]: cannot sort by `boolean`
  --> main.ds:3:7
   |
 3 | print(ducks.sort_by(f(d) = d.name == "Dot").length())
-  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only numbers and strings, and tuples or arrays of them, have an order
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only numbers, strings and bytes, and tuples or arrays of them, have an order
   |
   = help: give a key to sort each by: `.sort_by(f(x) = (x.a, x.b))`
 
@@ -1081,9 +1081,9 @@ error[type::not_sortable]: cannot sort by `(i32, string) | (string, i32)`
  --> main.ds:1:7
   |
 1 | print([(1, "a"), ("b", 2)].sort().length())
-  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^ numbers and strings have no order together
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^ numbers, strings and bytes have no order together
   |
-  = help: the parts at each place must be all numbers or all strings
+  = help: the parts at each place must be all numbers, all strings or all bytes
 
 error: could not compile `main.ds` due to 1 error
 
@@ -2579,7 +2579,7 @@ error[type::operand]: cannot compare a `V` with a `V`
  --> main.ds:5:7
   |
 5 | print(v < v)
-  |       ^^^^^ `<` compares two numbers or two strings
+  |       ^^^^^ `<` compares two numbers, two strings or two `bytes`
   |
   = help: to use this operator on `V`, implement `Compare`: `impl Compare for V { f compare(self, other) = ... }`
 

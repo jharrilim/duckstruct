@@ -75,11 +75,18 @@ enum {
    * path made is the data given back. */
   TEMP_FILE = 10,
   TEMP_FOLDER = 11,
-  /* `INFO`, of a link itself rather than what it links to (`lstat`): a link is "other". */
+  /* `INFO`, of a link itself rather than what it links to (`lstat`). */
   LINK_INFO = 12,
   /* An open file of the file descriptor the path is the number of, which it takes over, as
    * `OPEN` opens one: `File::from_fd`. */
   ADOPT = 13,
+  /* All of a file. */
+  READ = 14,
+  /* A symbolic link at the path, to `arg`; and where the one there points. */
+  LINK = 15,
+  READ_LINK = 16,
+  /* `arg`, a mode, less the umask. */
+  DEFAULT_MODE = 17,
   /* What's done with an open file: `__fh`'s first argument, from 100 here. */
   H_READ = 100,
   H_READ_LINE = 101,
@@ -113,7 +120,7 @@ typedef struct job {
   void *task; /* NULL once it's been given up on */
   int what;
   char *path, *arg, *data;
-  int64_t data_len;
+  int64_t path_len, arg_len, data_len;
   handle *h; /* an open file's, or the one an `OPEN` made */
   double a, b;
   /* What it gave. */
@@ -242,29 +249,63 @@ static void list(job *j) {
   j->out_len = at;
 }
 
-/* What's at the path, following links: `<kind> <size> <modified> <mode>`, where the kind is
- * `file`, `folder` or `other`, the time is whole milliseconds since 1970 began, and the mode
- * its permission bits as octal digits. */
-static void info(job *j) {
+/* What `INFO` says about a path, `__info_at` in the module's code: the name of what went wrong, or
+ * zeros and then its permission bits as octal digits, and numbers, lowest byte first. */
+typedef struct {
+  char code[16], mode[8];
+  unsigned char kind[8], size[8], modified[8], changed[8], inode[8], device[8], user[8], group[8];
+} about;
+
+static void put(unsigned char out[8], uint64_t n) {
+  for (int i = 0; i < 8; i++) out[i] = (unsigned char)(n >> (8 * i));
+}
+
+static uint64_t nanoseconds(struct timespec t) {
+  return (uint64_t)((int64_t)t.tv_sec * 1000000000 + (int64_t)t.tv_nsec);
+}
+
+static void info_of(const char *path, int follow, about *a) {
   struct stat st;
-  if ((j->what == LINK_INFO ? lstat(j->path, &st) : stat(j->path, &st)) < 0) {
-    failed(j, errno);
+  memset(a, 0, sizeof *a);
+  if ((follow ? stat(path, &st) : lstat(path, &st)) < 0) {
+    snprintf(a->code, sizeof a->code, "%s", errno_name(errno));
     return;
   }
-  const char *kind = S_ISREG(st.st_mode) ? "file" : S_ISDIR(st.st_mode) ? "folder" : "other";
+  snprintf(a->mode, sizeof a->mode, "%o", (unsigned)(st.st_mode & 07777));
+  put(a->kind, S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : S_ISLNK(st.st_mode) ? 3 : 4);
+  put(a->size, (uint64_t)st.st_size);
 #ifdef __APPLE__
-  struct timespec modified = st.st_mtimespec;
+  put(a->modified, nanoseconds(st.st_mtimespec));
+  put(a->changed, nanoseconds(st.st_ctimespec));
 #else
-  struct timespec modified = st.st_mtim;
+  put(a->modified, nanoseconds(st.st_mtim));
+  put(a->changed, nanoseconds(st.st_ctim));
 #endif
-  long long ms = (long long)modified.tv_sec * 1000 + modified.tv_nsec / 1000000;
-  char text[128];
-  int len = snprintf(text, sizeof text, "%s %lld %lld %o", kind, (long long)st.st_size, ms,
-                     (unsigned)(st.st_mode & 07777));
+  put(a->inode, (uint64_t)st.st_ino);
+  put(a->device, (uint64_t)st.st_dev);
+  put(a->user, (uint64_t)st.st_uid);
+  put(a->group, (uint64_t)st.st_gid);
+}
+
+/* An `about` of the path; or, with `arg`, of as many as it says, with a NUL between each two.
+ * One that's gone wrong says so in its own. */
+static void info(job *j) {
+  int64_t count = j->arg_len > 0 ? strtoll(j->arg, NULL, 10) : 1, nuls = 0;
+  for (int64_t i = 0; i < j->path_len; i++) nuls += j->path[i] == 0;
+  if (count > 0 && nuls != count - 1) {
+    /* One has a NUL in it. */
+    failed(j, EINVAL);
+    return;
+  }
+  about *all = must(malloc(count > 0 ? (size_t)count * sizeof *all : 1));
+  const char *path = j->path;
+  for (int64_t i = 0; i < count; i++) {
+    info_of(path, j->what == INFO, &all[i]);
+    path += strlen(path) + 1;
+  }
   j->ok = 1;
-  j->out = must(malloc((size_t)len));
-  memcpy(j->out, text, (size_t)len);
-  j->out_len = len;
+  j->out = (char *)all;
+  j->out_len = count * (int64_t)sizeof *all;
 }
 
 /* Whether `path` is a folder (following links). */
@@ -340,9 +381,11 @@ static void remove_all(job *j) {
 }
 
 /* The data, to the file at the path, made with the mode if it isn't there, and given it if
- * it is, before anything is written. `n` is how many bytes were written. */
+ * it is, before anything is written; or with no mode (""), as any new file is made. `n` is how
+ * many bytes were written. */
 static void write_with_mode(job *j) {
-  int mode = mode_of(j->arg);
+  int given = j->arg_len > 0;
+  int mode = given ? mode_of(j->arg) : 0666;
   if (mode < 0) {
     failed(j, EINVAL);
     return;
@@ -352,7 +395,7 @@ static void write_with_mode(job *j) {
     failed(j, errno);
     return;
   }
-  if (fchmod(fd, (mode_t)mode) < 0) {
+  if (given && fchmod(fd, (mode_t)mode) < 0) {
     int err = errno;
     close(fd);
     failed(j, err);
@@ -376,6 +419,91 @@ static void write_with_mode(job *j) {
   }
   j->ok = 1;
   j->n = (double)at;
+}
+
+/* All of the file at the path. */
+static void read_all(job *j) {
+  int fd = open(j->path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    failed(j, errno);
+    return;
+  }
+  struct stat st;
+  /* (One more than there is, so that the read after the last finds the end.) */
+  size_t room = fstat(fd, &st) == 0 && st.st_size > 0 ? (size_t)st.st_size + 1 : 65536, at = 0;
+  char *out = must(malloc(room));
+  for (;;) {
+    if (at == room) out = must(realloc(out, room *= 2));
+    ssize_t n = read(fd, out + at, room - at);
+    if (n < 0 && errno == EINTR) continue;
+    if (n < 0) {
+      int err = errno;
+      free(out);
+      close(fd);
+      failed(j, err);
+      return;
+    }
+    if (n == 0) break;
+    at += (size_t)n;
+  }
+  close(fd);
+  j->ok = 1;
+  j->out = out;
+  j->out_len = (int64_t)at;
+}
+
+/* Where the link at the path points. */
+static void read_link(job *j) {
+  for (size_t room = 256;; room *= 2) {
+    char *out = must(malloc(room));
+    ssize_t n = readlink(j->path, out, room);
+    if (n >= 0 && (size_t)n < room) {
+      j->ok = 1;
+      j->out = out;
+      j->out_len = n;
+      return;
+    }
+    int err = errno;
+    free(out);
+    if (n < 0) {
+      failed(j, err);
+      return;
+    }
+  }
+}
+
+/* The process's umask. Linux says what it is; elsewhere the only way to ask is to set another,
+ * which is for a moment one that keeps others out rather than letting them in. */
+static int current_umask(void) {
+  int mask = -1;
+  FILE *status = fopen("/proc/self/status", "re");
+  if (status) {
+    char line[256];
+    unsigned found;
+    while (mask < 0 && fgets(line, sizeof line, status))
+      if (sscanf(line, "Umask: %o", &found) == 1) mask = (int)found;
+    fclose(status);
+  }
+  if (mask < 0) {
+    mode_t was = umask(077);
+    umask(was);
+    mask = (int)was;
+  }
+  return mask;
+}
+
+static void default_mode(job *j) {
+  int mode = mode_of(j->arg);
+  if (mode < 0) {
+    failed(j, EINVAL);
+    return;
+  }
+  char text[8];
+  int n = snprintf(text, sizeof text, "%o", (unsigned)(mode & ~current_umask()));
+  j->ok = 1;
+  j->out = must(malloc((size_t)n));
+  memcpy(j->out, text, (size_t)n);
+  j->out_len = n;
 }
 
 /* Opens the path: the mode is a letter, `r`ead, `w`rite (made or emptied), `a`ppend (made),
@@ -662,6 +790,14 @@ static void run(letter *l) {
   job *j = (job *)l;
   j->ok = 0;
   j->code = "";
+  /* The system's paths end at a NUL, so one with a NUL in it would be another's. (`INFO` has them
+   * between its paths, and says so itself.) */
+  int has_nul = j->path && j->what != INFO && j->what != LINK_INFO &&
+                memchr(j->path, 0, (size_t)j->path_len);
+  if (has_nul || (j->arg && memchr(j->arg, 0, (size_t)j->arg_len))) {
+    failed(j, EINVAL);
+    return;
+  }
   switch (j->what) {
   case LIST: list(j); break;
   case INFO:
@@ -687,6 +823,13 @@ static void run(letter *l) {
   case WRITE: write_with_mode(j); break;
   case OPEN: open_file(j); break;
   case ADOPT: adopt(j); break;
+  case READ: read_all(j); break;
+  case LINK:
+    if (symlink(j->arg, j->path) < 0) failed(j, errno);
+    else j->ok = 1;
+    break;
+  case READ_LINK: read_link(j); break;
+  case DEFAULT_MODE: default_mode(j); break;
   case TEMP_FILE: temp_file(j); break;
   case TEMP_FOLDER: temp_folder(j); break;
   default:
@@ -710,8 +853,8 @@ void ds_net_fs(void *task, double what, const void *path, const void *arg, const
   job *j = must(calloc(1, sizeof *j));
   j->task = task;
   j->what = (int)what;
-  j->path = copy_block(path, NULL);
-  j->arg = copy_block(arg, NULL);
+  j->path = copy_block(path, &j->path_len);
+  j->arg = copy_block(arg, &j->arg_len);
   j->data = copy_block(data, &j->data_len);
   enqueue(j);
 }

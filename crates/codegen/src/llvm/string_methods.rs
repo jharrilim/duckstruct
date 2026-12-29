@@ -90,9 +90,12 @@ pub(crate) enum StrMethod {
   /// other leaves that need only the C library, so a program that asks the time isn't linked
   /// with `net.c`.
   Now,
-  /// The `os` module's `__os_is_tty()`: whether stdin is a terminal (`isatty(0)`). Here for
-  /// the same reason.
+  /// The `os` module's `__os_is_tty(fd)`: whether stdin, stdout or stderr is a terminal
+  /// (`isatty`). Here for the same reason.
   IsTty,
+  /// The `os` module's `__os_write_bytes(fd, data)`: writes bytes to stdout or stderr, from
+  /// `system.c` (`ds_system_write`), giving 0, or `errno` if they couldn't all be.
+  WriteBytes,
   /// The `random` module's `__random_bytes(n)`: `n` new bytes from `getentropy` (which
   /// gives at most 256 a call), or empty bytes if it fails.
   RandomBytes,
@@ -126,7 +129,8 @@ pub(crate) enum StrMethod {
 }
 
 /// The functions of `system.c`, which a program that calls one is linked with.
-pub(crate) const SYSTEM_FUNCTIONS: [&str; 2] = ["ds_system_info", "ds_system_can_run"];
+pub(crate) const SYSTEM_FUNCTIONS: [&str; 3] =
+  ["ds_system_info", "ds_system_can_run", "ds_system_write"];
 
 /// The function of `term.c`, which a program that calls it is linked with.
 pub(crate) const TERM_FUNCTION: &str = "ds_term";
@@ -193,6 +197,7 @@ impl StrMethod {
       StrMethod::Arg => "__os_arg",
       StrMethod::Now => "__time_now",
       StrMethod::IsTty => "__os_is_tty",
+      StrMethod::WriteBytes => "__os_write_bytes",
       StrMethod::RandomBytes => "__random_bytes",
       StrMethod::RandomU32 => "__random_u32",
       StrMethod::LocalOffset => "__time_offset",
@@ -220,6 +225,7 @@ impl StrMethod {
       StrMethod::EnvHas,
       StrMethod::EnvGet,
       StrMethod::Arg,
+      StrMethod::IsTty,
       StrMethod::RandomBytes,
       StrMethod::LocalOffset,
       StrMethod::Chdir,
@@ -244,6 +250,8 @@ impl StrMethod {
       self,
       StrMethod::FromCode
         | StrMethod::Arg
+        | StrMethod::IsTty
+        | StrMethod::WriteBytes
         | StrMethod::RandomBytes
         | StrMethod::LocalOffset
         | StrMethod::Fixed
@@ -261,6 +269,11 @@ impl StrMethod {
   /// Whether its arguments (after the string) are numbers; otherwise they're strings.
   pub(crate) fn takes_numbers(self) -> bool {
     matches!(self, StrMethod::Slice | StrMethod::Repeat)
+  }
+
+  /// Whether its argument `i` (from 1) is bytes rather than a string.
+  pub(crate) fn bytes_at(self, i: usize) -> bool {
+    self == StrMethod::WriteBytes && i == 1
   }
 
   /// Whether its argument `i` (from 1, after the string) is a number rather than a string.
@@ -999,10 +1012,30 @@ impl<'ctx> Rc<'_, 'ctx> {
         let ms = e(b.build_signed_int_to_float(ms, f64_t, "now"))?;
         e(b.build_return(Some(&ms))).map(|_| ())
       }),
-      StrMethod::IsTty => self.str_fn(&name, bool_t.into(), &[], |rc, b, _| {
+      StrMethod::WriteBytes => self.str_fn(
+        &name,
+        f64_t.into(),
+        &[f64_t.into(), ptr.into()],
+        |rc, b, f| {
+          let write = rc.libc(
+            SYSTEM_FUNCTIONS[2],
+            f64_t.fn_type(&[f64_t.into(), ptr.into()], false),
+          );
+          let fd = f.get_nth_param(0).unwrap();
+          let r = returned(e(b.build_call(
+            write,
+            &[fd.into(), param_ptr(f, 1).into()],
+            "r",
+          ))?)?;
+          e(b.build_return(Some(&r))).map(|_| ())
+        },
+      ),
+      StrMethod::IsTty => self.str_fn(&name, bool_t.into(), &[f64_t.into()], |rc, b, f| {
         let i32_t = rc.context.i32_type();
         let isatty = rc.libc("isatty", i32_t.fn_type(&[i32_t.into()], false));
-        let r = returned(e(b.build_call(isatty, &[i32_t.const_zero().into()], "r"))?)?;
+        let fd = f.get_nth_param(0).unwrap().into_float_value();
+        let fd = e(b.build_float_to_signed_int(fd, i32_t, "fd"))?;
+        let r = returned(e(b.build_call(isatty, &[fd.into()], "r"))?)?;
         let tty = e(b.build_int_compare(
           IntPredicate::NE,
           r.into_int_value(),

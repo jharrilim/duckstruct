@@ -7,6 +7,7 @@ enum HttpError {
   TooLarge { url: string },
   TooManyRedirects { url: string },
   File { error: FileError },
+  Proxy { proxy: string, problem: string },
 }
 impl Error for HttpError {
   f message(self) = match self {
@@ -17,5 +18,6 @@ impl Error for HttpError {
     HttpError::TooLarge { url } => "the response is too large: " + url,
     HttpError::TooManyRedirects { url } => "too many redirects, the last from " + url,
     HttpError::File { error } => error.message(),
+    HttpError::Proxy { proxy, problem } => "the proxy " + proxy + ": " + problem,
   }
 }

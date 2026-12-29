@@ -97,6 +97,8 @@ pub struct Needs {
   pub audio: bool,
   /// It hashes passwords, on `crypto.c`'s helper thread (with `net.c`).
   pub crypto_jobs: bool,
+  /// It makes SHA-1s that look for collision attacks (`crypto.c`, over `sha1dc`).
+  pub crypto_checked: bool,
   /// It runs functions on threads (`thread.c`, with `net.c`).
   pub threads: bool,
   /// It asks how many processors there are (`processors.c`), as `thread.c` does.
@@ -701,9 +703,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       own_objects,
       debug_info: self.debug_info.is_some(),
       sanitizer: self.sanitizer().map(|s| s.name),
-      tls: [mir::NetOp::ConnectTls, mir::NetOp::Secure]
-        .iter()
-        .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
+      tls: [
+        mir::NetOp::ConnectTls,
+        mir::NetOp::StartTls,
+        mir::NetOp::Secure,
+      ]
+      .iter()
+      .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
       crypto: crypto::functions().any(|f| module::uses(module, &f)),
       compress: compress::functions().any(|f| module::uses(module, &f)),
       sqlite: sqlite::is_used(module),
@@ -711,6 +717,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       window: module.get_function(window::BLOCK).is_some(),
       audio: module.get_function(audio::BLOCK).is_some(),
       crypto_jobs: module::uses(module, crypto::JOBS),
+      crypto_checked: module::uses(module, crypto::CHECKED),
       threads: module::uses(module, threads::START),
       processors: module::uses(module, threads::PROCESSORS),
       cancel: module::uses(module, tasks::CANCELS),

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use super::lower::debug_kind;
 use super::{
-  ArithOp, BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, SplitOp, Terminator,
-  ThreadOp, Var, VectorOp,
+  ArithOp, BlockId, ChannelOp, Function, Kind, MapOp, Op, Program, SplitOp, Terminator, ThreadOp,
+  Var, VectorOp,
 };
 use crate::llvm::LlvmGenerator;
 
@@ -578,6 +578,8 @@ fn check_kinds(
       for (i, a) in args.iter().enumerate().skip(1) {
         if method.number_at(i) {
           expect(*a, "a number", |k| k == Kind::Number);
+        } else if method.bytes_at(i) {
+          expect(*a, "bytes", |k| k == Kind::Bytes);
         } else {
           expect(*a, "a string", |k| k == Kind::Str);
         }
@@ -703,11 +705,7 @@ fn check_kinds(
     }
     Op::Compare(_, a, b) => {
       if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
-        let ordered = !matches!(op, Op::Compare(CmpOp::Eq | CmpOp::Ne, ..));
-        if ka != kb
-          || !(ka.is_number() || matches!(ka, Kind::Bool | Kind::Str | Kind::Bytes))
-          || (ka == Kind::Bytes && ordered)
-        {
+        if ka != kb || !(ka.is_number() || matches!(ka, Kind::Bool | Kind::Str | Kind::Bytes)) {
           errors.push(format!("`{}` compares {} with {}", op, ka, kb));
         }
       }

@@ -13,9 +13,14 @@
  *
  * `ds_system_can_run(path)` is 1 when `path` is a file (not a folder) the program may execute,
  * else 0.
+ *
+ * `ds_system_write(fd, data)` writes `data`, a counted block (its length 16 bytes before it), to
+ * stdout or stderr. It's 0 once it's all written, or `errno`.
  */
 
+#include <errno.h>
 #include <limits.h>
+#include <poll.h>
 #include <pwd.h>
 #include <stdint.h>
 #include <string.h>
@@ -70,4 +75,21 @@ double ds_system_can_run(const char *path) {
   struct stat info;
   if (stat(path, &info) != 0 || S_ISDIR(info.st_mode)) return 0;
   return access(path, X_OK) == 0 ? 1 : 0;
+}
+
+double ds_system_write(double fd, const char *data) {
+  int64_t length = ((const int64_t *)data)[-2], at = 0;
+  while (at < length) {
+    ssize_t n = write((int)fd, data + at, (size_t)(length - at));
+    if (n >= 0) {
+      at += n;
+    } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+      /* Another program with the same terminal or pipe had it not wait. */
+      struct pollfd ready = {(int)fd, POLLOUT, 0};
+      poll(&ready, 1, -1);
+    } else if (errno != EINTR) {
+      return errno;
+    }
+  }
+  return 0;
 }

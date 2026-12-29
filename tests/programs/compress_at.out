@@ -1,0 +1,28 @@
+-- one after another
+["duck", "", "goose goose goose goose goose", "ünï", "long", "last", "7 left"]
+["duck", "", "goose goose goose goose goose", "ünï", "long", "last", "7 left"]
+["duck", "", "goose goose goose goose goose", "ünï", "long", "last", "7 left"]
+-- where it starts
+ok, 17 used: goose goose goose goose goose
+ok, 17 used: goose goose goose goose goose
+ok, 17 used: goose goose goose goose goose
+error: Zlib: incorrect header check (truncated: false)
+error: Zlib: the data ends before the compressed stream does (truncated: true)
+error: Zlib: the data ends before the compressed stream does (truncated: true)
+ok, 23 used: one
+-- too much, too little, and broken
+error: Zlib: it decompresses to more than 28 bytes (truncated: false)
+ok, 340 used: 120000 characters
+error: Zlib: it decompresses to more than 119999 bytes (truncated: false)
+ok, 8 used: 
+true
+true
+true
+error: Zlib: incorrect data check (truncated: false)
+error: Zlib: invalid block type (truncated: false)
+error: Gzip: incorrect header check (truncated: false)
+-- `decompress` says when it's cut short too
+goose goose goose goose goose
+Zlib: the data ends before the compressed stream does true
+Zlib: 1 bytes come after the end of the compressed data false
+Zlib: incorrect data check false

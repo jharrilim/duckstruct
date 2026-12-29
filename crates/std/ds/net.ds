@@ -47,6 +47,15 @@ pub f __connect_tls_within(address: string, ms: number): Task<Result<Connection,
   }
 }
 
+// TLS with the server in `address` on `conn`, which is to a proxy that passes on what it's sent:
+// within the time `conn`'s reads have. `conn` isn't to be used after.
+pub f __start_tls(conn: Connection, address: string): Task<Result<Connection, NetError>> = {
+  let host = __address(address).host
+  let r = await __net_start_tls(conn.handle, host)
+  if r.ok { Result::Ok(Connection { handle: r.n, label: address }) }
+  else { Result::Err(__net_error(r.text, address, host)) }
+}
+
 // Connects to the Unix domain socket at `path`: a file's path, or on Linux `@` and an
 // abstract name. The connection is as one over TCP.
 pub f connect_unix(path: string): Task<Result<Connection, NetError>> = {
@@ -74,8 +83,9 @@ pub f connect_tls(address: string): Task<Result<Connection, NetError>> =
   __connect_tls_within(address, 0).await
 
 // Done with `conn`, whose other side would take more: keeps it for `__kept` with the same
-// address, or closes it if it can't be used again. It isn't to be used after. For `http`.
-pub f __keep(conn: Connection): number = __net_keep(conn.handle, conn.label)
+// `address` (or what else says where it goes), or closes it if it can't be used again. It isn't to
+// be used after. For `http`.
+pub f __keep(conn: Connection, address: string): number = __net_keep(conn.handle, address)
 
 // A connection kept for `address` (over TLS, if `secure`), if there's one that's still
 // open. Reads and writes fail with `TimedOut` `ms` milliseconds from now; 0 is no limit.

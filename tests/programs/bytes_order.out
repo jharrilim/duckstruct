@@ -1,0 +1,32 @@
+operators
+[true, true, true, false]
+true true false false
+false false true true
+false true false true
+true true false false
+true true false false
+false true false true
+true true false false
+false false true true
+true true false false
+false false true true
+true true false false
+sorts
+ 00 61 61 6162 616263 62 80 ff
+ 00 61 61 6162 616263 62 80 ff
+ff 80 62 616263 6162 61 61 00 
+ 00 61 61 6162 616263 62 80 ff
+ff 80 62 616263 6162 61 61 00 
+61 62
+more than sixteen, against the order of their text
+true
+keys with parts
+61:3 612f62:0 61e9:0 62:1 62:2
+61:3 62:2 62:1 61e9:0 612f62:0
+61:3 612f62:0 61e9:0 62:2 62:1
+[] [ 7a] [61] [61 62] [62]
+[] [ 7a] [61] [61 62] [62]
+least and greatest
+["61", "62"]
+a type parameter that asks for an order
+61 a 1

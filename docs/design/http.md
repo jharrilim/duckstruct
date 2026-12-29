@@ -549,6 +549,26 @@ Handlers are also tested without a socket, through `s.handler()`.
    `site/src/content/docs/guide/json-api.md`, a notes service kept in a file, whose
    program is checked with the docs' examples and gives the same answers on LLVM.
 
+## Proxies
+
+- **The environment's by default,** as curl, git, Go and Python's `requests` do. Where a network needs
+  a proxy, whoever runs a program has set these for all the others, and it would otherwise fail in a
+  way that says nothing of why. It changed what programs already built with `ds` do, but only where
+  someone had set a proxy.
+- **Which is said the way most agree on:** the lowercase name first (curl), an empty one as unset (Go), names
+  in `NO_PROXY` with those under them, with a dot before or not (curl), ranges of addresses (Go), and
+  never for this machine (Go), which a proxy would take for itself. Programs that serve and
+  ask in one, as tests do, then work with a proxy set.
+- **`HTTP_PROXY` isn't read under CGI** (`REQUEST_METHOD` is set), as in Go: it's the request's `Proxy` header
+  there (CVE-2016-5385 and its like).
+- **Another kind of proxy is an error.** Going straight to the server instead would tell it, and anyone on the way,
+  what whoever set the proxy may have meant to hide.
+- **A tunnel's connection is an ordinary one** once it's made: `net`'s `__start_tls` starts TLS on a connection
+  there is, within the time its reads have. Anything that has come before TLS starts is refused, as
+  anyone on the way could have put it there. It's kept to be used again by the server, the proxy
+  and the credentials together.
+- **An error has the proxy's URL without its password.**
+
 ## Request bodies and forms
 
 Built after the steps above, for uploads and HTML forms (#28):
@@ -625,6 +645,24 @@ over server-sent events, and a client reading a model's streamed answer.
   the next, as a browser's `EventSource` does to reconnect.
 - **`open` doesn't follow redirects, and its connection is never kept.** It's for streams, not
   for every request; following them could come later with no change to what it gives.
+
+### A request's body, sent as it's made
+
+`Client.upload(method, url, write, length)` is the other way round: `write` is given a `Sender`, as a
+handler's `stream` gives it, and what it sends goes through a pipe to the connection, in chunks or as a body of
+`length` bytes. A method of its own rather than another kind of `body` for `request` and `open`, as so much
+of what it does differs:
+
+- **It gives a `ResponseStream`,** as `open` does, since what's too large to hold one way often is the other.
+- **The answer is waited for from the start,** beside the sending. A server that turns a body away says so and
+  closes, and a client that only reads once it has sent everything sees a reset connection instead. A 2xx before
+  the end lets the rest be sent meanwhile; any other cancels `write`.
+- **The `timeout` is for the server, not for `write`:** for connecting, for how long it may take nothing, and for
+  the answer once all of it is sent.
+- **What isn't a whole body never looks like one.** When `write` fails, or `length` was wrong, the last chunk isn't sent, and
+  the connection is closed.
+- **It's never sent twice:** redirects aren't followed, and it's on a new connection, as a kept one the server is just closing
+  would lose it.
 
 ## Compression
 

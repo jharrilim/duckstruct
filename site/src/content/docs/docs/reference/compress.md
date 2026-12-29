@@ -10,7 +10,7 @@ and gzip (RFC 1952) formats built on it; reading and writing zip and tar archive
 CRC-32 and Adler-32 checksums those use.
 
 ```duckstruct nocheck
-use compress::{ Gzip, Zlib, Deflate, CompressError, crc32, adler32,
+use compress::{ Gzip, Zlib, Deflate, CompressError, Decompressed, crc32, adler32,
   Zip, ZipEntry, ZipFile, ZipError, Tar, TarEntry, TarFile, TarKind, TarError }
 ```
 
@@ -23,7 +23,7 @@ takes a second or two; later builds reuse it. In a page it's JavaScript that doe
 which takes about 10 milliseconds for 128 KB of program text, and 2 to get it back.
 
 `Gzip`, `Zlib` and `Deflate` each have a `compress` and a `decompress`, called on the type:
-`Gzip::compress(data)`. They take and return `bytes`, so compress text as its UTF-8 bytes,
+`Gzip::compress(data)`. A `decompress_at` reads a stream that has other data around it. They take and return `bytes`, so compress text as its UTF-8 bytes,
 with `to_bytes()`. Compressing can't fail. Decompressing returns a `Result`, as what it's
 given may not be in that format, or may be broken.
 
@@ -76,6 +76,7 @@ print(tar.read("notes.txt")?.to_text_lossy())   // quack
 | Name | Description |
 | --- | --- |
 | [`CompressError`](#compresserror) | Why `decompress` couldn't decompress what it was given. |
+| [`Decompressed`](#decompressed) | What `decompress_at` read: the bytes, and how long the stream that held them is. |
 | [`Deflate`](#deflate) | Raw DEFLATE (RFC 1951), with no header or checksum of its own. |
 | [`Gzip`](#gzip) | The gzip format (RFC 1952): DEFLATE with a 10-byte header and a CRC-32 checksum. |
 | [`Tar`](#tar) | A tar archive that has been read: its bytes, and the list of what it holds. |
@@ -128,7 +129,10 @@ print(crc32("123456789".to_bytes()))   // 3421780262
 ### `CompressError`
 
 ```duckstruct nocheck
-pub struct CompressError { reason: string }
+pub struct CompressError {
+  reason: string,
+  truncated: boolean,   // whether the data only ended too soon
+}
 ```
 
 Why `decompress` couldn't decompress what it was given.
@@ -139,7 +143,9 @@ says what zlib found. The common ones:
 - `incorrect header check`: it isn't in that format, such as zlib data given to
   `Gzip::decompress`.
 - `incorrect data check`: it decompressed, but its checksum doesn't match, so it's corrupt.
-- `the data ends before the compressed stream does`: it was cut short, or is empty.
+- `the data ends before the compressed stream does`: it was cut short, or is empty. Then, and
+  only then, `truncated` is `true`: what's there is right as far as it goes, so a program that
+  reads a file in parts can read more of it and try again.
 - `it decompresses to more than N bytes`: it's larger than the `limit` it was given.
 - `N bytes come after the end of the compressed data`: something follows it (`Zlib` and
   `Deflate`; see [`Gzip.decompress`](#gzipdecompress) for gzip).
@@ -154,6 +160,20 @@ match Gzip::decompress(packed) {
   Result::Err(error) => print(error.message()),   // Gzip: incorrect header check
 }
 ```
+
+### `Decompressed`
+
+```duckstruct nocheck
+pub struct Decompressed {
+  data: bytes,   // what was compressed
+  used: i64,     // how many bytes it was compressed to
+}
+```
+
+What `decompress_at` read: the bytes, and how long the stream that held them is.
+
+A stream read from `at` ends at `at + used`, where whatever comes after it starts. `used` counts
+the format's header and checksum too.
 
 ### `Deflate`
 
@@ -189,6 +209,21 @@ It stops at `limit` bytes, unless `limit` is below 0: see [Memory](#memory).
 
 **Errors:** a [`CompressError`](#compresserror) when `data` is corrupt, ends too soon, has
 bytes after its end, or decompresses to more than `limit` bytes.
+
+#### `Deflate::decompress_at`
+
+```duckstruct nocheck
+f decompress_at(data: bytes, at: i64 = 0, limit: i64 = -1): Result<Decompressed, CompressError>
+```
+
+Returns the bytes the stream that starts at `at` in `data` was compressed from, and how long it is.
+
+As [`Zlib::decompress_at`](#zlibdecompress_at), for raw DEFLATE.
+
+**Errors:** a [`CompressError`](#compresserror) when the stream is corrupt, `data` ends before
+it does, or it decompresses to more than `limit` bytes.
+
+**Stops the program** when `at` is below 0.
 
 ### `Gzip`
 
@@ -240,6 +275,23 @@ use compress::{ Gzip }
 let both = Gzip::compress("duck".to_bytes()) + Gzip::compress("goose".to_bytes())
 print(Gzip::decompress(both)?.to_text_lossy())   // duckgoose
 ```
+
+#### `Gzip::decompress_at`
+
+```duckstruct nocheck
+f decompress_at(data: bytes, at: i64 = 0, limit: i64 = -1): Result<Decompressed, CompressError>
+```
+
+Returns the bytes the member that starts at `at` in `data` was compressed from, and how long it is.
+
+As [`Zlib::decompress_at`](#zlibdecompress_at), for gzip. It reads one member, where
+[`Gzip::decompress`](#gzipdecompress) goes on to those after it.
+
+**Errors:** a [`CompressError`](#compresserror) when there's no member there, it's corrupt,
+`data` ends before it does, it decompresses to more than `limit` bytes, or its checksum doesn't
+match.
+
+**Stops the program** when `at` is below 0.
 
 ### `Tar`
 
@@ -602,6 +654,43 @@ It stops at `limit` bytes, unless `limit` is below 0: see [Memory](#memory).
 soon, has bytes after its end, decompresses to more than `limit` bytes, or its checksum
 doesn't match. Data that needs a preset
 dictionary isn't read.
+
+#### `Zlib::decompress_at`
+
+```duckstruct nocheck
+f decompress_at(data: bytes, at: i64 = 0, limit: i64 = -1): Result<Decompressed, CompressError>
+```
+
+Returns the bytes the stream that starts at `at` in `data` was compressed from, and how long it is.
+
+Whatever comes after the stream isn't looked at, and nothing is copied, so it takes no longer in
+the middle of a gigabyte than on its own. It's for formats that hold streams one after another
+without saying how long each is, as git's packs do.
+
+It stops at `limit` bytes, unless `limit` is below 0: see [Memory](#memory). When a format says
+how many bytes a stream holds, give that as the `limit`: room is then made for just that many.
+
+**Errors:** a [`CompressError`](#compresserror) when there's no stream there, it's corrupt,
+`data` ends before it does, it decompresses to more than `limit` bytes, or its checksum doesn't
+match. An `at` past the end of `data` is `data` ending too soon.
+
+**Stops the program** when `at` is below 0.
+
+```duckstruct
+use compress::{ Zlib }
+
+let pack = Zlib::compress(b"duck") + Zlib::compress(b"goose") + b"the end"
+let first = Zlib::decompress_at(pack)?
+print(first.data.to_text_lossy())                         // duck
+let second = Zlib::decompress_at(pack, first.used)?
+print(second.data.to_text_lossy())                        // goose
+print(pack.slice(first.used + second.used).to_text_lossy())   // the end
+
+match Zlib::decompress_at(pack.slice(0, 5)) {
+  Result::Ok(value) => print(value.used),
+  Result::Err(error) => print(error.truncated),           // true
+}
+```
 
 ## Notes
 

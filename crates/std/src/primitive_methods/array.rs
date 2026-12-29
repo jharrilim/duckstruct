@@ -283,7 +283,7 @@ pub(super) fn array_push_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
 }
 
 /// `xs.__order(descending)`: the positions of the elements in order, for an array of keys
-/// (or `[]`, or of elements not known yet). A key is a number or a string, or a tuple or an
+/// (or `[]`, or of elements not known yet). A key is a number, a string or bytes, or a tuple or an
 /// array of them compared part by part (see [`key_shape`]).
 pub(super) fn array_order_signature(recv: &Ty) -> Option<Ty> {
   if !matches!(recv, Ty::Array(_)) || key_shape(&array_element_ty(recv)).is_none() {
@@ -308,17 +308,18 @@ pub(super) fn array_sorted_signature(recv: &Ty) -> Option<Ty> {
   })
 }
 
-/// What a part of a key is: a number, a string, or not known yet.
+/// What a part of a key is: a number, a string, bytes, or not known yet.
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
   Number,
   String,
+  Bytes,
   Any,
 }
 
 /// What keys of a type are, for sorting: one part, a tuple of parts, or an array of parts
-/// of one kind. Parts at the same place must be of one kind, as numbers and strings have no
-/// order together.
+/// of one kind. Parts at the same place must be of one kind, as numbers, strings and
+/// bytes have no order together.
 #[derive(Clone, PartialEq)]
 enum Shape {
   One(Part),
@@ -332,6 +333,7 @@ fn part_kind(ty: &Ty) -> Option<Part> {
     let this = match member {
       Ty::Number(..) => Part::Number,
       Ty::String(_) => Part::String,
+      Ty::Bytes(_) => Part::Bytes,
       Ty::Generic | Ty::Never => Part::Any,
       _ => return None,
     };
@@ -368,6 +370,7 @@ fn key_shape(ty: &Ty) -> Option<Shape> {
     let this = match member {
       Ty::Number(..) => Shape::One(Part::Number),
       Ty::String(_) => Shape::One(Part::String),
+      Ty::Bytes(_) => Shape::One(Part::Bytes),
       Ty::Generic | Ty::Never => Shape::Any,
       Ty::Tuple(parts) if !parts.is_empty() => {
         Shape::Tuple(parts.iter().map(part_kind).collect::<Option<_>>()?)
@@ -390,6 +393,7 @@ fn known_parts(key: &Ty) -> Option<Vec<Known<'_>>> {
     match t {
       Ty::Number(_, Some(n)) => Some(Known::Number(*n)),
       Ty::String(Some(s)) => Some(Known::String(s)),
+      Ty::Bytes(Some(b)) => Some(Known::Bytes(b)),
       _ => None,
     }
   }
@@ -403,6 +407,7 @@ fn known_parts(key: &Ty) -> Option<Vec<Known<'_>>> {
 enum Known<'a> {
   Number(Num),
   String(&'a str),
+  Bytes(&'a [u8]),
 }
 
 /// How key `a` goes with `b`: part by part, the first that differs deciding, and one that
@@ -418,6 +423,7 @@ fn compare_keys(a: &[Known<'_>], b: &[Known<'_>], descending: bool) -> std::cmp:
         None => x.as_f64().is_nan().cmp(&y.as_f64().is_nan()),
       },
       (Known::String(x), Known::String(y)) => way(x.cmp(y)),
+      (Known::Bytes(x), Known::Bytes(y)) => way(x.cmp(y)),
       // (The checker keeps parts at one place to one kind.)
       _ => Ordering::Equal,
     };

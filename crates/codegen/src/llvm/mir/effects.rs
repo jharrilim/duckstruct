@@ -349,7 +349,7 @@ fn of_str_method(method: StrMethod) -> Facts {
     | StrMethod::SysInfo
     | StrMethod::CanRun
     | StrMethod::Pid => Facts::READS,
-    StrMethod::Chdir | StrMethod::Term => Facts::ALL,
+    StrMethod::Chdir | StrMethod::Term | StrMethod::WriteBytes => Facts::ALL,
   }
 }
 

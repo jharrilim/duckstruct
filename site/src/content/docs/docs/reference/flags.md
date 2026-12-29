@@ -195,6 +195,27 @@ f option(self, name: string, short: string, default: string, help: string): Flag
 Adds a flag with a text, `default` unless it's given. Given more than once, the last one
 counts.
 
+#### `Flags.optional`
+
+```duckstruct nocheck
+f optional(self, name: string, short: string, default: string, alone: string, help: string): Flags
+```
+
+Adds a flag with a text that may be left out: `default` unless the flag is given, and `alone` when
+it's given without a text.
+
+A text for it is joined on, as `--color=always` or `-calways`. After `--color` alone, the next
+argument is its own, not the flag's value. [`Parsed.get`](#parsedget) returns the text.
+
+```duckstruct
+use flags::{ Flags }
+
+let cli = Flags::new("log", "").optional("color", "c", "auto", "always", "when to use colors").positional("paths", "")
+print(cli.parse([])?.get("color"))                   // auto
+print(cli.parse(["--color", "src"])?.get("color"))   // always
+print(cli.parse(["--color=never"])?.get("color"))    // never
+```
+
 #### `Flags.parse`
 
 ```duckstruct nocheck
@@ -238,6 +259,27 @@ What the arguments said: each flag's value, or its default, and what was left.
 
 **Stops the program** when the name isn't a flag of that kind: `get` of a switch, say, or of a
 name that was never declared.
+
+#### `Parsed.after_dashes`
+
+```duckstruct nocheck
+f after_dashes(self): Option<[string]>
+```
+
+Returns those of [`rest`](#parsedrest) that came after a `--`, or `None` when there was no `--`.
+
+It's for a program where `--` says more than that the flags have ended. `git checkout main` changes
+branch, and `git checkout -- main` brings back a file:
+
+```duckstruct
+use flags::{ Flags }
+
+let cli = Flags::new("checkout", "").positional("what", "a branch, then files after `--`")
+let given = cli.parse(["main", "--", "a.txt", "b.txt"])?
+print(given.rest())             // ["main", "a.txt", "b.txt"]
+print(given.after_dashes())     // Option::Some(["a.txt", "b.txt"])
+print(cli.parse(["main"])?.after_dashes())   // Option::None
+```
 
 #### `Parsed.all`
 
@@ -302,7 +344,8 @@ Returns how many times the [switch](#flagsswitch) `name` was given: 2 for `-vv`.
 f get(self, name: string): string
 ```
 
-Returns the [option](#flagsoption) `name`'s value: the last one given, or its default.
+Returns the [option](#flagsoption) `name`'s value: the last one given, or its default. It's for an
+[`optional`](#flagsoptional) flag too.
 
 #### `Parsed.number`
 
@@ -326,8 +369,8 @@ Returns whether the [switch](#flagsswitch) `name` was given.
 f rest(self): [string]
 ```
 
-Returns the arguments left after the flags, in order. See
-[`positional`](#flagspositional).
+Returns the arguments left after the flags, in order, those after a `--` too. See
+[`positional`](#flagspositional), and [`after_dashes`](#parsedafter_dashes) for only the last ones.
 
 ## Notes
 
@@ -337,12 +380,12 @@ Returns the arguments left after the flags, in order. See
 
 | Argument | Read as |
 | --- | --- |
-| `--name` | The switch `name`; or the flag `name`, with the next argument as its value |
+| `--name` | The switch `name`; the flag `name`, with the next argument as its value; or the [`optional`](#flagsoptional) flag `name`, without one |
 | `--name=value` | The flag `name`, with `value` (which can be empty) |
 | `-v` | The switch with the short name `v`; or that flag, with the next argument as its value |
 | `-vn` | The switches `v` and `n`. A flag with a value among them takes the rest as its value: `-vmbig` is `-v -m big` |
 | `-mbig` | The flag `-m` with the value `big` |
-| `--` | The end of the flags: every argument after it is left over |
+| `--` | The end of the flags: every argument after it is left over (see [`after_dashes`](#parsedafter_dashes)) |
 | `-`, and anything else | Left over ([`positional`](#flagspositional)), or a command |
 
 - A flag's value is the next argument, whatever it is, so `--retries -1` and `-m -x` work.

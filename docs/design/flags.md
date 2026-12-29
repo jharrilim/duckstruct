@@ -32,12 +32,12 @@ match cli.parse(args()) {
 | | What it does |
 |---|---|
 | `Flags::new(name, about)` | a program's flags, with none yet |
-| `.switch`, `.option`, `.number`, `.many` | a flag: on or off (and how many times), text, a number, text given any number of times |
+| `.switch`, `.option`, `.optional`, `.number`, `.many` | a flag: on or off (and how many times), text, text that may be left out, a number, text given any number of times |
 | `.positional(name, help)` | allows arguments that aren't flags, and names them in the help |
 | `.command(name, flags)` | a command, with its own flags |
 | `.parse(args)` | `Result<Parsed, FlagError>` |
 | `.help()` | the text `--help` shows |
-| `p.on`, `p.count`, `p.get`, `p.number`, `p.all`, `p.rest`, `p.command` | what was given |
+| `p.on`, `p.count`, `p.get`, `p.number`, `p.all`, `p.rest`, `p.after_dashes`, `p.command` | what was given |
 | `p.as_json()` then `T::from_json` | every flag at once, as a struct of the program's own |
 
 ## Decisions
@@ -67,6 +67,14 @@ is off, and an option or number has its default. So the getters return a plain v
 
 A program that needs to know whether a flag was given at all uses a default it can't mean
 (`""`), or `count` for a switch.
+
+**A fifth came later: `optional`,** a text that may be left out (`--color`, `--color=always`). Its
+value has to be joined on, as in GNU's `getopt`, since `--color main` can't say whether `main` is
+one. What it means alone is said where it's declared, so `get` still returns a plain text.
+
+`rest` has what came after a `--` with what came before, as most programs want. For one where `--`
+itself says something (`git checkout -- file`), `after_dashes` returns the arguments after it, or
+`None` when there was none: `main --` and `main` differ.
 
 ### 3. Mistakes in the declarations stop the program; mistakes in the arguments are errors
 

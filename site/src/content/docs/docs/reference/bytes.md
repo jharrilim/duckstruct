@@ -822,6 +822,21 @@ print(for x in b"abc" |0| |sum, i| sum + x as i32)   // 294
 Positions are rounded down and kept within the bytes, as for strings, so
 [`slice`](#slice) never fails.
 
+### Ordering
+
+`==` and `!=` compare bytes byte by byte. `<`, `<=`, `>` and `>=` put them in order as C's
+`memcmp` and then their lengths would: the first byte that differs decides, each a number from
+0 to 255, and one that runs out first is less. So bytes can be
+[sorted](../arrays/#sort), alone or in a tuple or an array. That's the order of the characters
+of valid UTF-8 too, so text sorts the same as a `string` and as its bytes.
+
+```duckstruct
+print(b"a" < b"ab")                    // true
+print(b"\x7f" < b"\x80")               // true
+let paths = [b"b", b"a/b", b"\xe9", b"a"].sort()
+print((for p in paths { p.to_text_lossy() }).join(" "))   // a a/b b �
+```
+
 ### Numbers in bytes
 
 Binary formats write numbers as the bytes of their type, the least significant byte first
@@ -886,8 +901,6 @@ can't read 3 numbers of 4 bytes at 4: the bytes' length is 12
 - `print(b)` and `"${b}"` are errors: write the bytes as text with
   [`b.to_text_lossy()`](#to_text_lossy), or as hex with [`b.to_hex()`](#to_hex), so the
   program says which.
-- `<`, `>` and the rest compare numbers and strings, not bytes; `==` and `!=` compare
-  bytes byte by byte.
 - JSON has no form for bytes, so a type with a `bytes` field can't be encoded or
   decoded with [`json`](../json/).
 

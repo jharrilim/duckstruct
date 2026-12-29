@@ -13,7 +13,8 @@ Duckstruct.Lib.Primitive.Str =
     function position(x, len) {
       if (!(x > 0)) return 0;
       if (x >= len) return len;
-      return Math.floor(x);
+      // (An `i64` is a `BigInt`, which `Math.floor` doesn't take.)
+      return Math.floor(Number(x));
     }
     function isTrimmed(c) {
       return c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\v" || c === "\f";
@@ -113,7 +114,7 @@ Duckstruct.Lib.Primitive.Str =
         return Number(s);
       },
       repeat: function (s, n) {
-        return n > 0 ? s.repeat(Math.floor(n)) : "";
+        return n > 0 ? s.repeat(Math.floor(Number(n))) : "";
       },
     };
   })();

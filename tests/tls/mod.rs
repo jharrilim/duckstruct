@@ -488,6 +488,261 @@ AT ONCE 0 on new connections
   assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 }
 
+/// A body sent as it's made over TLS, more than anything on the way holds, while the client waits for
+/// the answer: which is one more of it.
+#[test]
+fn http_client_uploads_over_tls() {
+  let servers = Servers::start();
+  let source = r#"
+use http::{ Client, Sender }
+use os::{ env }
+
+let url = match env("URL") { Option::Some(value) => value, Option::None => "" }
+let piece = (for i in 0..100000 { i % 251 }).to_bytes()
+let all = for _ in 0..30 |b""| |all| all + piece
+with let res = ((Client {}).upload("PUT", url, f(out: Sender) = for _ in 0..30 |0| |n| n + out.send_bytes(piece).await?, length = 3000000).await?) {
+  print(res.status)
+  print(res.read_all().await? == all)
+}
+"#;
+  let (_dir, exe) = build("http_client_uploads_over_tls", source);
+  let (stdout, stderr) = run_with_stderr(
+    Command::new(&exe)
+      .env("SSL_CERT_FILE", servers.path("ca.pem"))
+      .env(
+        "URL",
+        format!("https://localhost:{}/", servers.port("echo")),
+      ),
+  )
+  .expect("runs");
+  assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+  assert_eq!(stdout, "201\ntrue\n");
+}
+
+/// `http`'s client through a proxy (`tests/tls/server.py`'s): the one it's given, or the one the
+/// environment says, and for which hosts.
+#[test]
+fn http_client_proxies() {
+  let servers = Servers::start();
+  let source = r#"
+use http::{ Client, Proxy }
+use os::{ args, env }
+
+f shown(got: Result<string, HttpError>): string = match got {
+  Result::Ok(value) => value,
+  Result::Err(error) => error.message(),
+}
+
+let set = match env("SET") { Option::Some(value) => value, Option::None => "" }
+let client = Client {
+  timeout: 1500,
+  proxy: if set == "" { Proxy::Environment } else if set == "off" { Proxy::Off } else { Proxy::At { url: set } },
+}
+
+// Each URL in turn; one after `open ` is read as it comes.
+for url in args() {
+  if url.starts_with("open ") {
+    let got = with let s = (client.open("GET", url.slice(5)).await?) { s.read_all().await }
+    print(shown(match got { Result::Ok(value) => Result::Ok("opened " + value.to_text_lossy()), Result::Err(error) => Result::Err(error) }))
+  } else {
+    let got = client.get(url).await
+    print(shown(match got { Result::Ok(value) => Result::Ok(value.body.to_text_lossy()), Result::Err(error) => Result::Err(error) }))
+  }
+}
+"#;
+  let (_dir, exe) = build("http_client_proxies", source);
+  let proxy = format!("127.0.0.1:{}", servers.port("proxy"));
+  // What it prints for `urls`, with only these of the variables that say which proxy to use.
+  let ask = |env: &[(&str, &str)], urls: &[&str]| {
+    let mut command = Command::new(&exe);
+    for name in ["https_proxy", "http_proxy", "all_proxy", "no_proxy"] {
+      command
+        .env_remove(name)
+        .env_remove(name.to_ascii_uppercase());
+    }
+    let (stdout, stderr) = run_with_stderr(
+      command
+        .env("SSL_CERT_FILE", servers.path("ca.pem"))
+        .envs(env.iter().map(|(k, v)| (k, v.replace("PROXY", &proxy))))
+        .args(urls),
+    )
+    .expect("runs");
+    assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+    stdout.replace(&proxy, "PROXY")
+  };
+  let asked = "http://asked.test/";
+
+  // One it's given: a tunnel for https, which is used again, and the whole URL for http.
+  assert_eq!(
+    ask(
+      &[("SET", "http://PROXY"), ("NO_PROXY", "*")],
+      &[
+        "https://duck.test/a",
+        "https://duck.test/b",
+        "open https://duck.test/c",
+        "https://192.0.2.7:8443/",
+        asked,
+        "http://duck.test/d?e=f",
+        "open http://duck.test:81/",
+        "http://localhost/here",
+      ]
+    ),
+    "1.1\n1.2\nopened 2.1\n3.1\n\
+     duck.test:443 for nobody; duck.test:443 for nobody; 192.0.2.7:8443 for nobody\n\
+     http://duck.test/d?e=f for nobody, host duck.test\n\
+     opened http://duck.test:81/ for nobody, host duck.test:81\n\
+     http://localhost/here for nobody, host localhost\n"
+  );
+  // A user and password, which can have any characters, and which errors don't tell.
+  let user = "http://dot:p%40ss%3Aw%25rd@PROXY";
+  assert_eq!(
+    ask(
+      &[("SET", user)],
+      &["https://members.test/", "http://duck.test/", asked]
+    ),
+    "4.1\nhttp://duck.test/ for dot:p@ss:w%rd, host duck.test\nmembers.test:443 for dot:p@ss:w%rd\n"
+  );
+  assert_eq!(
+    ask(
+      &[("SET", "http://dot:wrong@PROXY")],
+      &[
+        "https://members.test/",
+        "https://refused.test/",
+        "https://nonsense.test/",
+        "https://early.test/",
+        "https://silent.test/",
+        // The server's certificate is still checked, against the name asked for.
+        "https://elsewhere.test/",
+      ]
+    ),
+    "the proxy http://PROXY: it answered 407 to a tunnel to members.test:443, as it wants another user or password\n\
+     the proxy http://PROXY: it answered 502 to a tunnel to refused.test:443\n\
+     the proxy http://PROXY: its answer can't be read: it isn't HTTP/1.1\n\
+     no secure connection to early.test:443: something came before it had started\n\
+     timed out waiting for PROXY\n\
+     can't trust elsewhere.test: its certificate is for another name\n"
+  );
+  assert_eq!(
+    ask(
+      &[("SET", "socks5://dot:quack@PROXY")],
+      &["http://duck.test/"]
+    ),
+    "the proxy socks5://PROXY: only `http://` proxies can be used\n"
+  );
+
+  // The environment's.
+  let through = |env: &[(&str, &str)], url: &str| {
+    // Straight to it fails at once, as no `.test` name is known.
+    !ask(env, &[url]).starts_with("no such host")
+  };
+  for (name, https, http) in [
+    ("https_proxy", true, false),
+    ("HTTPS_PROXY", true, false),
+    ("http_proxy", false, true),
+    ("HTTP_PROXY", false, true),
+    ("all_proxy", true, true),
+    ("ALL_PROXY", true, true),
+  ] {
+    assert_eq!(
+      through(&[(name, "PROXY")], "https://duck.test/"),
+      https,
+      "{name}"
+    );
+    assert_eq!(
+      through(&[(name, "http://PROXY")], "http://duck.test/"),
+      http,
+      "{name}"
+    );
+    assert!(!through(
+      &[(name, "PROXY"), ("SET", "off")],
+      "http://duck.test/"
+    ));
+  }
+  // Lowercase comes first, and what's for one kind of URL before what's for all.
+  let gone = "http://127.0.0.1:1";
+  assert!(ask(
+    &[
+      ("http_proxy", "PROXY"),
+      ("HTTP_PROXY", gone),
+      ("all_proxy", gone)
+    ],
+    &["http://duck.test/"]
+  )
+  .contains("for nobody"));
+  assert!(ask(
+    &[("http_proxy", gone), ("HTTP_PROXY", "PROXY")],
+    &["http://duck.test/"]
+  )
+  .contains("refused"));
+  // A server's CGI program has what a request's `Proxy:` header said as `HTTP_PROXY`.
+  let cgi = ("REQUEST_METHOD", "GET");
+  assert!(!through(
+    &[cgi, ("HTTP_PROXY", "PROXY")],
+    "http://duck.test/"
+  ));
+  assert!(through(
+    &[cgi, ("http_proxy", "PROXY")],
+    "http://duck.test/"
+  ));
+  assert!(through(
+    &[cgi, ("HTTPS_PROXY", "PROXY")],
+    "https://duck.test/"
+  ));
+
+  // One on this machine is never sent to a proxy the environment says.
+  let plain = servers.port("stays_plain");
+  for host in ["localhost", "127.0.0.1", "LOCALHOST"] {
+    assert_eq!(
+      ask(
+        &[("http_proxy", gone)],
+        &[&format!("http://{host}:{plain}/")]
+      )
+      .split('.')
+      .nth(1),
+      Some("1\n")
+    );
+  }
+  // Nor is one `NO_PROXY` has.
+  for (listed, url, direct) in [
+    ("duck.test", "http://duck.test/", true),
+    ("DUCK.test", "http://duck.TEST/", true),
+    ("duck.test", "http://a.duck.test/", true),
+    (".duck.test", "http://a.duck.test/", true),
+    ("*.duck.test", "http://a.duck.test/", true),
+    ("duck.test", "http://aduck.test/", false),
+    ("goose.test, duck.test", "http://duck.test/", true),
+    ("goose.test duck.test", "http://duck.test/", true),
+    ("duck.test:81", "http://duck.test:81/", true),
+    ("duck.test:81", "http://duck.test/", false),
+    ("duck.test:80", "http://duck.test/", true),
+    ("*", "http://duck.test/", true),
+    ("", "http://duck.test/", false),
+    (",", "http://duck.test/", false),
+  ] {
+    let env = [("http_proxy", "PROXY"), ("NO_PROXY", listed)];
+    assert_eq!(!through(&env, url), direct, "{listed:?} {url}");
+  }
+  // (Addresses that nothing has: straight to one takes the client's whole time, or fails.)
+  for (listed, url, direct) in [
+    ("192.0.2.7", "http://192.0.2.7/", true),
+    ("192.0.2.0/24", "http://192.0.2.7/", true),
+    ("192.0.2.4/31", "http://192.0.2.7/", false),
+    ("192.0.2.7:81", "http://192.0.2.7/", false),
+    ("2001:db8::/32", "http://[2001:db8:1::7]/", true),
+    ("2001:db8::7", "http://[2001:0db8:0:0:0:0:0:7]/", true),
+    ("[2001:db8::7]:80", "http://[2001:db8::7]/", true),
+    ("2001:db8::8", "http://[2001:db8::7]/", false),
+    ("0.0.0.0/0", "http://[2001:db8::7]/", false),
+  ] {
+    let env = [("http_proxy", "PROXY"), ("NO_PROXY", listed)];
+    assert_eq!(
+      !ask(&env, &[url]).contains("for nobody"),
+      direct,
+      "{listed:?} {url}"
+    );
+  }
+}
+
 /// What `HTTPS_SERVER` is driven by: Python's TLS (OpenSSL's), as a client of each version, a
 /// client that never starts its handshake, and one that doesn't speak TLS at all.
 const HTTPS_CLIENTS: &str = r#"

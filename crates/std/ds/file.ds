@@ -1,9 +1,36 @@
-
 use time::{ sleep }
 use path::{ join, normalize, matches }
 use net::{ Fd, __fd_number, __fd }
 
-pub f read(path: string): Task<Result<string, FileError>> = {
+// A path is a string, or `bytes` for one that isn't UTF-8: `list_bytes` gives those. These are its
+// bytes, which the system takes, and it as text, which errors name.
+f __raw(path: string | bytes): bytes = match path { string text => text.to_bytes(), bytes raw => raw }
+f __named(path: string | bytes): string = match path { string text => text, bytes raw => raw.to_text_lossy() }
+
+// The system's paths end at a NUL, so one with a NUL in it isn't one. `files.c` gives `EINVAL` for
+// it, so such a one goes there.
+f __is_path(path: string): boolean = !path.contains("\0")
+
+pub f read(path: string | bytes): Task<Result<string, FileError>> = match path {
+  string text => if __is_path(text) { __read(text) } else { __read_raw(path) },
+  bytes raw => __read_raw(path),
+}
+pub f read_bytes(path: string | bytes): Task<Result<bytes, FileError>> = match path {
+  string text => if __is_path(text) { __read_bytes(text) } else { __read_bytes_raw(path) },
+  bytes raw => __read_bytes_raw(path),
+}
+f __read_raw(path: string | bytes): Task<Result<string, FileError>> = {
+  let r = await __fs(14, __raw(path), b"", b"")
+  let at = r.data.__text_error_at()
+  if !r.ok { Result::Err(__file_error(r.text, __named(path))) }
+  else if at >= 0 { Result::Err(FileError::NotText { path: __named(path), at }) }
+  else { Result::Ok(r.data.to_text_lossy()) }
+}
+f __read_bytes_raw(path: string | bytes): Task<Result<bytes, FileError>> = {
+  let r = await __fs(14, __raw(path), b"", b"")
+  if r.ok { Result::Ok(r.data) } else { Result::Err(__file_error(r.text, __named(path))) }
+}
+f __read(path: string): Task<Result<string, FileError>> = {
   let r = await __io_read(path)
   if !r.ok { Result::Err(__file_error(r.code, path)) }
   else {
@@ -12,16 +39,24 @@ pub f read(path: string): Task<Result<string, FileError>> = {
     else { Result::Err(FileError::NotText { path, at }) }
   }
 }
-pub f read_bytes(path: string): Task<Result<bytes, FileError>> = {
+f __read_bytes(path: string): Task<Result<bytes, FileError>> = {
   let r = await __io_read(path)
   if r.ok { Result::Ok(r.data) } else { Result::Err(__file_error(r.code, path)) }
 }
 // With a `mode`, a file that isn't there is made with it, and one that is is given it, before
 // anything is written: so a secret is never there for others to read.
-pub f write(path: string, content: string, mode: string = ""): Task<Result<number, FileError>> =
-  if mode.length() == 0 { __write(path, content) } else { __write_with_mode(path, content.to_bytes(), mode) }
-pub f write_bytes(path: string, data: bytes, mode: string = ""): Task<Result<number, FileError>> =
-  if mode.length() == 0 { __write_bytes(path, data) } else { __write_with_mode(path, data, mode) }
+pub f write(path: string | bytes, content: string, mode: string = ""): Task<Result<number, FileError>> = match path {
+  string text =>
+    if mode.length() == 0 && __is_path(text) { __write(text, content) }
+    else { __write_with_mode(path, content.to_bytes(), mode) },
+  bytes raw => __write_with_mode(path, content.to_bytes(), mode),
+}
+pub f write_bytes(path: string | bytes, data: bytes, mode: string = ""): Task<Result<number, FileError>> = match path {
+  string text =>
+    if mode.length() == 0 && __is_path(text) { __write_bytes(text, data) }
+    else { __write_with_mode(path, data, mode) },
+  bytes raw => __write_with_mode(path, data, mode),
+}
 f __write(path: string, content: string): Task<Result<number, FileError>> = {
   let r = await __io_write(path, content.to_bytes())
   if r.ok { Result::Ok(r.bytes) } else { Result::Err(__file_error(r.code, path)) }
@@ -30,79 +65,180 @@ f __write_bytes(path: string, data: bytes): Task<Result<number, FileError>> = {
   let r = await __io_write(path, data)
   if r.ok { Result::Ok(r.bytes) } else { Result::Err(__file_error(r.code, path)) }
 }
-f __write_with_mode(path: string, data: bytes, mode: string): Task<Result<number, FileError>> = {
-  let r = await __fs(8, path, mode, data)
-  if r.ok { Result::Ok(r.n) } else { Result::Err(__file_error(r.text, path)) }
+// (A mode of "" is none.)
+f __write_with_mode(path: string | bytes, data: bytes, mode: string): Task<Result<number, FileError>> = {
+  let r = await __fs(8, __raw(path), mode.to_bytes(), data)
+  if r.ok { Result::Ok(r.n) } else { Result::Err(__file_error(r.text, __named(path))) }
 }
 
-// What's at a path.
-pub enum FileKind { File, Folder, Other }
+// The permissions a file gets when it's made asking for `mode`: those, less what the user keeps
+// from the files they make (their umask). So `write(path, text, mode = default_mode("777").await)`
+// makes a program that's there for whoever the user lets have one, where a `mode` of "777" alone is
+// for everyone.
+pub f default_mode(mode: string = "666"): Task<string> = {
+  let r = await __fs(17, b"", mode.to_bytes(), b"")
+  if !r.ok { __stop("file::default_mode takes permissions as octal digits, not `" + mode + "`") }
+  r.data.to_text_lossy()
+}
 
-// What `info` says of a path: its kind, its size in bytes, when it was last modified (whole
-// milliseconds since 1970 began, as `time::now()` gives), and its permissions as octal digits,
-// as `set_mode` takes them (`"644"`).
-pub struct Info { kind: FileKind, size: number, modified: number, mode: string }
+// What's at a path. A `Link` is a symbolic one, which `info` says only if it's told not to follow
+// it.
+pub enum FileKind { File, Folder, Link, Other }
+
+// What `info` says of a path.
+pub struct Info {
+  kind: FileKind,
+  // In bytes.
+  size: number,
+  // When it was last modified: whole milliseconds since 1970 began, as `time::now()` gives.
+  modified: number,
+  // Its permissions as octal digits, as `set_mode` takes them (`"644"`).
+  mode: string,
+  // When it was last modified, and when anything about it last changed (its permissions, its
+  // name), in nanoseconds since 1970 began.
+  modified_ns: i64 = 0,
+  changed_ns: i64 = 0,
+  // Which file it is on its device, and the device. Two paths with the same of both are one file.
+  inode: u64 = 0,
+  device: u64 = 0,
+  // The numbers of the user and the group it belongs to.
+  user: u32 = 0,
+  group: u32 = 0,
+}
 
 // The names in a folder, as `ls -a` gives them without `.` and `..`: hidden ones too, in
 // order of their bytes. What isn't UTF-8 in one is replaced.
-pub f list(path: string): Task<Result<[string], FileError>> = {
-  let r = await __fs(0, path, "", b"")
-  if !r.ok { Result::Err(__file_error(r.text, path))? }
+pub f list(path: string | bytes): Task<Result<[string], FileError>> = {
+  let r = await __fs(0, __raw(path), b"", b"")
+  if !r.ok { Result::Err(__file_error(r.text, __named(path)))? }
   else if r.n == 0 { [] }
   else { r.data.to_text_lossy().split("/") }
 }
 
-// What's at a path, following links.
-pub f info(path: string): Task<Result<Info, FileError>> = {
-  let r = await __fs(1, path, "", b"")
-  if !r.ok { Result::Err(__file_error(r.text, path))? }
+// `list`, each name as its bytes, which open the file whether or not they're UTF-8.
+pub f list_bytes(path: string | bytes): Task<Result<[bytes], FileError>> = {
+  let r = await __fs(0, __raw(path), b"", b"")
+  if !r.ok { Result::Err(__file_error(r.text, __named(path)))? }
+  else if r.n == 0 { [] }
+  else { r.data.split(b"/") }
+}
+
+// How many bytes `files.c` writes about each path: the system's name for what went wrong, or zeros,
+// in 16, its permissions as text in 8, and then eight numbers of 8 bytes.
+let __INFO = 88
+
+// What's at a path. A link is followed to what it points at, unless `follow_links` is false: then
+// it's the link itself.
+pub f info(path: string | bytes, follow_links: boolean = true): Task<Result<Info, FileError>> = {
+  let r = await __fs(__info_job(follow_links), __raw(path), b"", b"")
+  if r.ok { __info_at(r.data, 0, path) } else { Result::Err(__file_error(r.text, __named(path))) }
+}
+
+// `info` of each path, in one go: far quicker than asking about thousands one at a time.
+pub f infos(paths: [string | bytes], follow_links: boolean = true): Task<[Result<Info, FileError>]> = {
+  let all = __joined(for path in paths { __raw(path) })
+  let r = await __fs(__info_job(follow_links), all, "${paths.length()}".to_bytes(), b"")
+  // One with a NUL in it, which is what's between them: so each on its own, for that one to be the
+  // one that's wrong.
+  if !r.ok { for path in paths { await info(path, follow_links) } }
+  else { for i in 0..paths.length() { __info_at(r.data, i * __INFO, paths[i]) } }
+}
+
+// `names`, with a NUL between each two, copying each byte about log2(names) times.
+f __joined(names: [bytes]): bytes = {
+  let n = names.length()
+  if n == 0 { b"" }
+  else if n == 1 { names[0] }
+  else { __joined(names.slice(0, n / 2)) + b"\0" + __joined(names.slice(n / 2)) }
+}
+
+f __info_job(follow_links: boolean): number = if follow_links { 1 } else { 12 }
+
+f __info_at(data: bytes, at: i32, path: string | bytes): Result<Info, FileError> =
+  if data[at] != 0 { Result::Err(__file_error(__text_at(data, at, 16), __named(path))) }
   else {
-    let [kind, size, modified, mode] = r.data.to_text_lossy().split(" ")
-    Info {
-      kind: if kind == "file" { FileKind::File } else if kind == "folder" { FileKind::Folder } else { FileKind::Other },
-      size: __number(size),
-      modified: __number(modified),
-      mode,
-    }
+    let kind = data.read_i64_le(at + 24)
+    let modified_ns = data.read_i64_le(at + 40)
+    Result::Ok(
+      Info {
+        kind: if kind == 1 { FileKind::File } else if kind == 2 { FileKind::Folder } else if kind == 3 { FileKind::Link } else { FileKind::Other },
+        size: data.read_i64_le(at + 32) as f64,
+        modified: (modified_ns / 1000000) as f64,
+        mode: __text_at(data, at + 16, 8),
+        modified_ns,
+        changed_ns: data.read_i64_le(at + 48),
+        inode: data.read_u64_le(at + 56),
+        device: data.read_u64_le(at + 64),
+        user: data.read_i64_le(at + 72) as u32,
+        group: data.read_i64_le(at + 80) as u32,
+      },
+    )
   }
+
+// The text in the `n` bytes from `at`, which zeros fill up.
+f __text_at(data: bytes, at: i32, n: i32): string = {
+  let text = data.slice(at, at + n)
+  text.slice(0, text.index_of(b"\0")).to_text_lossy()
 }
 
 // Whether there's something at a path (following links).
-pub f exists(path: string): Task<boolean> = {
-  let r = await __fs(1, path, "", b"")
-  r.ok
+pub f exists(path: string | bytes): Task<boolean> = {
+  let r = await __fs(1, __raw(path), b"", b"")
+  r.ok && r.data[0] == 0
 }
 
 // Makes a folder, and with `parents`, the folders it's in that aren't there: then one that's
 // there already is fine. Whether it was made.
-pub f make_folder(path: string, parents: boolean = true): Task<Result<boolean, FileError>> = {
-  let r = await __fs(if parents { 3 } else { 2 }, path, "", b"")
-  if r.ok { Result::Ok(r.n == 1) } else { Result::Err(__file_error(r.text, path)) }
+pub f make_folder(path: string | bytes, parents: boolean = true): Task<Result<boolean, FileError>> = {
+  let r = await __fs(if parents { 3 } else { 2 }, __raw(path), b"", b"")
+  if r.ok { Result::Ok(r.n == 1) } else { Result::Err(__file_error(r.text, __named(path))) }
+}
+
+// Makes a symbolic link at `path`, which points to `target`: a path taken from the folder the link
+// is in, unless it starts with `/`. Nothing needs to be there.
+pub f make_link(target: string | bytes, path: string | bytes): Task<Result<boolean, FileError>> = {
+  let r = await __fs(15, __raw(path), __raw(target), b"")
+  __done(r.ok, r.text, path)
+}
+
+// Where the symbolic link at `path` points, as it was made.
+pub f read_link(path: string | bytes): Task<Result<string, FileError>> = {
+  let r = await __fs(16, __raw(path), b"", b"")
+  let at = r.data.__text_error_at()
+  if !r.ok { Result::Err(__file_error(r.text, __named(path))) }
+  else if at >= 0 { Result::Err(FileError::NotText { path: __named(path), at }) }
+  else { Result::Ok(r.data.to_text_lossy()) }
+}
+
+// `read_link`, as bytes, whether or not they're UTF-8.
+pub f read_link_bytes(path: string | bytes): Task<Result<bytes, FileError>> = {
+  let r = await __fs(16, __raw(path), b"", b"")
+  if r.ok { Result::Ok(r.data) } else { Result::Err(__file_error(r.text, __named(path))) }
 }
 
 // Removes a file, a link (not what it links to) or an empty folder.
-pub f remove(path: string): Task<Result<boolean, FileError>> = {
-  let r = await __fs(4, path, "", b"")
+pub f remove(path: string | bytes): Task<Result<boolean, FileError>> = {
+  let r = await __fs(4, __raw(path), b"", b"")
   __done(r.ok, r.text, path)
 }
 
 // Removes a file, a link, or a folder and all that's in it, without following links.
-pub f remove_all(path: string): Task<Result<boolean, FileError>> = {
-  let r = await __fs(5, path, "", b"")
+pub f remove_all(path: string | bytes): Task<Result<boolean, FileError>> = {
+  let r = await __fs(5, __raw(path), b"", b"")
   __done(r.ok, r.text, path)
 }
 
 // Moves `from` to `to`, in one step: whatever was at `to` is replaced, and nothing ever sees
 // neither. Both must be on the same file system.
-pub f rename(from: string, to: string): Task<Result<boolean, FileError>> = {
-  let r = await __fs(6, from, to, b"")
+pub f rename(from: string | bytes, to: string | bytes): Task<Result<boolean, FileError>> = {
+  let r = await __fs(6, __raw(from), __raw(to), b"")
   let about = r.text == "ENOTEMPTY" || r.text == "EEXIST" || r.text == "EISDIR"
-  __done(r.ok, r.text, if about { to } else { from })
+  __done(r.ok, r.text, if about { __named(to) } else { __named(from) })
 }
 
 // Sets a path's permissions, written as octal digits, as `chmod` takes them: `"600"`.
-pub f set_mode(path: string, mode: string): Task<Result<boolean, FileError>> = {
-  let r = await __fs(7, path, mode, b"")
+pub f set_mode(path: string | bytes, mode: string): Task<Result<boolean, FileError>> = {
+  let r = await __fs(7, __raw(path), mode.to_bytes(), b"")
   __done(r.ok, r.text, path)
 }
 
@@ -130,7 +266,7 @@ f __wild(part: string): boolean =
 f __glob_in(dir: string, written: string, rest: [string]): Task<[string]> = {
   let part = rest[0]
   let more = rest.slice(1)
-  let r = await __fs(0, dir, "", b"")
+  let r = await __fs(0, dir.to_bytes(), b"", b"")
   let names = if !r.ok || r.n == 0 { [] } else { r.data.to_text_lossy().split("/") }
   // `**` as no parts at all.
   let here = if part == "**" && more.length() > 0 { await __glob_in(dir, written, more) } else { [] }
@@ -153,16 +289,11 @@ f __glob_in(dir: string, written: string, rest: [string]): Task<[string]> = {
 
 // Whether `at` is a folder: following links (`info`'s job, 1), or not (12).
 f __is_folder(job: number, at: string): Task<boolean> = {
-  let r = await __fs(job, at, "", b"")
-  r.ok && r.data.to_text_lossy().starts_with("folder ")
+  let r = await __fs(job, at.to_bytes(), b"", b"")
+  r.ok && r.data[0] == 0 && r.data[24] == 2
 }
 
 f __both(xs: [string], ys: [string]): [string] = for y in ys |xs| |all| all.push(y)
-
-f __number(text: string): number = match text.to_number() {
-  Option::Some(value) => value,
-  Option::None => 0,
-}
 
 // How a file is opened.
 pub enum OpenMode {
@@ -187,14 +318,14 @@ pub opaque struct File { handle: number, path: string }
 
 // Opens a file. With `permissions` (octal digits, as `write`'s `mode`), a file it can make
 // has them, whether it made it or not: not one opened to read.
-pub f open(path: string, mode: OpenMode = OpenMode::Read, permissions: string = ""): Task<Result<File, FileError>> = {
+pub f open(path: string | bytes, mode: OpenMode = OpenMode::Read, permissions: string = ""): Task<Result<File, FileError>> = {
   let letter = match mode {
     OpenMode::Read => "r", OpenMode::Write => "w", OpenMode::Append => "a",
     OpenMode::Update => "u", OpenMode::New => "n",
   }
-  let r = await __fs(9, path, letter, permissions.to_bytes())
-  if r.ok { Result::Ok(File { handle: r.n, path }) }
-  else { Result::Err(__file_error(r.text, path)) }
+  let r = await __fs(9, __raw(path), letter.to_bytes(), permissions.to_bytes())
+  if r.ok { Result::Ok(File { handle: r.n, path: __named(path) }) }
+  else { Result::Err(__file_error(r.text, __named(path))) }
 }
 
 impl File {
@@ -208,7 +339,7 @@ impl File {
   // `path` is only what its errors name.
   f from_fd(fd: Fd, path: string = ""): Task<Result<File, FileError>> = {
     let named = if path == "" { "fd ${__fd_number(fd)}" } else { path }
-    let r = await __fs(13, "${__fd_number(fd)}", "", b"")
+    let r = await __fs(13, "${__fd_number(fd)}".to_bytes(), b"", b"")
     if r.ok { Result::Ok(File { handle: r.n, path: named }) }
     else { Result::Err(__file_error(r.text, named)) }
   }
@@ -347,7 +478,7 @@ pub f temp_file(prefix: string = ""): Task<Result<TempFile, FileError>> = {
   let template = join(__temp_dir(), prefix + "XXXXXX")
   if prefix.contains("/") { Result::Err(__file_error("EINVAL", template)) }
   else {
-    let r = await __fs(10, template, "", b"")
+    let r = await __fs(10, template.to_bytes(), b"", b"")
     if !r.ok { Result::Err(__file_error(r.text, template)) }
     else {
       let made = r.data.to_text_lossy()
@@ -362,7 +493,7 @@ pub f temp_folder(prefix: string = ""): Task<Result<TempFolder, FileError>> = {
   let template = join(__temp_dir(), prefix + "XXXXXX")
   if prefix.contains("/") { Result::Err(__file_error("EINVAL", template)) }
   else {
-    let r = await __fs(11, template, "", b"")
+    let r = await __fs(11, template.to_bytes(), b"", b"")
     if r.ok { Result::Ok(TempFolder { path: r.data.to_text_lossy() }) }
     else { Result::Err(__file_error(r.text, template)) }
   }
@@ -375,7 +506,7 @@ impl Temporary for TempFile {
   // nothing.
   f close(self): boolean = {
     let closed = self.file.close()
-    let _ = __fs(4, self.path, "", b"")
+    let _ = __fs(4, self.path.to_bytes(), b"", b"")
     closed
   }
 }
@@ -383,7 +514,7 @@ impl Temporary for TempFile {
 impl Temporary for TempFolder {
   // Removes it, and all that's in it, after what was asked before.
   f close(self): boolean = {
-    let _ = __fs(5, self.path, "", b"")
+    let _ = __fs(5, self.path.to_bytes(), b"", b"")
     true
   }
 }
@@ -392,8 +523,8 @@ impl Temporary for TempFolder {
 f __number_of(ok: boolean, n: number, code: string, path: string): Result<number, FileError> =
   if ok { Result::Ok(n) } else { Result::Err(__file_error(code, path)) }
 
-f __done(ok: boolean, code: string, path: string): Result<boolean, FileError> =
-  if ok { Result::Ok(true) } else { Result::Err(__file_error(code, path)) }
+f __done(ok: boolean, code: string, path: string | bytes): Result<boolean, FileError> =
+  if ok { Result::Ok(true) } else { Result::Err(__file_error(code, __named(path))) }
 
 pub f __file_error(code: string, path: string): FileError =
   if code == "ENOENT" { FileError::NotFound { path } }

@@ -1,15 +1,15 @@
 ---
 title: crypto
-description: SHA-256 and SHA-512 digests, HMACs, password hashing, signed tokens, and comparing secrets safely.
+description: SHA-1, SHA-256 and SHA-512 digests, of data at once or in parts, HMACs, password hashing, signed tokens, and comparing secrets safely.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
-SHA-256 and SHA-512 digests, HMACs, password hashing, signed tokens, and comparing secrets
-safely.
+SHA-1, SHA-256 and SHA-512 digests, of data at once or in parts, HMACs, password hashing, signed
+tokens, and comparing secrets safely.
 
 ```duckstruct nocheck
-use crypto::{ sha256, sha512, hmac_sha256, hmac_sha512, equal, pbkdf2_sha256, scrypt, Scrypt,
+use crypto::{ sha1, sha256, sha512, Hasher, hmac_sha256, hmac_sha512, equal, pbkdf2_sha256, scrypt, Scrypt,
   hash_password, verify_password, CryptoError, sign_token, verify_token, TokenError }
 ```
 
@@ -41,6 +41,7 @@ print(sha512("duck".to_bytes()).length())   // 64
 | [`hmac_sha512`](#hmac_sha512) | Returns the HMAC-SHA-512 of `data` under `key`: 64 bytes. |
 | [`pbkdf2_sha256`](#pbkdf2_sha256) | Returns `length` bytes from `password` and `salt` by PBKDF2-HMAC-SHA256, as RFC 8018 defines it. |
 | [`scrypt`](#scrypt) | Returns `length` bytes from `password` and `salt` by scrypt, as hard as `cost` says. |
+| [`sha1`](#sha1) | Returns the SHA-1 digest of `data`: 20 bytes. |
 | [`sha256`](#sha256) | Returns the SHA-256 digest of `data`: 32 bytes. |
 | [`sha512`](#sha512) | Returns the SHA-512 digest of `data`: 64 bytes. |
 | [`sign_token`](#sign_token) | Signs `payload` and the time with `secret`, for `purpose`. |
@@ -52,6 +53,7 @@ print(sha512("duck".to_bytes()).length())   // 64
 | Name | Description |
 | --- | --- |
 | [`CryptoError`](#cryptoerror) | Why `verify_password` couldn't check a password. |
+| [`Hasher`](#hasher) | A hash of data given in parts. |
 | [`Scrypt`](#scrypt-type) | How hard scrypt works. |
 | [`TokenError`](#tokenerror) | Why `verify_token` turned a token down. |
 
@@ -204,6 +206,25 @@ f main() = {
 main().await
 ```
 
+### `sha1`
+
+```duckstruct nocheck
+f sha1(data: bytes): bytes
+```
+
+Returns the SHA-1 digest of `data`: 20 bytes.
+
+**It isn't for security.** Two inputs with the same SHA-1 can be made, and have been. It's here for
+formats that name things by it, such as git's objects: for anything new, use
+[`sha256`](#sha256). [`Hasher::sha1_checked`](#hashersha1_checked) can tell when an input was made
+to have another's.
+
+```duckstruct
+use crypto::{ sha1 }
+
+print(sha1(b"duck").to_hex())   // 5ece240085b9ad85b64896082e3761c54ef581de
+```
+
 ### `sha256`
 
 ```duckstruct nocheck
@@ -213,7 +234,8 @@ f sha256(data: bytes): bytes
 Returns the SHA-256 digest of `data`: 32 bytes. A string's is of its UTF-8,
 `sha256(text.to_bytes())`.
 
-Don't store a password's `sha256`: see [Passwords](#passwords).
+For data in parts, use a [`Hasher`](#hasher). Don't store a password's `sha256`: see
+[Passwords](#passwords).
 
 ### `sha512`
 
@@ -336,6 +358,131 @@ or asks for more work or memory than is safe to give it. It implements `Error`: 
 - `has scrypt parameters below 1`
 - `asks scrypt for more than 256 MiB`, `asks scrypt for a p above 16`
 - `asks PBKDF2 for no iterations`, `asks PBKDF2 for more than 10 million iterations`
+
+### `Hasher`
+
+```duckstruct nocheck
+pub opaque struct Hasher
+```
+
+A hash of data given in parts.
+
+It's for more data than there's memory for, or to put something before some data without copying
+it. Start one with [`Hasher::sha256`](#hashersha256) or another, [`add`](#hasheradd) each part, and
+take its [`digest`](#hasherdigest), which is that of all the parts joined.
+
+It's a value like any other: `add` returns another and leaves the one it's called on as it was. So
+there's nothing to close, and two hashes can go on from the same start.
+
+```duckstruct
+use crypto::{ Hasher, sha256 }
+
+let hash = Hasher::sha256().add(b"du").add(b"ck")
+print(hash.digest() == sha256(b"duck"))               // true
+print(hash.add(b"s").digest() == sha256(b"ducks"))    // true
+print(hash.digest() == sha256(b"duck"))               // true
+```
+
+A file, a piece at a time:
+
+```duckstruct
+use crypto::{ Hasher }
+use file::{ open }
+
+f hashed(path: string): Task<Result<string, FileError>> = with let file = open(path).await? {
+  let hash = while true |Hasher::sha256()| |hash| match file.read().await? {
+    Option::Some(value) => hash.add(value),
+    Option::None => break hash,
+  }
+  hash.digest().to_hex()
+}
+```
+
+#### `Hasher.add`
+
+```duckstruct nocheck
+f add(self, data: bytes): Hasher
+```
+
+Returns the hash with `data` after what it has had.
+
+#### `Hasher.digest`
+
+```duckstruct nocheck
+f digest(self): bytes
+```
+
+Returns the digest of all the hash has had.
+
+#### `Hasher.is_attack`
+
+```duckstruct nocheck
+f is_attack(self): boolean
+```
+
+Returns whether what the hash has had was made to have the same SHA-1 as something else.
+
+Only one that [`Hasher::sha1_checked`](#hashersha1_checked) started looks: for any other, it's
+`false`.
+
+#### `Hasher::sha1`
+
+```duckstruct nocheck
+f sha1(): Hasher
+```
+
+Returns a SHA-1 of nothing yet. It isn't for security: see [`sha1`](#sha1).
+
+```duckstruct
+use crypto::{ Hasher }
+
+// The name git gives a file's contents.
+let contents = b"hello\n"
+let name = Hasher::sha1().add("blob ${contents.length()}\0".to_bytes()).add(contents).digest()
+print(name.to_hex())   // ce013625030ba8dba906f756967f9e9ca394464a
+```
+
+#### `Hasher::sha1_checked`
+
+```duckstruct nocheck
+f sha1_checked(): Hasher
+```
+
+Returns a SHA-1 of nothing yet, which also looks for collision attacks in what it's given.
+
+[`is_attack`](#hasheris_attack) then says whether it found one. The digest is the same as
+`Hasher::sha1`'s either way, so what to do about an attack is up to the program: git refuses the
+object.
+
+It's Marc Stevens' and Dan Shumow's
+[`sha1collisiondetection`](https://github.com/cr-marcstevens/sha1collisiondetection), as git uses, or
+in a page the same in JavaScript. It knows inputs made by any of the known ways to
+make a SHA-1 collision, by looking at one of the two alone. It takes about half as long again as
+`Hasher::sha1`.
+
+```duckstruct
+use crypto::{ Hasher }
+
+let hash = Hasher::sha1_checked().add(b"duck")
+print(hash.is_attack())                                 // false
+print(hash.digest() == Hasher::sha1().add(b"duck").digest())   // true
+```
+
+#### `Hasher::sha256`
+
+```duckstruct nocheck
+f sha256(): Hasher
+```
+
+Returns a SHA-256 of nothing yet.
+
+#### `Hasher::sha512`
+
+```duckstruct nocheck
+f sha512(): Hasher
+```
+
+Returns a SHA-512 of nothing yet.
 
 ### `Scrypt` (type)
 

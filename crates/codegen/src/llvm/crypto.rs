@@ -6,6 +6,11 @@
 //! Bytes are passed as their counted blocks, which the runtime only reads. One that gives
 //! bytes makes them with `ds_crypto_block(data, length)`, defined here, and they belong to
 //! the caller; `equal` gives 1 or 0, as a double.
+//!
+//! SHA-1 that looks for collision attacks is Marc Stevens' and Dan Shumow's
+//! `sha1collisiondetection`, which is bundled: its source is in `vendor/sha1dc`. It's linked
+//! into a program that makes such a hash (`CHECKED`), whose `crypto.c` is compiled with
+//! `DS_SHA1DC`.
 
 use inkwell::builder::Builder;
 use inkwell::types::BasicMetadataTypeEnum;
@@ -17,6 +22,23 @@ use super::Kind;
 
 /// The C runtime, which a program using `crypto` is linked with.
 pub const RUNTIME_C: &str = include_str!("crypto.c");
+
+/// `sha1collisiondetection`'s files, unchanged, by their names in its source.
+pub const SHA1DC: [(&str, &str); 4] = [
+  ("sha1.c", include_str!("../../vendor/sha1dc/sha1.c")),
+  ("sha1.h", include_str!("../../vendor/sha1dc/sha1.h")),
+  (
+    "ubc_check.c",
+    include_str!("../../vendor/sha1dc/ubc_check.c"),
+  ),
+  (
+    "ubc_check.h",
+    include_str!("../../vendor/sha1dc/ubc_check.h"),
+  ),
+];
+
+/// The C function that starts a SHA-1 that looks for collision attacks.
+pub const CHECKED: &str = "ds_crypto_start_checked";
 
 pub(super) const BLOCK: &str = "ds_crypto_block";
 

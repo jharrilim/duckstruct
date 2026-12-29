@@ -3,8 +3,9 @@ use json::{ Json, Field }
 // A program's flags: what it takes, read from its arguments, and the help that says so
 // (docs/design/flags.md).
 
-// What a flag is: a switch, a text, a number, or a text given any number of times.
-struct __Spec { name: string, short: string, help: string, kind: i32, text: string, number: number }
+// What a flag is: a switch (`kind` 0), a text (1), a number (2), a text given any number of times
+// (3), or a text whose value may be left out (4), which is then `alone`.
+struct __Spec { name: string, short: string, help: string, kind: i32, text: string, number: number, alone: string = "" }
 
 struct __Command { name: string, flags: Flags }
 
@@ -57,6 +58,8 @@ pub opaque struct Parsed {
   numbers: Map<string, number>,
   lists: Map<string, [string]>,
   rest: [string],
+  // How many of `rest` came before a `--`, or -1 when there was none.
+  before: i32,
   command: Option<Command>,
 }
 
@@ -97,6 +100,12 @@ impl Flags {
   f option(self, name: string, short: string, default: string, help: string): Flags =
     __add(self, __Spec { name, short, help, kind: 1, text: default, number: 0 })
 
+  // A flag with a text that may be left out: `default` unless it's given, and `alone` when it's
+  // given without one. A text for it is joined on, `--color=always` or `-calways`, as an argument
+  // after `--color` is the next argument.
+  f optional(self, name: string, short: string, default: string, alone: string, help: string): Flags =
+    __add(self, __Spec { name, short, help, kind: 4, text: default, number: 0, alone })
+
   // A flag with a number, `default` unless it's given. Given more than once, the last counts.
   f number(self, name: string, short: string, default: number, help: string): Flags =
     __add(self, __Spec { name, short, help, kind: 2, text: "", number: default })
@@ -135,15 +144,16 @@ struct __Reading {
   lists: Map<string, [string]>,
   rest: [string],
   only_rest: boolean,
+  before: i32,
   command: Option<Command>,
   error: Option<FlagError>,
 }
 
 f __with(r: __Reading, at: i32, counts: Map<string, number>, texts: Map<string, string>, numbers: Map<string, number>, lists: Map<string, [string]>, rest: [string], only_rest: boolean): __Reading =
-  __Reading { at, counts, texts, numbers, lists, rest, only_rest, command: r.command, error: r.error }
+  __Reading { at, counts, texts, numbers, lists, rest, only_rest, before: r.before, command: r.command, error: r.error }
 
 f __failed(r: __Reading, error: FlagError): __Reading =
-  __Reading { at: r.at, counts: r.counts, texts: r.texts, numbers: r.numbers, lists: r.lists, rest: r.rest, only_rest: r.only_rest, command: r.command, error: Option::Some(error) }
+  __Reading { at: r.at, counts: r.counts, texts: r.texts, numbers: r.numbers, lists: r.lists, rest: r.rest, only_rest: r.only_rest, before: r.before, command: r.command, error: Option::Some(error) }
 
 f __moved(r: __Reading, at: i32): __Reading =
   __with(r, at, r.counts, r.texts, r.numbers, r.lists, r.rest, r.only_rest)
@@ -153,11 +163,12 @@ f __parse(flags: Flags, args: [string]): Result<Parsed, FlagError> = {
   let start = __Reading {
     at: 0,
     counts: for s in flags.specs |[:]| |m| if s.kind == 0 { m.set(s.name, 0) } else { m },
-    texts: for s in flags.specs |[:]| |m| if s.kind == 1 { m.set(s.name, s.text) } else { m },
+    texts: for s in flags.specs |[:]| |m| if __is_text(s) { m.set(s.name, s.text) } else { m },
     numbers: for s in flags.specs |[:]| |m| if s.kind == 2 { m.set(s.name, s.number) } else { m },
     lists: for s in flags.specs |[:]| |m| if s.kind == 3 { m.set(s.name, []) } else { m },
     rest: [],
     only_rest: false,
+    before: -1,
     command: Option::None,
     error: Option::None,
   }
@@ -176,6 +187,7 @@ f __parse(flags: Flags, args: [string]): Result<Parsed, FlagError> = {
             numbers: read.numbers,
             lists: read.lists,
             rest: read.rest,
+            before: read.before,
             command: read.command,
           },
         )
@@ -183,11 +195,15 @@ f __parse(flags: Flags, args: [string]): Result<Parsed, FlagError> = {
   }
 }
 
+f __is_text(s: __Spec): boolean = s.kind == 1 || s.kind == 4
+
 // Reads the argument at `r.at`, and as many after it as it takes.
 f __step(flags: Flags, args: [string], r: __Reading): __Reading = {
   let a = args[r.at]
   if r.only_rest { __positional(flags, args, r, a) }
-  else if a == "--" { __with(r, r.at + 1, r.counts, r.texts, r.numbers, r.lists, r.rest, true) }
+  else if a == "--" {
+    __Reading { at: r.at + 1, counts: r.counts, texts: r.texts, numbers: r.numbers, lists: r.lists, rest: r.rest, only_rest: true, before: r.rest.length(), command: r.command, error: r.error }
+  }
   else if a.starts_with("--") { __long(flags, args, r, a) }
   else if a.starts_with("-") && a.length() > 1 { __shorts(flags, args, r, a) }
   else { __positional(flags, args, r, a) }
@@ -206,6 +222,7 @@ f __positional(flags: Flags, args: [string], r: __Reading, a: string): __Reading
           lists: r.lists,
           rest: r.rest,
           only_rest: r.only_rest,
+          before: r.before,
           command: Option::Some(Command { name: a, flags: parsed }),
           error: r.error,
         },
@@ -232,6 +249,7 @@ f __long(flags: Flags, args: [string], r: __Reading, a: string): __Reading = {
         else { __set(__moved(r, r.at + 1), value, "--" + name, "") }
       }
       else if eq >= 0 { __set(__moved(r, r.at + 1), value, "--" + name, body.slice(eq + 1)) }
+      else if value.kind == 4 { __set(__moved(r, r.at + 1), value, "--" + name, value.alone) }
       else if r.at + 1 < args.length() { __set(__moved(r, r.at + 2), value, "--" + name, args[r.at + 1]) }
       else { __failed(r, FlagError::Missing { flag: "--" + name }) },
   }
@@ -256,6 +274,7 @@ f __shorts(flags: Flags, args: [string], r: __Reading, a: string): __Reading = {
         else if s.at + 1 < letters.length() {
           __Shorts { reading: __set(s.reading, value, "-" + c, letters.slice(s.at + 1, letters.length()).join("")), at: letters.length(), done: true }
         }
+        else if value.kind == 4 { __Shorts { reading: __set(s.reading, value, "-" + c, value.alone), at: s.at + 1, done: true } }
         else if s.reading.at < args.length() {
           __Shorts { reading: __set(__moved(s.reading, s.reading.at + 1), value, "-" + c, args[s.reading.at]), at: s.at + 1, done: true }
         }
@@ -268,7 +287,7 @@ f __shorts(flags: Flags, args: [string], r: __Reading, a: string): __Reading = {
 // `spec`, given as `flag`, with `value` (`""` for a switch).
 f __set(r: __Reading, spec: __Spec, flag: string, value: string): __Reading =
   if spec.kind == 0 { __with(r, r.at, r.counts.set(spec.name, r.counts.get_or(spec.name, 0) + 1), r.texts, r.numbers, r.lists, r.rest, r.only_rest) }
-  else if spec.kind == 1 { __with(r, r.at, r.counts, r.texts.set(spec.name, value), r.numbers, r.lists, r.rest, r.only_rest) }
+  else if __is_text(spec) { __with(r, r.at, r.counts, r.texts.set(spec.name, value), r.numbers, r.lists, r.rest, r.only_rest) }
   else if spec.kind == 2 {
     match value.to_number() {
       Option::Some(number) => __with(r, r.at, r.counts, r.texts, r.numbers.set(spec.name, number), r.lists, r.rest, r.only_rest),
@@ -278,7 +297,7 @@ f __set(r: __Reading, spec: __Spec, flag: string, value: string): __Reading =
   else { __with(r, r.at, r.counts, r.texts, r.numbers, r.lists.set(spec.name, r.lists.get_or(spec.name, []).push(value)), r.rest, r.only_rest) }
 
 f __declared(p: Parsed, name: string, kind: i32, what: string) =
-  if !p.specs.any(f(s) = s.name == name && s.kind == kind) {
+  if !p.specs.any(f(s) = s.name == name && (s.kind == kind || (kind == 1 && __is_text(s)))) {
     __stop("flags: `" + name + "` isn't declared as " + what)
   }
 
@@ -295,7 +314,8 @@ impl Parsed {
     self.counts.get_or(name, 0)
   }
 
-  // The text flag `name`'s value: the last given, or its default.
+  // The text flag `name`'s value: the last given, or its default. (Or for one that may be given
+  // without a value, what that means.)
   f get(self, name: string): string = {
     __declared(self, name, 1, "an option")
     self.texts.get_or(name, "")
@@ -313,8 +333,13 @@ impl Parsed {
     self.lists.get_or(name, [])
   }
 
-  // The arguments left after the flags, in order.
+  // The arguments left after the flags, in order: those after a `--` too.
   f rest(self): [string] = self.rest
+
+  // Those of `rest` that came after a `--`, or `None` when there was no `--`. So `main -- file` can
+  // mean something other than `main file`.
+  f after_dashes(self): Option<[string]> =
+    if self.before < 0 { Option::None } else { Option::Some(self.rest.slice(self.before)) }
 
   // The command given, if the program has commands, with what its own flags said.
   f command(self): Option<Command> = self.command
@@ -326,7 +351,7 @@ impl Parsed {
       Field {
         key: s.name,
         value: if s.kind == 0 { Json::Bool { value: self.counts.get_or(s.name, 0) > 0 } }
-        else if s.kind == 1 { Json::String { value: self.texts.get_or(s.name, "") } }
+        else if __is_text(s) { Json::String { value: self.texts.get_or(s.name, "") } }
         else if s.kind == 2 { Json::Number { value: self.numbers.get_or(s.name, 0) as f64 } }
         else { Json::Array { items: for v in self.lists.get_or(s.name, []) { Json::String { value: v } } } },
       }
@@ -353,8 +378,8 @@ f __help(flags: Flags): string = {
     + (if flags.rest != "" { " [" + flags.rest + "...]" } else { "" })
   let lines = for s in flags.specs {
     let names = (if s.short != "" { "-" + s.short + ", " } else { "    " }) + "--" + s.name
-    let left = if s.kind == 0 { names } else if s.kind == 2 { names + " <number>" } else { names + " <text>" }
-    let right = if s.kind == 1 && s.text != "" { s.help + " (default: " + s.text + ")" }
+    let left = if s.kind == 0 { names } else if s.kind == 4 { names + "[=<text>]" } else if s.kind == 2 { names + " <number>" } else { names + " <text>" }
+    let right = if __is_text(s) && s.text != "" { s.help + " (default: " + s.text + ")" }
       else if s.kind == 2 { s.help + " (default: " + s.number + ")" }
       else if s.kind == 3 { s.help + " (repeatable)" }
       else { s.help }

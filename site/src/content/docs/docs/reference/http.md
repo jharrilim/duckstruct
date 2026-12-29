@@ -77,6 +77,7 @@ One thread answers every request, taking turns between those that wait. To use a
 | [`OnThreads`](#onthreads) | A server that answers on several threads. |
 | [`Pair`](#pair) | A header's name and value, or a query parameter's. |
 | [`Part`](#part) | A part of a `multipart/form-data` body. |
+| [`Proxy`](#proxy) | The proxy a client's requests go through. |
 | [`Request`](#request) | A request a server got. |
 | [`Response`](#response) | A response: what a handler returns, and what a client gets back. |
 | [`ResponseStream`](#responsestream) | A response whose body is read as it arrives. |
@@ -290,6 +291,7 @@ pub struct Client {
   max_body: number = 16777216,    // the most bytes a response's body may have; 0 is no limit
   follow_redirects: number = 0,   // how many redirects one request follows; 0 follows none
   decompress: boolean = true,     // whether to ask for gzip, and decompress a gzipped body
+  proxy: Proxy = Proxy::Environment,   // the proxy its requests go through
 }
 ```
 
@@ -307,6 +309,8 @@ given when it's built.
   `accept-encoding` is sent as it is and its response left alone, and so are `download` and
   `open`, which take the body as it arrives. This links the program with zlib, from
   [`compress`](../compress/).
+- `proxy` is the one the environment says, such as in `HTTPS_PROXY`, unless it's set: see
+  [Proxies](#proxies).
 
 Each request returns a `Task<Result<Response, HttpError>>`. **Any response is an `Ok`**,
 whatever its status: a 404 is an answer, so check `res.status`. A redirect isn't followed
@@ -406,7 +410,8 @@ Sends a request, as [`request`](#clientrequest) does, and returns the response a
 status and headers have come: a [`ResponseStream`](#responsestream), whose body is read as it
 arrives.
 
-Use it for a body that's sent over time, such as a model's answer, or one too large to hold.
+Use it for a body that's sent over time, such as a model's answer, or one too large to hold. To
+send one that is, see [`upload`](#clientupload).
 
 - **`timeout` is for getting the status and headers.** The body's reads have no limit, so a
   long answer can take as long as it takes; to give up on one, put the reading in a
@@ -483,6 +488,58 @@ f set_header(self, name: string, value: string): Client
 ```
 
 Returns a new `Client` that sends this header in place of any of that name.
+
+#### `Client.upload`
+
+```duckstruct nocheck
+f upload(self, method: string, url: string, write: f(Sender), length: number = -1, content_type: string = ""): Task<Result<ResponseStream, HttpError>>
+```
+
+Sends a request whose body `write` sends a piece at a time, and returns the response as
+[`open`](#clientopen) does.
+
+None of the body is held but the piece being sent, so it can be larger than there's memory for. `write` is
+given a [`Sender`](#sender), as [`stream`](#stream)'s is. With a `length` the body has to be that many bytes,
+and the server is told so. Without, it's sent in chunks (`transfer-encoding: chunked`), which HTTP/1.1
+servers take.
+
+- **`timeout` isn't for the whole request,** as a body can take as long to make as it likes. It's for
+  connecting; then for how long the server may take none of what's sent; and then, once it's all sent, for its answer.
+- **The server can answer first.** If it's a 2xx, the response is returned, and the rest of the body goes on being
+  sent while you read it. If it isn't, `write` is cancelled, as the server has said no.
+- **Redirects aren't followed**, and it's never sent twice: the body can't be made again.
+
+**Errors:** those of `open`. And when `write` returns an `Err`, or sends more or less than `length`,
+`HttpError::InvalidRequest` with what was wrong: the connection is closed where the body had got to, so the server can't take
+part of it for the whole.
+
+```duckstruct
+use http::{ Server, Client, Sender, Request, text }
+use net::{ listen }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .post("/ducks", f(req: Request) = text(201, "${req.body.length()} bytes"))
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address() }
+f ducks(out: Sender) = for i in 0..1000 |0| |sent| sent + out.send("duck ${i}\n").await?
+with let res = (client.upload("POST", "/ducks", ducks, content_type = "text/plain").await?) {
+  print("${res.status} ${res.read_all().await?.to_text_lossy()}")   // 201 8890 bytes
+}
+listener.close()
+```
+
+A file, with [`Sender.send_file`](#sendersend_file):
+
+```duckstruct nocheck
+with let file = open("ducks.tar").await? {
+  let length = file.size().await?
+  with let res = (client.upload("PUT", "/ducks.tar", f(out: Sender) = out.send_file(file), length = length).await?) {
+    print(res.status)
+  }
+}
+```
 
 #### `Client.with_header`
 
@@ -575,6 +632,7 @@ enum HttpError {
   TooLarge { url: string },                      // more than `max_body`
   TooManyRedirects { url: string },              // more than `follow_redirects`, the last from `url`
   File { error: FileError },                     // a download couldn't write its file
+  Proxy { proxy: string, problem: string },      // the proxy wouldn't, or can't be used
 }
 ```
 
@@ -590,6 +648,7 @@ them, `HttpError` implements [`Error`](../prelude/#error). Its `message()` is:
 | `BadResponse` | `bad response from `, the URL, `: ` and the problem |
 | `TooLarge` | `the response is too large: ` and the URL |
 | `TooManyRedirects` | `too many redirects, the last from ` and the URL |
+| `Proxy` | `the proxy `, its URL without its user and password, `: ` and the problem |
 
 A request that took longer than `timeout` is a `NetError::TimedOut`:
 
@@ -656,6 +715,19 @@ f text(self): Result<string, TextError>
 Returns the part's body as text.
 
 **Errors:** a [`TextError`](../prelude/#texterror) when the body isn't UTF-8.
+
+### `Proxy`
+
+```duckstruct nocheck
+pub enum Proxy {
+  Environment,          // the one the environment says, if it says one
+  Off,                  // none
+  At { url: string },   // this one, whatever the environment says
+}
+```
+
+The proxy a client's requests go through. It's a [`Client`](#client)'s `proxy`: see
+[Proxies](#proxies).
 
 ### `Request`
 
@@ -984,8 +1056,8 @@ Returns the next line without its line break (`\n` or `\r\n`), or `None` at the 
 pub struct Sender { conn: Connection }
 ```
 
-What a streamed body is sent through, a piece at a time. [`stream`](#stream) and
-[`events`](#events) give one to their `write`.
+What a streamed body is sent through, a piece at a time. [`stream`](#stream),
+[`events`](#events) and [`Client.upload`](#clientupload) pass one to their `write`.
 
 #### `Sender.event`
 
@@ -1017,6 +1089,18 @@ f send_bytes(self, data: bytes): Task<Result<number, NetError>>
 ```
 
 Sends `data` at once, as [`send`](#sendersend) does text.
+
+#### `Sender.send_file`
+
+```duckstruct nocheck
+f send_file(self, file: File): Task<Result<number, HttpError>>
+```
+
+Sends the rest of an open [`File`](../file/#file), from its cursor, and returns how many bytes that was.
+
+It's read a piece at a time, so the file can be any size.
+
+**Errors:** `HttpError::File` when it can't be read, and `HttpError::Network` once the other side has gone.
 
 ### `Server`
 
@@ -1621,6 +1705,9 @@ certificates you added to the keychain aren't used.
 The first program you build that uses `Client` takes a few seconds longer, while `ds`
 compiles the TLS library it carries ([Mbed TLS](https://github.com/Mbed-TLS/mbedtls)).
 
+**Through a proxy,** if the environment or the client's `proxy` says one: see
+[Proxies](#proxies).
+
 **Connections are used again.** Once a response is read, its connection is kept for the
 program's next request to the same host and port, from any `Client`, which saves connecting
 and, over `https://`, agreeing on keys. It's closed instead if the server asks for that, and
@@ -1637,6 +1724,43 @@ server may already have acted on it.
 **Bodies** are read whole, whether the server sends their length, sends them in chunks, or
 closes the connection at the end. Over `https://`, a server that says neither and then
 closes without ending TLS properly is `HttpError::BadResponse`, since part could be missing.
+
+### Proxies
+
+A [`Client`](#client) sends its requests through the proxy the environment says, as most programs do,
+so that one works where a network only lets requests out through a proxy. A `proxy` of its own is used
+instead:
+
+```duckstruct nocheck
+let direct = Client { proxy: Proxy::Off }
+let office = Client { proxy: Proxy::At { url: "http://dot:quack@proxy.example.com:3128" } }
+```
+
+**What the environment says.** For an `https://` URL it's `https_proxy` or `HTTPS_PROXY`, and for an
+`http://` one `http_proxy` or `HTTP_PROXY`; or if there's none, `all_proxy` or `ALL_PROXY`. The lowercase one
+comes first, and one that's empty is as if it weren't set.
+
+`no_proxy` or `NO_PROXY` lists the hosts to go straight to, with commas or spaces between them. Each is:
+
+- a name, `example.com`, which is for the names under it too (`.example.com` and `*.example.com` mean
+  the same);
+- an IP address, `192.0.2.7`, or a range of them, `10.0.0.0/8`, for URLs that have an address;
+- either of the first two with a port after it, for that port alone;
+- `*`, for all.
+
+This machine, as `localhost`, `127.0.0.1` or `[::1]`, is never sent to the environment's proxy.
+
+`HTTP_PROXY` isn't used when `REQUEST_METHOD` is set, as in a program that a web server starts for a
+request (CGI). There it's what the request's `Proxy` header said, so anyone could have the program's
+requests sent to them.
+
+**The proxy's URL** is `http://host:port`, or `host:port` alone, and may have a user and a password,
+[encoded](../url/#encode) if they have characters such as `@`. An `https://` request goes through a tunnel
+(`CONNECT`), so the proxy sees only the host's name, and the server's certificate is checked as it always
+is. An `http://` one is sent to the proxy, which can read all of it. A proxy that isn't an `http://` one, such as
+`socks5://`, is an `HttpError::Proxy`, rather than passed over.
+
+[`websocket`](../websocket/) connects straight to its server.
 
 ### Redirects
 

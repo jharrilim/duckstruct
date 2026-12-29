@@ -1268,6 +1268,20 @@ static void handshake(int64_t i) {
   else s->read_wants = r == TLS_WANT_WRITE ? POLLOUT : POLLIN;
 }
 
+/* Starts TLS in slot `i`, which is connected, with the server it names. */
+static void start_tls(int64_t i) {
+  sock *s = &slots[i];
+  /* TLS sends small messages one after another, which the system would hold back, each
+   * until the other side acknowledges the one before: some 40 ms a time. */
+  int on = 1;
+  setsockopt(s->fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+  const char *code;
+  s->kind = HANDSHAKE;
+  s->tls = ds_tls_new(s->fd, s->name, &code);
+  if (s->tls) handshake(i);
+  else refuse(i, code);
+}
+
 /* Whether a connect has finished, and if it has, its result. */
 static void connected(int64_t i) {
   sock *s = &slots[i];
@@ -1277,19 +1291,8 @@ static void connected(int64_t i) {
   if (err == 0) {
     freeaddrinfo(s->addrs);
     s->addrs = s->next_addr = NULL;
-    if (!s->name) {
-      opened(i);
-      return;
-    }
-    /* TLS sends small messages one after another, which the system would hold back, each
-     * until the other side acknowledges the one before: some 40 ms a time. */
-    int on = 1;
-    setsockopt(s->fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-    const char *code;
-    s->kind = HANDSHAKE;
-    s->tls = ds_tls_new(s->fd, s->name, &code);
-    if (s->tls) handshake(i);
-    else refuse(i, code);
+    if (s->name) start_tls(i);
+    else opened(i);
     return;
   }
   close(s->fd);
@@ -1659,6 +1662,31 @@ void ds_net_connect_tls(void *task, const void *host, const void *port, double m
   look_up(FOR_CONNECT_TLS, task, h, p, deadline(wait_of(ms)));
   free(h);
   free(p);
+}
+
+double ds_net_close(double handle);
+
+/* TLS with the server `host` on a connection that's open already, to a proxy that sends on what
+ * it's given: the connection's own handle once it's done, within the time its reads have. It
+ * can't be used meanwhile, and it's closed if it fails. */
+void ds_net_start_tls(void *task, double handle, const void *host) {
+  pending++;
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != CONNECTION || s->tls || s->reads.head || s->writes.head) {
+    fail(task, "CLOSED");
+    return;
+  }
+  /* Nothing comes before TLS starts, as the client speaks first in it: whatever has would be taken for
+   * part of what the server says over it, though anyone on the way could have written it. */
+  if (s->len > s->start || s->eof || s->error) {
+    ds_net_close(handle);
+    fail(task, "TLS something came before it had started");
+    return;
+  }
+  s->task = task;
+  s->name = copy_block(host);
+  s->connect_by = s->read_by;
+  start_tls(s - slots);
 }
 #endif
 

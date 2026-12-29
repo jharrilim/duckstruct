@@ -8,7 +8,8 @@
  *   program.
  * - A format is 0 for raw DEFLATE (RFC 1951), 1 for zlib (RFC 1950), 2 for gzip (RFC 1952).
  * - `inflate` can fail on what it's given. Then it gives empty bytes, and `failure` says why
- *   until the next `inflate`; after one that worked, it's "". */
+ *   until the next `inflate`; after one that worked, it's "". `used` says how many bytes the
+ *   stream took, or whether the data only ended too soon. */
 
 #include <limits.h>
 #include <stdint.h>
@@ -22,6 +23,9 @@
 extern void *ds_compress_block(const char *data, int64_t length);
 
 static _Thread_local char failed[160];
+/* The bytes the last `inflate` read, or below 0 if it failed. */
+enum { CORRUPT = -1, CUT_SHORT = -2 };
+static _Thread_local int64_t used;
 
 static int64_t length_of(const char *block) { return *(const int64_t *)(block - 16); }
 
@@ -108,30 +112,34 @@ void *ds_compress_deflate(const char *data, double level, double format) {
 
 static void *failing(buffer *out, z_stream *s, const char *why) {
   snprintf(failed, sizeof failed, "%s", why);
+  used = CORRUPT;
   inflateEnd(s);
   free(out->data);
   return ds_compress_block("", 0);
 }
 
-/* `data` decompressed from `format`, failing past `limit` bytes when it's 0 or more. A gzip file may hold more than one member, one after
- * another: they're decompressed one after another too, as `gzip -d` does. */
-void *ds_compress_inflate(const char *data, double format, double limit) {
-  const unsigned char *in = (const unsigned char *)data;
-  int64_t length = length_of(data), at = 0;
+/* The `length` bytes at `in` decompressed from `format`, failing past `limit` bytes when it's 0
+ * or more, with room for `first` made at the start. Only the stream they start with if `one`.
+ * Otherwise nothing may come after it, but a gzip file may hold more than one member, one
+ * after another: they're decompressed one after another too, as `gzip -d` does. */
+static void *unpack(const unsigned char *in, int64_t length, double format, double limit,
+                    int64_t first, int one) {
+  int64_t at = 0;
   int gzip = (int)format == 2;
   z_stream s;
   memset(&s, 0, sizeof s);
   failed[0] = 0;
   if (inflateInit2(&s, window_bits(format)) != Z_OK) must(NULL);
-  int64_t first = length < 1024 ? 4096 : length * 4;
   if (limit >= 0 && first > (int64_t)limit + 1) first = (int64_t)limit + 1;
   buffer out = start(&s, first);
   for (;;) {
     feed(&s, in, length, &at);
-    int rc = inflate(&s, Z_NO_FLUSH);
+    /* (`Z_FINISH`: a stream that's done in one call needs no window kept for the next.) */
+    int rc = inflate(&s, Z_FINISH);
     if (rc == Z_STREAM_END) {
       int64_t after = (length - at) + s.avail_in;
-      if (after == 0) break;
+      used = length - after;
+      if (after == 0 || one) break;
       if (!gzip) {
         char why[80];
         snprintf(why, sizeof why, "%lld bytes come after the end of the compressed data",
@@ -146,7 +154,9 @@ void *ds_compress_inflate(const char *data, double format, double limit) {
     } else if (rc == Z_MEM_ERROR) {
       must(NULL);
     } else if (rc == Z_BUF_ERROR && s.avail_in == 0 && at == length && s.avail_out > 0) {
-      return failing(&out, &s, "the data ends before the compressed stream does");
+      void *none = failing(&out, &s, "the data ends before the compressed stream does");
+      used = CUT_SHORT;
+      return none;
     }
     if (limit >= 0 && (double)(s.next_out - out.data) > limit) {
       char why[80];
@@ -164,6 +174,27 @@ void *ds_compress_inflate(const char *data, double format, double limit) {
   inflateEnd(&s);
   return block;
 }
+
+/* `data`, all of it, decompressed from `format`, to at most `limit` bytes. */
+void *ds_compress_inflate(const char *data, double format, double limit) {
+  int64_t length = length_of(data);
+  return unpack((const unsigned char *)data, length, format, limit,
+                length < 1024 ? 4096 : length * 4, 0);
+}
+
+/* The stream that starts at `from` in `data`, whatever comes after it. How much does says
+ * nothing of how large the stream is, so the room made for it goes by `limit`, which may say
+ * exactly, but no more than a MiB of it at first: it may be read from a damaged file. */
+void *ds_compress_inflate_at(const char *data, double from, double format, double limit) {
+  int64_t length = length_of(data);
+  int64_t at = from < (double)length ? (int64_t)from : length;
+  int64_t first = limit < 0 ? 4096 : limit < 1048576 ? (int64_t)limit + 1 : 1048576;
+  return unpack((const unsigned char *)data + at, length - at, format, limit, first, 1);
+}
+
+/* How many bytes the stream the last `inflate` read took, or if it failed, -1, or -2 when
+ * that's because the data ended first. */
+double ds_compress_used(void) { return (double)used; }
 
 /* Why the last `inflate` failed, or "" when it didn't. */
 void *ds_compress_failure(void) { return ds_compress_block(failed, (int64_t)strlen(failed)); }

@@ -1,0 +1,67 @@
+// `flags`: a flag whose value may be left out, and what came after a `--`, on both backends.
+use flags::{ Flags }
+
+let cli = Flags::new("log", "Shows what happened.")
+  .optional("color", "c", "auto", "always", "When to use colors")
+  .optional("sign", "S", "", "me", "Who signs it")
+  .switch("verbose", "v", "Say more")
+  .option("format", "f", "short", "How to write each")
+  .positional("paths", "What to show")
+
+f show(args: [string]) = match cli.parse(args) {
+  Result::Ok(value) => {
+    let after = match value.after_dashes() { Option::Some(value) => "[" + value.join(",") + "]", Option::None => "none" }
+    print("color ${value.get("color")}, sign '${value.get("sign")}', verbose ${value.count("verbose")}, format ${value.get("format")}, rest [${value.rest().join(",")}], after ${after}")
+  },
+  Result::Err(error) => print("error: " + error.message()),
+}
+
+show([])
+// Alone, with a value, and with an empty one.
+show(["--color", "--sign"])
+show(["--color=never", "--sign=you"])
+show(["--color="])
+// What's after it isn't its value.
+show(["--color", "never"])
+show(["-c", "never", "-v"])
+// A short one's value is joined on: so it comes last of those together.
+show(["-cnever"])
+show(["-vc"])
+show(["-cv"])
+show(["-Syou", "-vSthem"])
+// The last counts.
+show(["--color=never", "--color"])
+show(["--color", "--color=never"])
+
+// After a `--`: nothing, some, and one that's only an argument.
+show(["main", "--"])
+show(["main", "--", "file"])
+show(["--", "main", "file"])
+show(["main", "file"])
+show(["a", "--", "b", "--", "--color", "-v"])
+// One that's a flag's value isn't one.
+show(["--format", "--", "x"])
+
+print(cli.help())
+
+struct Options { color: string, sign: string, verbose: boolean, paths: [string] }
+match cli.parse(["--color", "x", "--", "y"]) {
+  Result::Ok(value) => match Options::from_json(value.as_json()) {
+    Result::Ok(options) => print(options),
+    Result::Err(error) => print(error.message()),
+  },
+  Result::Err(error) => print(error.message()),
+}
+
+// A command's own `--`, and the program's before it.
+let git = Flags::new("git", "").command("checkout", Flags::new("checkout", "").positional("what", ""))
+f run(args: [string]) = match git.parse(args) {
+  Result::Ok(value) => match value.command() {
+    Option::Some(command) => print([value.after_dashes(), command.flags.after_dashes()]),
+    Option::None => print("no command"),
+  },
+  Result::Err(error) => print("error: " + error.message()),
+}
+run(["checkout", "main", "--", "file"])
+run(["checkout", "main"])
+run(["--", "checkout", "main"])

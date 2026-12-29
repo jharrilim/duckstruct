@@ -8,13 +8,24 @@
  *   program. Mbed TLS can't fail on these inputs; if it did, the bytes would be empty. */
 
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+
+/* The hashes themselves, for `add`: `mbedtls/md.h`'s contexts can't be kept as bytes. */
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#define MBEDTLS_ALLOW_PRIVATE_ACCESS
 
 #include "mbedtls/constant_time.h"
 #include "mbedtls/md.h"
 #include "mbedtls/platform_util.h"
+#include "mbedtls/private/sha1.h"
+#include "mbedtls/private/sha256.h"
+#include "mbedtls/private/sha512.h"
 #include "psa/crypto.h"
+#ifdef DS_SHA1DC
+#include "sha1.h"
+#endif
 
 /* The program's side (crypto.rs): a new counted block holding a copy of `data`. */
 extern void *ds_crypto_block(const char *data, int64_t length);
@@ -85,6 +96,7 @@ static void *hmac(mbedtls_md_type_t type, const char *key, const char *data) {
   return ds_crypto_block((const char *)out, size);
 }
 
+void *ds_crypto_sha1(const char *data) { return digest(MBEDTLS_MD_SHA1, data); }
 void *ds_crypto_sha256(const char *data) { return digest(MBEDTLS_MD_SHA256, data); }
 void *ds_crypto_sha512(const char *data) { return digest(MBEDTLS_MD_SHA512, data); }
 
@@ -102,6 +114,173 @@ double ds_crypto_equal(const char *a, const char *b) {
   int64_t n = length_of(a);
   if (n != length_of(b)) return 0;
   return mbedtls_ct_memcmp(a, b, (size_t)n) == 0 ? 1 : 0;
+}
+
+/* Hashing in parts. How far a hash has got is bytes too, which the program holds: `add` gives
+ * new ones, so there's nothing to close, and one can be gone on from twice. They're a
+ * `progress`, with what it doesn't use 0, so that two that have had the same data are equal. */
+enum { SHA1 = 1, SHA256 = 2, SHA512 = 3, SHA1_CHECKED = 4 };
+
+typedef struct {
+  int64_t kind;
+  union {
+    mbedtls_sha1_context sha1;
+    mbedtls_sha256_context sha256;
+    mbedtls_sha512_context sha512;
+    /* What `sha1dc` keeps from one block to the next. */
+    struct {
+      uint64_t total;
+      uint32_t ihv[5];
+      int32_t found;
+      unsigned char buffer[64];
+    } checked;
+  } as;
+} progress;
+
+static size_t progress_size(int64_t kind) {
+  progress *p = NULL;
+  size_t head = offsetof(progress, as);
+  switch (kind) {
+  case SHA1: return head + sizeof p->as.sha1;
+  case SHA256: return head + sizeof p->as.sha256;
+  case SHA512: return head + sizeof p->as.sha512;
+  default: return head + sizeof p->as.checked;
+  }
+}
+
+static void load(progress *p, const char *state) {
+  size_t n = (size_t)length_of(state);
+  memset(p, 0, sizeof *p);
+  memcpy(p, state, n < sizeof *p ? n : sizeof *p);
+}
+
+/* `buffer`, a block of `size` bytes, of which those after `total` are left from before. */
+static void clear_after(unsigned char *buffer, size_t size, uint64_t total) {
+  size_t used = (size_t)(total % size);
+  memset(buffer + used, 0, size - used);
+}
+
+static void *store(progress *p) {
+  switch (p->kind) {
+  case SHA1: clear_after(p->as.sha1.buffer, 64, p->as.sha1.total[0]); break;
+  case SHA256: clear_after(p->as.sha256.buffer, 64, p->as.sha256.total[0]); break;
+  case SHA512: clear_after(p->as.sha512.buffer, 128, p->as.sha512.total[0]); break;
+  default: clear_after(p->as.checked.buffer, 64, p->as.checked.total);
+  }
+  return ds_crypto_block((const char *)p, (int64_t)progress_size(p->kind));
+}
+
+/* A hash of nothing yet, of `kind`. */
+void *ds_crypto_start(double kind) {
+  progress p;
+  memset(&p, 0, sizeof p);
+  p.kind = (int64_t)kind;
+  switch (p.kind) {
+  case SHA1: mbedtls_sha1_starts(&p.as.sha1); break;
+  case SHA256: mbedtls_sha256_starts(&p.as.sha256, 0); break;
+  default: mbedtls_sha512_starts(&p.as.sha512, 0); break;
+  }
+  return store(&p);
+}
+
+#ifdef DS_SHA1DC
+/* Its context, from what's kept of it: the rest is worked out for each block. */
+static void checked_load(SHA1_CTX *c, const progress *p) {
+  SHA1DCInit(c);
+  SHA1DCSetSafeHash(c, 0);
+  c->total = p->as.checked.total;
+  memcpy(c->ihv, p->as.checked.ihv, sizeof c->ihv);
+  c->found_collision = p->as.checked.found;
+  memcpy(c->buffer, p->as.checked.buffer, sizeof c->buffer);
+}
+
+static void checked_store(progress *p, const SHA1_CTX *c) {
+  p->as.checked.total = c->total;
+  memcpy(p->as.checked.ihv, c->ihv, sizeof c->ihv);
+  p->as.checked.found = c->found_collision != 0;
+  memcpy(p->as.checked.buffer, c->buffer, sizeof c->buffer);
+}
+
+/* A SHA-1 of nothing yet, that looks for collision attacks. */
+void *ds_crypto_start_checked(void) {
+  progress p;
+  SHA1_CTX c;
+  memset(&p, 0, sizeof p);
+  p.kind = SHA1_CHECKED;
+  SHA1DCInit(&c);
+  memset(c.buffer, 0, sizeof c.buffer);
+  checked_store(&p, &c);
+  return store(&p);
+}
+#endif
+
+/* How far a hash that had got to `state` is with `data` after that. */
+void *ds_crypto_add(const char *state, const char *data) {
+  progress p;
+  const unsigned char *in = (const unsigned char *)data;
+  size_t n = (size_t)length_of(data);
+  load(&p, state);
+  switch (p.kind) {
+  case SHA1: mbedtls_sha1_update(&p.as.sha1, in, n); break;
+  case SHA256: mbedtls_sha256_update(&p.as.sha256, in, n); break;
+  case SHA512: mbedtls_sha512_update(&p.as.sha512, in, n); break;
+#ifdef DS_SHA1DC
+  case SHA1_CHECKED: {
+    SHA1_CTX c;
+    checked_load(&c, &p);
+    SHA1DCUpdate(&c, data, n);
+    checked_store(&p, &c);
+    break;
+  }
+#endif
+  }
+  return store(&p);
+}
+
+/* The digest of what a hash at `state` has had. */
+void *ds_crypto_end(const char *state) {
+  progress p;
+  unsigned char out[MBEDTLS_MD_MAX_SIZE];
+  int64_t size = 20;
+  load(&p, state);
+  switch (p.kind) {
+  case SHA1: mbedtls_sha1_finish(&p.as.sha1, out); break;
+  case SHA256:
+    mbedtls_sha256_finish(&p.as.sha256, out);
+    size = 32;
+    break;
+  case SHA512:
+    mbedtls_sha512_finish(&p.as.sha512, out);
+    size = 64;
+    break;
+#ifdef DS_SHA1DC
+  case SHA1_CHECKED: {
+    SHA1_CTX c;
+    checked_load(&c, &p);
+    SHA1DCFinal(out, &c);
+    break;
+  }
+#endif
+  }
+  return ds_crypto_block((const char *)out, size);
+}
+
+/* 1 when what a checked SHA-1 at `state` has had is a collision attack's, else 0: any other
+ * hash's isn't looked at. */
+double ds_crypto_attacked(const char *state) {
+#ifdef DS_SHA1DC
+  progress p;
+  load(&p, state);
+  if (p.kind == SHA1_CHECKED) {
+    unsigned char out[20];
+    SHA1_CTX c;
+    checked_load(&c, &p);
+    return SHA1DCFinal(out, &c) != 0;
+  }
+#else
+  (void)state;
+#endif
+  return 0;
 }
 
 #ifdef DS_CRYPTO

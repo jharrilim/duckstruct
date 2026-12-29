@@ -94,6 +94,6 @@ runtime is now given the body checked for the type the impl is for, and turns a 
 
 ## Later
 
-- **`sort()` on a type with `Compare`,** and `max` and `min`, which take numbers and strings today.
+- **`sort()` on a type with `Compare`,** and `max` and `min`, which take numbers, strings and bytes today.
 - **Operators on `Tensor`,** which has `add` and `mul` as methods of its own.
 - **Bitwise operators,** if a type turns up that wants them (big integers may).

@@ -112,7 +112,9 @@ backends and the checker's folding agree.
 
 ### Everything else
 
-- **`==`** compares byte by byte. `<` and friends don't apply.
+- **`==`** compares byte by byte. `<` and friends put bytes in order as `memcmp` and then the
+  lengths would, and so does `sort` (they didn't apply at first; a program that keeps paths as
+  bytes needs it).
 - **`match`**: `bytes b =>` is a type case, as `string s =>` is.
 - **`print(b)`** isn't allowed, as for arrays on LLVM: print `b.to_hex()` or
   `b.to_text_lossy()` instead. Text written from bytes is a choice the program makes.

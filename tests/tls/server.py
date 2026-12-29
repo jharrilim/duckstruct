@@ -57,7 +57,9 @@ def serve(name, talk):
             threading.Thread(target=quietly, args=(talk, connection), daemon=True).start()
 
     threading.Thread(target=accept, daemon=True).start()
-    print(name, listener.getsockname()[1], flush=True)
+    port = listener.getsockname()[1]
+    print(name, port, flush=True)
+    return port
 
 
 def quietly(talk, connection):
@@ -85,7 +87,7 @@ def tls(name, cert, answer, versions=None):
         with context.wrap_socket(raw, server_side=True, suppress_ragged_eofs=False) as connection:
             answer(connection)
 
-    serve(name, talk)
+    return serve(name, talk)
 
 
 def first_line(connection):
@@ -208,6 +210,58 @@ def echo(connection):
     connection.unwrap()
 
 
+def proxy(behind):
+    """A proxy, which goes to nothing but `behind`, the port of a TLS server, whatever a tunnel is asked
+    for. What it does goes by the tunnel's name. A request it's sent itself is answered with what
+    it was, or if it's for `asked.test`, with the tunnels asked for since the last like it."""
+    tunnels = []
+
+    def talk(connection):
+        while True:
+            data = b""
+            while not data.endswith(b"\r\n\r\n"):
+                data += exactly(connection, 1)
+            first, *headers = data.decode().strip().split("\r\n")
+            headers = dict(h.split(": ", 1) for h in headers)
+            method, target, _ = first.split(" ")
+            who = base64.b64decode(headers.get("proxy-authorization", "Basic ").split(" ")[1]).decode() or "nobody"
+            if method != "CONNECT":
+                said = "%s for %s, host %s" % (target, who, headers["host"])
+                if "asked.test" in target:
+                    said = "; ".join(tunnels) or "no tunnels"
+                    tunnels.clear()
+                connection.sendall(("HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(said), said)).encode())
+                continue
+            tunnels.append("%s for %s" % (target, who))
+            assert headers["host"] == target
+            if target.startswith("refused"):
+                connection.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                return
+            if target.startswith("members") and who != "dot:p@ss:w%rd":
+                connection.sendall(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+                return
+            if target.startswith("nonsense"):
+                connection.sendall(b"quack\r\n\r\n")
+                return
+            if target.startswith("silent"):
+                time.sleep(60)
+            connection.sendall(b"HTTP/1.1 200 Connection established\r\nVia: us\r\n\r\n"
+                               + (b"too soon" if target.startswith("early") else b""))
+            server = socket.create_connection(("127.0.0.1", behind))
+            back = threading.Thread(target=quietly, args=(lambda s: pass_on(s, connection), server), daemon=True)
+            back.start()
+            pass_on(connection, server)
+            return
+
+    return talk
+
+
+def pass_on(source, to):
+    while data := source.recv(65536):
+        to.sendall(data)
+    to.shutdown(socket.SHUT_WR)
+
+
 def not_tls(raw):
     raw.recv(1000)
     raw.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
@@ -223,6 +277,7 @@ certificate("expired", days=(-30, -1))
 certificate("future", days=(2, 30))
 certificate("unknown", by="stranger")
 certificate("weak", digest="sha1")
+certificate("tunnel", names="DNS:duck.test,DNS:members.test,DNS:early.test,IP:192.0.2.7")
 openssl("req", "-x509", "-newkey", *EC, "-nodes", "-subj", "/CN=localhost", "-days", "30",
         "-addext", "subjectAltName=DNS:localhost", "-keyout", "self.key", "-out", "self.pem")
 
@@ -372,6 +427,7 @@ def websocket(connection):
     listen_to(connection, name)
 
 
+serve("proxy", proxy(tls("behind", "tunnel", staying(numbers))))
 serve("websocket", websocket)
 tls("websocket_tls", "ec", websocket)
 serve("hangs_up", lambda raw: raw.recv(1000))

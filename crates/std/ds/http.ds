@@ -1,5 +1,5 @@
 
-use net::{ listen, listen_tls, Listener, Connection, __limit_reads, __limit_writes, __frame_body, __pipe, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered, __send_away, __sent_here }
+use net::{ listen, listen_tls, Listener, Connection, __limit_reads, __limit_writes, __frame_body, __pipe, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __start_tls, __keep, __kept, __time_left, __answered, __send_away, __sent_here }
 use thread::{ processors, shared, Shared, __thread_apart }
 use json::{ encode, stringify, Json }
 use time::{ within, now, monotonic, sleep }
@@ -8,6 +8,7 @@ use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
 use url::{ parse as parse_url, join as join_url, decode as url_decode, encode as url_encode, parse_query, Url }
 use mime::{ parse as parse_media, __token_params, MediaType }
 use compress::{ Gzip }
+use base64::{ encode as __base64_encode }
 
 // A header, or a query parameter: as sent, decoded. (The `url` module's, which the
 // prelude has: this is declared the same.)
@@ -37,7 +38,7 @@ pub struct Response { status: number, headers: [Pair], body: bytes, streams: [St
 // `id` tells it from any other.
 pub struct Streamed { from: Connection, writer: Task<number>, id: number }
 
-// What a streamed body (`stream`) is sent through, a piece at a time.
+// What a streamed body (`stream`, or a client's `upload`) is sent through, a piece at a time.
 pub struct Sender { conn: Connection }
 
 // A server-sent event (`text/event-stream`): its `data`, a line break in it sent as another
@@ -302,10 +303,14 @@ impl ResponseParts for Response {
     self.with_cookie(Cookie { name, value: "", path, domain, max_age: 0 })
 }
 
+// How much of a file `send_file` reads at once: what a pipe holds, on Linux.
+let __SENT = 65536
+
 trait Sending {
   f send(self, text: string);
   f send_bytes(self, data: bytes);
   f event(self, e: Event);
+  f send_file(self, file: File);
 }
 
 impl Sending for Sender {
@@ -314,6 +319,13 @@ impl Sending for Sender {
   f send_bytes(self, data: bytes): Task<Result<number, NetError>> = self.conn.write(data)
   // Sends a server-sent event at once.
   f event(self, e: Event): Task<Result<number, NetError>> = self.conn.write(__event_text(e).to_bytes())
+  // Sends the rest of an open file, from its cursor, a piece at a time: how many bytes.
+  f send_file(self, file: File): Task<Result<number, HttpError>> = while true |0| |sent| {
+    match __saved(file.read(__SENT).await)? {
+      Option::Some(value) => sent + __network(self.conn.write(value).await)?,
+      Option::None => break sent,
+    }
+  }
 }
 
 // A response whose body is sent over time: `write` is given a `Sender`, and each piece it
@@ -1179,6 +1191,18 @@ f __digits(s: string): number = {
 
 f __hex(c: string): number = "0123456789abcdef".index_of(c.to_lowercase())
 
+// The proxy a client's requests go through.
+pub enum Proxy {
+  // The one the environment says, if it says one: `https_proxy` or `HTTPS_PROXY` for an `https://`
+  // URL, `http_proxy` or `HTTP_PROXY` for an `http://` one, or else `all_proxy` or `ALL_PROXY`. Not
+  // for a host that `no_proxy` or `NO_PROXY` lists, nor one on this machine.
+  Environment,
+  // None.
+  Off,
+  // This one, whatever the environment says: "http://user:password@host:port".
+  At { url: string },
+}
+
 // What sends requests to servers, over TLS for an `https://` URL. A connection is kept once
 // its response is read, for the program's next request to the same place. A response is
 // given whatever its status, and a redirect is followed only if `follow_redirects` says so.
@@ -1201,6 +1225,9 @@ pub struct Client {
   // its `content-encoding` and `content-length`. A request with its own `accept-encoding` is
   // left as it is, and so are `download` and `open`, which take the body as it arrives.
   decompress: boolean = true,
+  // The proxy its requests go through: unless this says otherwise, the one the environment does, as
+  // for most programs that send requests.
+  proxy: Proxy = Proxy::Environment,
 }
 
 // A response whose body is read as it arrives (`Client.open`): through its methods, which
@@ -1272,8 +1299,9 @@ f __field(r: Reading, line: string): Reading = {
 f __open_stream(client: Client, method: string, url: string, body: bytes, content_type: string): Task<Result<ResponseStream, HttpError>> = {
   let whole = __whole(client.base, url)
   let to = __parse_url(whole)?
-  let sent = __request_bytes(client.headers, method, to, body, content_type)?
-  let conn = __open(to, client.timeout).await?
+  let way = __way(client.proxy, to)?
+  let sent = __request_bytes(__with_all(client.headers, way.headers), method, way.to, body, content_type)?
+  let conn = __open_way(way, client.timeout).await?
   match __stream_answer(conn, method, whole, sent).await {
     Result::Ok(value) => value,
     Result::Err(error) => {
@@ -1287,6 +1315,14 @@ f __open_stream(client: Client, method: string, url: string, body: bytes, conten
 f __stream_answer(conn: Connection, method: string, url: string, sent: bytes): Task<Result<ResponseStream, HttpError>> = {
   // Even if it couldn't all be sent: a server may answer without reading it all.
   let wrote = conn.write(sent).await
+  let stream = __answer_stream(conn, method, url).await?
+  let _ = __limit_writes(conn, 0)
+  stream
+}
+
+// Reads the status and headers of the response to a `method` request, whose body is then read as it
+// comes, however long that takes.
+f __answer_stream(conn: Connection, method: string, url: string): Task<Result<ResponseStream, HttpError>> = {
   let answer = __read_answer(conn, url).await?
   let chunked = match __lookup(answer.headers, "transfer-encoding", true) {
     Option::Some(value) => value.to_lowercase().ends_with("chunked"),
@@ -1307,8 +1343,124 @@ f __stream_answer(conn: Connection, method: string, url: string, sent: bytes): T
     else if length >= 0 { __frame_body(conn, length) }
     else { 0 }
   let _ = __limit_reads(conn, 0)
-  let _ = __limit_writes(conn, 0)
   ResponseStream { status: answer.status, headers: answer.headers, url, conn }
+}
+
+f __upload(client: Client, method: string, url: string, write: f(Sender), length: number, content_type: string): Task<Result<ResponseStream, HttpError>> = {
+  let whole = __whole(client.base, url)
+  let to = __parse_url(whole)?
+  let way = __way(client.proxy, to)?
+  let sized = if length < 0 { "transfer-encoding: chunked\r\n" } else { "content-length: " + ((length as f64) as i64) + "\r\n" }
+  let head = __request_head(__with_all(client.headers, way.headers), method, way.to, sized, content_type)?
+  let conn = __open_way(way, client.timeout).await?
+  match __sent_as_made(conn, client.timeout, method, whole, head, write, length).await {
+    Result::Ok(value) => value,
+    Result::Err(error) => {
+      let _ = conn.close()
+      Result::Err(error)?
+    },
+  }
+}
+
+// Sends a request's `head`, and then its body as it's made, while waiting for the answer.
+f __sent_as_made(conn: Connection, timeout: number, method: string, url: string, head: bytes, write: f(Sender), length: number): Task<Result<ResponseStream, HttpError>> = {
+  // From here on it's as slow as it's made, and as the server takes it.
+  let _ = __limit_reads(conn, 0)
+  let _ = __limit_writes(conn, timeout)
+  let wrote = conn.write(head).await
+  let ends = __pipe()
+  if ends.id == 0 { Result::Err(HttpError::Network { error: NetError::Failed { address: conn.peer(), code: "EMFILE" } })? }
+  else {
+    let writer = __made(write, ends.to)
+    let sending = __send_made(ends.from, conn, writer, length, timeout)
+    match __answer_stream(conn, method, url).await {
+      Result::Ok(value) => {
+        // It has said no: the rest is of no use to it. (If it's all been sent, there's none to stop.)
+        let _ = if value.status >= 300 { __stop_making(ends.from, writer).await } else { 0 }
+        value
+      },
+      Result::Err(error) => {
+        // What went wrong with the body is why there was none.
+        match sending.await {
+          Option::Some(value) => Result::Err(value)?,
+          Option::None => Result::Err(error)?,
+        }
+      },
+    }
+  }
+}
+
+// `write`'s body, into the pipe `to`, which is closed when it's done or cancelled: "", or why it failed.
+f __made(write: f(Sender), to: Connection): Task<string> = with let pipe = to {
+  __why_not(write(Sender { conn: pipe }).await)
+}
+
+f __why_not(r): string = match r {
+  Result::Err(error) => error.message(),
+  _ => "",
+}
+
+// What's read from `from` to its end, sent on `conn` as a body of `length` bytes, or chunked, and then the
+// time the answer has starts. When it isn't a whole body, or the server took none of it for too long,
+// `conn` is closed instead, so that the server can't take it for one, and that's why. That the
+// server has gone isn't: it may have said something first.
+f __send_made(from: Connection, conn: Connection, writer: Task<string>, length: number, timeout: number): Task<Option<HttpError>> = with let pipe = from {
+  let sent = while true |Result::Ok(0)| |sent| {
+    let before = match sent { Result::Ok(value) => value, Result::Err(error) => 0 }
+    match pipe.read().await {
+      Result::Ok(Option::Some(value)) => {
+        let now = before + value.length()
+        if length >= 0 && now > length { break Result::Ok(now) }
+        else {
+          match (if length < 0 { __send_chunk(conn, value) } else { conn.write(value) }).await {
+            Result::Ok(n) => Result::Ok(now),
+            Result::Err(error) => break Result::Err(error),
+          }
+        }
+      },
+      Result::Ok(Option::None) => break Result::Ok(before),
+      Result::Err(error) => break Result::Err(error),
+    }
+  }
+  match sent {
+    Result::Err(NetError::TimedOut { address }) => __cut_off(conn, HttpError::Network { error: NetError::TimedOut { address } }),
+    Result::Err(error) => __answer_in(conn, timeout),
+    Result::Ok(value) => {
+      let problem = if length >= 0 && value > length { "the body is more than the ${length} bytes it was said to be" }
+        else {
+          let why = writer.await
+          if why == "" && length >= 0 && value < length { "the body is ${value} bytes, not the ${length} it was said to be" } else { why }
+        }
+      if problem != "" { __cut_off(conn, HttpError::InvalidRequest { problem }) }
+      else {
+        let _ = if length < 0 { conn.write("0\r\n\r\n".to_bytes()).await } else { Result::Ok(0) }
+        __answer_in(conn, timeout)
+      }
+    },
+  }
+}
+
+f __answer_in(conn: Connection, timeout: number): Option<HttpError> = {
+  let _ = __limit_reads(conn, timeout)
+  Option::None
+}
+
+f __cut_off(conn: Connection, error: HttpError): Option<HttpError> = {
+  let _ = conn.close()
+  Option::Some(error)
+}
+
+// Ends the sending of a body, which its pipe's end is for, and cancels what's making it, by losing a
+// race to a task that ends on the next turn.
+f __stop_making(from: Connection, writer: Task<string>): Task<number> = {
+  let _ = from.close()
+  let _ = race([__no_problem(), writer]).await
+  0
+}
+
+f __no_problem(): Task<string> = {
+  sleep(0).await
+  ""
 }
 
 // What `get` and `delete` send when they aren't given a body.
@@ -1325,15 +1477,16 @@ trait Requests {
   f request(self, method: string, url: string, body: bytes = b"", content_type: string = "");
   f download(self, url: string, path: string);
   f open(self, method: string, url: string, body: bytes = b"", content_type: string = "");
+  f upload(self, method: string, url: string, write: f(Sender), length: number = -1, content_type: string = "");
 }
 
 impl Requests for Client {
   // The client sending one more header.
   f with_header(self, name: string, value: string): Client =
-    Client { base: self.base, headers: self.headers.push(Pair { name, value }), timeout: self.timeout, max_body: self.max_body, follow_redirects: self.follow_redirects }
+    Client { ...self, headers: self.headers.push(Pair { name, value }) }
   // The client sending this header in place of any of that name.
   f set_header(self, name: string, value: string): Client =
-    Client { base: self.base, headers: __replaced(self.headers, name, value), timeout: self.timeout, max_body: self.max_body, follow_redirects: self.follow_redirects }
+    Client { ...self, headers: __replaced(self.headers, name, value) }
   f get(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "GET", url, body)
   f delete(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "DELETE", url, body)
   // `body` is sent as JSON.
@@ -1357,6 +1510,14 @@ impl Requests for Client {
   // done (`with let` does).
   f open(self, method: string, url: string, body: bytes, content_type: string): Task<Result<ResponseStream, HttpError>> =
     __open_stream(self, method, url, body, content_type)
+  // `open`, with a body that `write` sends a piece at a time, so it's never held whole: `length`
+  // bytes, or when that's below 0, chunked. If `write` gives an `Err`, or sends more or less than
+  // `length`, the request is cut off where it is and that's the error. A server can answer before it
+  // has had all of it: a 2xx is given while the rest is sent, and for any other `write` is cancelled.
+  // `timeout` is for connecting, then for how long the server may take none of the body, then for its
+  // answer.
+  f upload(self, method: string, url: string, write: f(Sender), length: number, content_type: string): Task<Result<ResponseStream, HttpError>> =
+    __upload(self, method, url, write, length, content_type)
 }
 
 f __maybe_with(client: Client, method: string, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> =
@@ -1365,10 +1526,20 @@ f __maybe_with(client: Client, method: string, url: string, body: Json | NoBody)
     Json json => __request(client, method, url, stringify(json).to_bytes(), "application/json"),
   }
 
+// A proxy: where it is, what lets the program use it (a `proxy-authorization` header's value, or
+// ""), and it as errors write it, without its password.
+struct Through { address: string, credentials: string, shown: string }
+
 // Where a request goes: an `http://` or `https://` URL taken apart, `host` with its port if
 // it has one, `address` always with one. (A struct goes above what reads its fields, as
 // `__open` does.)
 struct Endpoint { secure: boolean, host: string, address: string, target: string }
+
+// How a request gets there. Through a proxy, one for an `http://` URL is sent to the proxy itself
+// (`to` is where that is), with the whole URL; and one for an `https://` URL through a tunnel, which the proxy
+// makes to `to` and can't see into. `headers` are what to send besides the request's own. Another request
+// can go on the same connection if its `key` is the same.
+struct Way { to: Endpoint, headers: [Pair], tunnel: Option<Through>, key: string }
 
 // A request: the first, or one a redirect leads to. `count` is how many redirects led to it.
 struct Hop { method: string, url: string, body: bytes, content_type: string, headers: [Pair], count: number }
@@ -1444,12 +1615,13 @@ f __send_as_is(client: Client, hop: Hop, headers: [Pair], timeout: number, file:
   let method = hop.method
   let whole = hop.url
   let to = __parse_url(whole)?
-  let sent = __request_bytes(headers, method, to, hop.body, hop.content_type)?
-  match __kept(to.address, to.secure, timeout) {
-    Option::None => __on_new(client, method, whole, to, sent, timeout, file).await?,
+  let way = __way(client.proxy, to)?
+  let sent = __request_bytes(__with_all(headers, way.headers), method, way.to, hop.body, hop.content_type)?
+  match __kept(way.key, to.secure, timeout) {
+    Option::None => __on_new(client, method, whole, way, sent, timeout, file).await?,
     Option::Some(value) => {
       let first = with let conn = value {
-        let got = __exchange(conn, client, method, whole, sent, file).await
+        let got = __exchange(conn, client, method, whole, way.key, sent, file).await
         // The server may close a connection it has heard nothing on just as a request is sent.
         // One that's safe to send twice is then sent again; the server may have acted on any
         // other, so only the program can say.
@@ -1460,7 +1632,7 @@ f __send_as_is(client: Client, hop: Hop, headers: [Pair], timeout: number, file:
         }
         { got, again: closed && __repeatable(method), left: __time_left(conn) }
       }
-      if first.again { __on_new(client, method, whole, to, sent, first.left, file).await? } else { first.got? }
+      if first.again { __on_new(client, method, whole, way, sent, first.left, file).await? } else { first.got? }
     },
   }
 }
@@ -1543,26 +1715,218 @@ f __repeatable(method: string): boolean =
   method == "GET" || method == "HEAD" || method == "PUT" || method == "DELETE" || method == "OPTIONS" || method == "TRACE"
 
 // The exchange on a new connection, all of it in `timeout` milliseconds.
-f __on_new(client: Client, method: string, url: string, to: Endpoint, sent: bytes, timeout: number, file: string): Task<Result<Response, HttpError>> =
-  with let conn = __open(to, timeout).await? { __exchange(conn, client, method, url, sent, file).await? }
+f __on_new(client: Client, method: string, url: string, way: Way, sent: bytes, timeout: number, file: string): Task<Result<Response, HttpError>> =
+  with let conn = __open_way(way, timeout).await? { __exchange(conn, client, method, url, way.key, sent, file).await? }
 
 pub f __open(to: Endpoint, timeout: number): Task<Result<Connection, HttpError>> =
   if to.secure { __network(__connect_tls_within(to.address, timeout).await) }
   else { __network(__connect_within(to.address, timeout).await) }
 
+f __with_all(headers: [Pair], more: [Pair]): [Pair] = for h in more |headers| |all| all.push(h)
+
+f __way(proxy: Proxy, to: Endpoint): Result<Way, HttpError> = {
+  match __proxy_for(proxy, to)? {
+    Option::None => Way { to, headers: [], tunnel: Option::None, key: to.address },
+    Option::Some(through) => {
+      // Someone else's credentials don't get another's connection.
+      let key = to.address + " through " + through.address + " " + through.credentials
+      if to.secure { Way { to, headers: [], tunnel: Option::Some(through), key } }
+      else {
+        Way {
+          to: Endpoint { secure: false, host: to.host, address: through.address, target: "http://" + to.host + to.target },
+          headers: if through.credentials == "" { [] } else { [Pair { name: "proxy-authorization", value: through.credentials }] },
+          tunnel: Option::None,
+          key: through.address,
+        }
+      }
+    },
+  }
+}
+
+f __proxy_for(proxy: Proxy, to: Endpoint): Result<Option<Through>, HttpError> = match proxy {
+  Proxy::Off => Option::None,
+  Proxy::At { url } => Option::Some(__through(url)?),
+  Proxy::Environment => {
+    let url = __environment_proxy(to)
+    if url == "" { Option::None } else { Option::Some(__through(url)?) }
+  },
+}
+
+// A proxy's URL taken apart. Without a scheme it's `http://`, as other programs have it. Any other
+// (`socks5://`, `https://`) is an error rather than passed over: the request would go straight to
+// the server, which whoever set a proxy may not want.
+f __through(url: string): Result<Through, HttpError> = {
+  let whole = if url.contains("://") { url } else { "http://" + url }
+  let u = match parse_url(whole) {
+    Result::Ok(value) => value,
+    // (Not what it is, which may have a password.)
+    Result::Err(error) => Result::Err(HttpError::Proxy { proxy: "given", problem: "its URL has " + error.reason })?,
+  }
+  let port = match u.port { Option::Some(value) => ":" + value, Option::None => ":80" }
+  let shown = u.scheme + "://" + u.host + (match u.port { Option::Some(value) => ":" + value, Option::None => "" })
+  if u.scheme != "http" { Result::Err(HttpError::Proxy { proxy: shown, problem: "only `http://` proxies can be used" })? }
+  else if u.host == "" { Result::Err(HttpError::Proxy { proxy: "given", problem: "its URL has no host" })? }
+  else {
+    let credentials = if u.user == "" && u.password == "" { "" } else { "Basic " + __base64_encode(u.user + ":" + u.password) }
+    Through { address: u.host + port, credentials, shown }
+  }
+}
+
+// The environment variable `name`, in lowercase or else in uppercase, or "".
+f __either_case(name: string): string = {
+  let lower = __env_get(name)
+  if lower != "" { lower } else { __env_get(name.to_uppercase()) }
+}
+
+// The proxy the environment says for a request to `to`, or "" for none.
+f __environment_proxy(to: Endpoint): string = {
+  // A program a web server starts for a request (CGI) has the request's headers as `HTTP_...`, so
+  // there `HTTP_PROXY` is what a `Proxy:` header said, which anyone can send ("httpoxy").
+  let own = if to.secure { __either_case("https_proxy") }
+    else if __env_get("REQUEST_METHOD") != "" { __env_get("http_proxy") }
+    else { __either_case("http_proxy") }
+  let url = if own != "" { own } else { __either_case("all_proxy") }
+  if url == "" || __goes_direct(to.address, __either_case("no_proxy")) { "" } else { url }
+}
+
+// Whether a request to `address`, a host and port, goes to it whatever proxy the environment says:
+// one on this machine, which a proxy would take for its own, or one that `listed`, as `NO_PROXY`
+// lists them, has.
+f __goes_direct(address: string, listed: string): boolean = {
+  let colon = address.length() - address.split("").reverse().join("").index_of(":") - 1
+  let port = address.slice(colon + 1)
+  let host = __bare(address.slice(0, colon))
+  let ip = __ip(host)
+  let here = host == "localhost" || host.ends_with(".localhost")
+    || (ip.length() == 4 && ip[0] == 127)
+    || ip == __ip("::1")
+  here || listed.replace(",", " ").split(" ").any(f(entry) = entry != "" && __lists(entry.to_lowercase(), host, port, ip))
+}
+
+// A host in lowercase, without an IPv6 address's brackets, or a dot that ends its name.
+f __bare(host: string): string = {
+  let inside = if host.starts_with("[") && host.ends_with("]") { host.slice(1, host.length() - 1) } else { host }
+  let whole = if inside.ends_with(".") { inside.slice(0, inside.length() - 1) } else { inside }
+  whole.to_lowercase()
+}
+
+// Whether an entry of `NO_PROXY` is for `host` at `port`: `*`, for all; an IP address, or a range of
+// them (`10.0.0.0/8`); or a name, which is for those under it too, with a `.` or `*.` before it or
+// not. A name or an address can have a port after it, and is then for that alone.
+f __lists(entry: string, host: string, port: string, ip: bytes): boolean = {
+  let slash = entry.index_of("/")
+  let whole = __ip(__bare(entry))
+  if entry == "*" { true }
+  else if slash > 0 {
+    let range = __ip(__bare(entry.slice(0, slash)))
+    let bits = __digits(entry.slice(slash + 1))
+    range.length() > 0 && range.length() == ip.length() && bits >= 0 && bits <= ip.length() * 8 && __same_start(range, ip, bits as i32)
+  }
+  else if whole.length() > 0 { whole == ip }
+  else {
+    let colon = entry.index_of(":")
+    let after = entry.index_of("]:")
+    let at = if entry.starts_with("[") { if after > 0 { after + 1 } else { -1 } } else { colon }
+    let name = __bare(if at < 0 { entry } else { entry.slice(0, at) })
+    let for_port = at < 0 || entry.slice(at + 1) == port
+    let own = if name.starts_with("*.") { name.slice(2) } else if name.starts_with(".") { name.slice(1) } else { name }
+    let address = __ip(name)
+    for_port && if address.length() > 0 { address == ip } else { own != "" && (host == own || host.ends_with("." + own)) }
+  }
+}
+
+// Whether the first `bits` bits of two addresses are the same.
+f __same_start(a: bytes, b: bytes, bits: i32): boolean = {
+  let whole = bits / 8
+  let drop = 8 - bits % 8
+  a.slice(0, whole) == b.slice(0, whole) && (drop == 8 || ((a[whole] as i32) >> drop) == ((b[whole] as i32) >> drop))
+}
+
+// The bytes of an IP address, 4 or 16, or none when `text` isn't one.
+f __ip(text: string): bytes = {
+  if !text.contains(":") { __ipv4(text) }
+  else {
+    let halves = text.split("::")
+    let first = __groups(halves[0])
+    if halves.length() == 1 { if first.length() == 16 { first } else { b"" } }
+    else {
+      let last = __groups(halves[1])
+      let between = 16 - first.length() - last.length()
+      if halves.length() > 2 || between < 2 { b"" } else { first + (for _ in 0..between { 0u8 }).to_bytes() + last }
+    }
+  }
+}
+
+f __ipv4(text: string): bytes = {
+  let parts = text.split(".")
+  if parts.length() != 4 { b"" }
+  else {
+    for p in parts |b""| |all| {
+      let n = if p.length() > 3 { -1 } else { __digits(p) }
+      if n < 0 || n > 255 { break b"" } else { all + [n as u8].to_bytes() }
+    }
+  }
+}
+
+// The bytes that part of an IPv6 address says: too many for one, if it doesn't parse.
+f __groups(text: string): bytes =
+  if text == "" { b"" }
+  else {
+    for group in text.split(":") |b""| |all| {
+      let n = if group.length() > 4 { -1 } else { __hex_digits(group) as f64 }
+      let v4 = if group.contains(".") { __ipv4(group) } else { b"" }
+      if v4.length() > 0 { all + v4 }
+      else if n < 0 { break (for _ in 0..17 { 0u8 }).to_bytes() }
+      else { all + [(n / 256.0) as u8, (n % 256.0) as u8].to_bytes() }
+    }
+  }
+
+f __open_way(way: Way, timeout: number): Task<Result<Connection, HttpError>> = match way.tunnel {
+  Option::None => __open(way.to, timeout),
+  Option::Some(through) => __tunnel(through, way.to, timeout),
+}
+
+// A connection to `to`, over TLS, through a tunnel that the proxy makes when it's asked to
+// (`CONNECT`). It's all within `timeout`.
+f __tunnel(through: Through, to: Endpoint, timeout: number): Task<Result<Connection, HttpError>> = {
+  let conn = __network(__connect_within(through.address, timeout).await)?
+  match __ask_tunnel(conn, through, to).await {
+    Result::Ok(value) => __network(__start_tls(conn, to.address).await)?,
+    Result::Err(error) => {
+      let _ = conn.close()
+      Result::Err(error)?
+    },
+  }
+}
+
+f __ask_tunnel(conn: Connection, through: Through, to: Endpoint): Task<Result<number, HttpError>> = {
+  let credentials = if through.credentials == "" { "" } else { "proxy-authorization: " + through.credentials + "\r\n" }
+  let _ = __network(conn.write_text("CONNECT " + to.address + " HTTP/1.1\r\nhost: " + to.address + "\r\n" + credentials + "\r\n").await)?
+  let status = match __read_one_answer(conn, through.shown).await {
+    Result::Ok(value) => value.status,
+    Result::Err(HttpError::BadResponse { url, problem }) => Result::Err(HttpError::Proxy { proxy: through.shown, problem: "its answer can't be read: " + problem })?,
+    Result::Err(error) => Result::Err(error)?,
+  }
+  if status >= 200 && status < 300 { status }
+  else {
+    let reason = if status == 407 { ", as it wants another user or password" } else { "" }
+    Result::Err(HttpError::Proxy { proxy: through.shown, problem: "it answered ${status} to a tunnel to " + to.address + reason })?
+  }
+}
+
 // A response, and whether the connection it came on can take another request.
 struct Exchanged { response: Response, reusable: boolean }
 
 // Sends a request on `conn`, and reads its response. If `conn` can take another request it's
-// given up for that, so closing it after does nothing.
-f __exchange(conn: Connection, client: Client, method: string, url: string, sent: bytes, file: string): Task<Result<Response, HttpError>> = {
+// given up for that, as one for `key`, so closing it after does nothing.
+f __exchange(conn: Connection, client: Client, method: string, url: string, key: string, sent: bytes, file: string): Task<Result<Response, HttpError>> = {
   let wrote = __network(conn.write(sent).await)
   // Even if it couldn't all be sent: a server may answer, and close, without reading it all.
   let got = __read_response(conn, url, method == "HEAD", client.max_body, file).await
   match got {
     Result::Ok(value) => {
       let sent_all = match wrote { Result::Ok(n) => true, Result::Err(error) => false }
-      let _ = if value.reusable && sent_all { __keep(conn) } else { 0 }
+      let _ = if value.reusable && sent_all { __keep(conn, key) } else { 0 }
       value.response
     },
     Result::Err(error) => {
@@ -1641,6 +2005,14 @@ f __frames(h: Pair): boolean = {
 // The request as written. How the message is framed is the client's own business, so
 // headers that say so are left out; the rest of `headers` win over what it would send.
 f __request_bytes(headers: [Pair], method: string, to: Endpoint, body: bytes, content_type: string): Result<bytes, HttpError> = {
+  let takes_body = method == "POST" || method == "PUT" || method == "PATCH"
+  let sized = if takes_body || body.length() > 0 { "content-length: " + body.length() + "\r\n" } else { "" }
+  __request_head(headers, method, to, sized, content_type)? + body
+}
+
+// The request as written, to where its body starts. `sized` is the header that says how its body is
+// sent, or "" when it has none.
+f __request_head(headers: [Pair], method: string, to: Endpoint, sized: string, content_type: string): Result<bytes, HttpError> = {
   match __unsendable(headers) {
     Option::Some(value) => Result::Err(HttpError::InvalidRequest { problem: "can't send the header `" + value.name + "`: it has a line break, or a name that isn't one" }),
     Option::None => {
@@ -1655,9 +2027,7 @@ f __request_bytes(headers: [Pair], method: string, to: Endpoint, body: bytes, co
           if __frames(h) { acc } else { acc + h.name + ": " + h.value + "\r\n" }
         }
         let typed = if content_type == "" || __has(headers, "content-type") { own } else { own + "content-type: " + content_type + "\r\n" }
-        let takes_body = method == "POST" || method == "PUT" || method == "PATCH"
-        let sized = if takes_body || body.length() > 0 { typed + "content-length: " + body.length() + "\r\n" } else { typed }
-        Result::Ok((sized + "\r\n").to_bytes() + body)
+        Result::Ok((typed + sized + "\r\n").to_bytes())
       }
     },
   }

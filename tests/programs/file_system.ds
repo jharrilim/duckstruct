@@ -12,6 +12,7 @@ f message(r) = match r {
 f kind(i: Info): string = match i.kind {
   FileKind::File => "file",
   FileKind::Folder => "folder",
+  FileKind::Link => "link",
   FileKind::Other => "other",
 }
 // A folder's size, and the mode of what the test didn't give one, depend on the system.

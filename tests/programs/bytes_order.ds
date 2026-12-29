@@ -1,0 +1,63 @@
+// The order of bytes: byte by byte, unsigned, and one that runs out first is less. On values
+// known while compiling (k 0, folded) and only when running (k 1): both give the same.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+f pick(known: bytes): bytes = if z == 0 { known } else { b"zz" }
+
+f show(xs: [bytes]): string = (for x in xs { x.to_hex() }).join(" ")
+f signs(a: bytes, b: bytes): string = "${a < b} ${a <= b} ${a > b} ${a >= b}"
+
+print("operators")
+print([b"a" < b"b", b"a" <= b"a", b"b" > b"ab", b"" >= b"a"])
+print(signs(pick(b"a"), pick(b"b")))
+print(signs(pick(b"b"), pick(b"a")))
+print(signs(pick(b"ab"), pick(b"ab")))
+// A prefix is less, and nothing is less than anything.
+print(signs(pick(b"ab"), pick(b"abc")))
+print(signs(pick(b""), pick(b"\x00")))
+print(signs(pick(b""), pick(b"")))
+// Unsigned, and a 0 is a byte like any other.
+print(signs(pick(b"\x7f"), pick(b"\x80")))
+print(signs(pick(b"\xff"), pick(b"\x00\x01")))
+print(signs(pick(b"a\x00b"), pick(b"a\x00c")))
+print(signs(pick(b"a\x00"), pick(b"a")))
+// By numbers, not by how they're written: 9 is less than 10.
+print(signs(pick(b"\x09"), pick(b"\x0a")))
+
+print("sorts")
+let known = [b"b", b"\xff", b"", b"ab", b"\x00", b"a", b"\x80", b"abc", b"a"]
+let made = for x in known { pick(x) }
+print(show(known.sort()))
+print(show(made.sort()))
+print(show(made.sort(descending=true)))
+print(show(made.sort_by(f(x) = x)))
+print(show(made.sort_by(f(x) = x, descending=true)))
+print(show([pick(b"b"), pick(b"a")].sort()))
+
+print("more than sixteen, against the order of their text")
+let words = for i in 0..200 { "${(i * 7919) % 1009}" }
+let sorted = (for w in words { w.to_bytes() }).sort()
+print((for b in sorted { b.to_text_lossy() }) == words.sort())
+
+print("keys with parts")
+struct Entry { path: bytes, stage: i32 }
+let entries = [
+  Entry { path: pick(b"b"), stage: 2 }, Entry { path: pick(b"a/b"), stage: 0 },
+  Entry { path: pick(b"b"), stage: 1 }, Entry { path: pick(b"a"), stage: 3 },
+  Entry { path: pick(b"a\xe9"), stage: 0 },
+]
+f listed(es: [Entry]): string = (for e in es { "${e.path.to_hex()}:${e.stage}" }).join(" ")
+print(listed(entries.sort_by(f(e) = (e.path, e.stage))))
+print(listed(entries.sort_by(f(e) = (e.stage, e.path), descending=true)))
+print(listed(entries.sort_by(f(e) = [e.path])))
+f rows(xs: [[bytes]]): string = (for x in xs { "[${show(x)}]" }).join(" ")
+print(rows([[pick(b"b")], [pick(b"a"), pick(b"b")], [], [pick(b"a")], [pick(b""), pick(b"z")]].sort()))
+print(rows([[b"b"], [b"a", b"b"], [], [b"a"], [b"", b"z"]].sort()))
+
+print("least and greatest")
+f key(x: Option<Entry>): string = match x { Option::Some(value) => value.path.to_hex(), Option::None => "none" }
+print([key(entries.min_by(f(e) = e.path)), key(entries.max_by(f(e) = e.path))])
+
+print("a type parameter that asks for an order")
+f least<T: Compare>(a: T, b: T): T = if b < a { b } else { a }
+print("${least(pick(b"b"), pick(b"a")).to_hex()} ${least("b", "a")} ${least(2, 1)}")

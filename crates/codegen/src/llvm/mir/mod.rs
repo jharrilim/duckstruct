@@ -483,6 +483,7 @@ impl Block {
 pub(crate) enum NetOp {
   Connect,
   ConnectTls,
+  StartTls,
   /// Connects to, or listens on, a Unix socket's path.
   ConnectUnix,
   ListenUnix,
@@ -574,9 +575,10 @@ impl NetOp {
     }
   }
 
-  pub(crate) const ALL: [NetOp; 51] = [
+  pub(crate) const ALL: [NetOp; 52] = [
     NetOp::Connect,
     NetOp::ConnectTls,
+    NetOp::StartTls,
     NetOp::ConnectUnix,
     NetOp::ListenUnix,
     NetOp::WriteFds,
@@ -666,6 +668,7 @@ impl NetOp {
     match self {
       NetOp::Connect => "connect",
       NetOp::ConnectTls => "connect_tls",
+      NetOp::StartTls => "start_tls",
       NetOp::ConnectUnix => "connect_unix",
       NetOp::ListenUnix => "listen_unix",
       NetOp::WriteFds => "write_fds",
@@ -722,6 +725,7 @@ impl NetOp {
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
       NetOp::Connect | NetOp::ConnectTls => &[Kind::Str, Kind::Str, Kind::Number],
+      NetOp::StartTls => &[Kind::Number, Kind::Str],
       NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
       NetOp::Lookup | NetOp::Log | NetOp::WsAnswer => &[Kind::Str],
       NetOp::Accept
@@ -756,7 +760,7 @@ impl NetOp {
         Kind::Number,
       ],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
-      NetOp::Fs => &[Kind::Number, Kind::Str, Kind::Str, Kind::Bytes],
+      NetOp::Fs => &[Kind::Number, Kind::Bytes, Kind::Bytes, Kind::Bytes],
       NetOp::Hid => &[Kind::Number, Kind::Number, Kind::Str, Kind::Bytes],
       NetOp::HidNow => &[Kind::Number, Kind::Number, Kind::Bytes],
       NetOp::Usb => &[
@@ -1336,15 +1340,19 @@ impl AudioOp {
 pub(crate) enum CompressOp {
   Deflate,
   Inflate,
+  InflateAt,
+  Used,
   Failure,
   Crc32,
   Adler32,
 }
 
 impl CompressOp {
-  pub(crate) const ALL: [CompressOp; 5] = [
+  pub(crate) const ALL: [CompressOp; 7] = [
     CompressOp::Deflate,
     CompressOp::Inflate,
+    CompressOp::InflateAt,
+    CompressOp::Used,
     CompressOp::Failure,
     CompressOp::Crc32,
     CompressOp::Adler32,
@@ -1362,6 +1370,8 @@ impl CompressOp {
     match self {
       CompressOp::Deflate => "deflate",
       CompressOp::Inflate => "inflate",
+      CompressOp::InflateAt => "inflate_at",
+      CompressOp::Used => "used",
       CompressOp::Failure => "failure",
       CompressOp::Crc32 => "crc32",
       CompressOp::Adler32 => "adler32",
@@ -1369,12 +1379,14 @@ impl CompressOp {
   }
 
   /// What it takes: the data, then for `deflate` the level and format, and for `inflate`
-  /// the format and the most bytes it may give (none when below 0).
+  /// the format and the most bytes it may give (none when below 0); `inflate_at` takes where
+  /// to start before those.
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
       CompressOp::Deflate => &[Kind::Bytes, Kind::Number, Kind::Number],
       CompressOp::Inflate => &[Kind::Bytes, Kind::Number, Kind::Number],
-      CompressOp::Failure => &[],
+      CompressOp::InflateAt => &[Kind::Bytes, Kind::Number, Kind::Number, Kind::Number],
+      CompressOp::Failure | CompressOp::Used => &[],
       CompressOp::Crc32 | CompressOp::Adler32 => &[Kind::Bytes],
     }
   }
@@ -1382,9 +1394,9 @@ impl CompressOp {
   /// What it gives.
   pub(crate) fn gives(self) -> Kind {
     match self {
-      CompressOp::Deflate | CompressOp::Inflate => Kind::Bytes,
+      CompressOp::Deflate | CompressOp::Inflate | CompressOp::InflateAt => Kind::Bytes,
       CompressOp::Failure => Kind::Str,
-      CompressOp::Crc32 | CompressOp::Adler32 => Kind::Number,
+      CompressOp::Crc32 | CompressOp::Adler32 | CompressOp::Used => Kind::Number,
     }
   }
 }
@@ -1531,15 +1543,27 @@ pub(crate) enum CryptoOp {
   HmacSha256,
   HmacSha512,
   Equal,
+  Sha1,
+  Start,
+  StartChecked,
+  Add,
+  End,
+  Attacked,
 }
 
 impl CryptoOp {
-  pub(crate) const ALL: [CryptoOp; 5] = [
+  pub(crate) const ALL: [CryptoOp; 11] = [
     CryptoOp::Sha256,
     CryptoOp::Sha512,
     CryptoOp::HmacSha256,
     CryptoOp::HmacSha512,
     CryptoOp::Equal,
+    CryptoOp::Sha1,
+    CryptoOp::Start,
+    CryptoOp::StartChecked,
+    CryptoOp::Add,
+    CryptoOp::End,
+    CryptoOp::Attacked,
   ];
 
   /// The leaf `name` is (`__crypto_sha256` is `Sha256`).
@@ -1556,21 +1580,33 @@ impl CryptoOp {
       CryptoOp::HmacSha256 => "hmac_sha256",
       CryptoOp::HmacSha512 => "hmac_sha512",
       CryptoOp::Equal => "equal",
+      CryptoOp::Sha1 => "sha1",
+      CryptoOp::Start => "start",
+      CryptoOp::StartChecked => "start_checked",
+      CryptoOp::Add => "add",
+      CryptoOp::End => "end",
+      CryptoOp::Attacked => "attacked",
     }
   }
 
   /// What it takes.
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
-      CryptoOp::Sha256 | CryptoOp::Sha512 => &[Kind::Bytes],
-      CryptoOp::HmacSha256 | CryptoOp::HmacSha512 | CryptoOp::Equal => &[Kind::Bytes, Kind::Bytes],
+      CryptoOp::Sha1 | CryptoOp::Sha256 | CryptoOp::Sha512 | CryptoOp::End | CryptoOp::Attacked => {
+        &[Kind::Bytes]
+      }
+      CryptoOp::HmacSha256 | CryptoOp::HmacSha512 | CryptoOp::Equal | CryptoOp::Add => {
+        &[Kind::Bytes, Kind::Bytes]
+      }
+      CryptoOp::Start => &[Kind::Number],
+      CryptoOp::StartChecked => &[],
     }
   }
 
-  /// What it gives: bytes, or for `equal` 1 or 0.
+  /// What it gives: bytes, or for `equal` and `attacked` 1 or 0.
   pub(crate) fn gives(self) -> Kind {
     match self {
-      CryptoOp::Equal => Kind::Number,
+      CryptoOp::Equal | CryptoOp::Attacked => Kind::Number,
       _ => Kind::Bytes,
     }
   }

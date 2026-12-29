@@ -572,7 +572,7 @@ Returns the elements, smallest first.
 
 With `descending=true`, the largest is first.
 
-The elements are numbers or strings, or tuples or arrays of them, compared by the rules in
+The elements are numbers, strings or [bytes](../bytes/), or tuples or arrays of them, compared by the rules in
 [Ordering](#ordering). To sort other values, use [`sort_by`](#sort_by).
 
 ```duckstruct
@@ -590,7 +590,7 @@ Returns the elements in the order of their keys.
 
 The keys are `key(x)`, smallest first, or largest first with `descending=true`.
 
-A key is a number, a string, or a tuple or array of them, compared by the rules in
+A key is a number, a string, [bytes](../bytes/), or a tuple or array of them, compared by the rules in
 [Ordering](#ordering). To sort by more than one thing, return a
 [tuple](../../core-types/#tuples) of them, the one that matters most first.
 
@@ -771,7 +771,7 @@ position past the end means the end, and a negative one means the start.
 elements, or keys, by these rules:
 
 - **Equal elements keep their order,** whichever way it goes.
-- **Numbers or strings,** but not both at one place: sort other values by one of their
+- **Numbers, strings or bytes,** but only one of them at one place: sort other values by one of their
   fields, or by a number you give each.
 - **To sort by more than one thing,** give a [tuple](../../core-types/#tuples) of them, the one
   that matters most first: `(d.quacks, d.name)`. Keys are compared part by part, and the first
@@ -783,6 +783,8 @@ elements, or keys, by these rules:
 - **Integers** go by their exact values, however large an `i64` or a `u64` is.
 - **Strings** go by their characters' codes, as `<` does: capitals before small letters,
   and accented letters after `z`.
+- **[Bytes](../bytes/#ordering)** go by their first byte that differs, from 0 to 255, and one
+  that runs out first is less.
 - **`nan`** goes last either way, and in a tuple or an array last at its place.
 
 ### The order `dot` adds in

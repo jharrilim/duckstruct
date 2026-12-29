@@ -1608,12 +1608,15 @@ impl TyCheck {
     };
     let members = elem.members();
     let scalar = |t: &Ty| {
-      t.each()
-        .iter()
-        .all(|m| matches!(m, Ty::Number(..) | Ty::String(_) | Ty::Generic | Ty::Never))
+      t.each().iter().all(|m| {
+        matches!(
+          m,
+          Ty::Number(..) | Ty::String(_) | Ty::Bytes(_) | Ty::Generic | Ty::Never
+        )
+      })
     };
     let both = members.iter().all(scalar);
-    // Tuples or arrays of numbers and strings, whose parts don't line up.
+    // Tuples or arrays of numbers, strings and bytes, whose parts don't line up.
     let of_parts = members.iter().all(|m| match m {
       Ty::Tuple(parts) => parts.iter().all(scalar),
       Ty::Array(a) => {
@@ -1634,16 +1637,18 @@ impl TyCheck {
       span,
     );
     d = if both {
-      d.with_primary_label("numbers and strings have no order together")
+      d.with_primary_label("numbers, strings and bytes have no order together")
     } else if of_parts && lengths.len() == members.len() && lengths.iter().any(|n| *n != lengths[0])
     {
       d.with_primary_label("tuples of different lengths have no order together")
     } else if of_parts {
-      d.with_primary_label("numbers and strings have no order together")
-        .with_help("the parts at each place must be all numbers or all strings")
+      d.with_primary_label("numbers, strings and bytes have no order together")
+        .with_help("the parts at each place must be all numbers, all strings or all bytes")
     } else {
-      d.with_primary_label("only numbers and strings, and tuples or arrays of them, have an order")
-        .with_help("give a key to sort each by: `.sort_by(f(x) = (x.a, x.b))`")
+      d.with_primary_label(
+        "only numbers, strings and bytes, and tuples or arrays of them, have an order",
+      )
+      .with_help("give a key to sort each by: `.sort_by(f(x) = (x.a, x.b))`")
     };
     self.diagnostics.push(d);
     Ty::Error

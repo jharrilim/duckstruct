@@ -157,6 +157,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "crypto",
     source: include_str!("js/crypto.js"),
   },
+  // Looking for SHA-1's collision attacks, for that (`Duckstruct.Lib.Sha1dc`).
+  JsRuntimeAsset {
+    id: "sha1dc",
+    source: include_str!("js/sha1dc.js"),
+  },
   // Whose turn it is among a file's tests (`Duckstruct.Lib.Testing`).
   JsRuntimeAsset {
     id: "testing",

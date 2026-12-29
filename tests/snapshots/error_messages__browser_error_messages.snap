@@ -323,7 +323,7 @@ error[type::operand]: cannot compare an `HTMLParagraphElement` with an `HTMLPara
  --> main.ds:3:1
   |
 3 | el < el
-  | ^^^^^^^ `<` compares two numbers or two strings
+  | ^^^^^^^ `<` compares two numbers, two strings or two `bytes`
 
 error: could not compile `main.ds` due to 1 error
 

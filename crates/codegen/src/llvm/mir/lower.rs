@@ -198,15 +198,15 @@ impl FileOp {
   }
 }
 
-/// The built-in a linked `file` module's function stands for (`file/read` is `read`):
+/// The built-in a linked `file` module's function stands for (`file/__read` is `read`):
 /// LLVM implements these itself rather than compiling their code, which calls leaves it
-/// doesn't have. (`write` and `write_bytes` call `__write` and `__write_bytes`, unless
-/// they're given a mode.) The module's other functions are compiled.
+/// doesn't have. (`read` calls `__read`, and so on, when it's given its path as a string, and `write`
+/// without a mode too.) The module's other functions are compiled.
 fn file_builtin(name: &str) -> Option<&'static str> {
   match name {
-    "file/read" => Some("read"),
+    "file/__read" => Some("read"),
     "file/__write" => Some("write"),
-    "file/read_bytes" => Some("read_bytes"),
+    "file/__read_bytes" => Some("read_bytes"),
     "file/__write_bytes" => Some("write_bytes"),
     _ => None,
   }
@@ -2360,7 +2360,9 @@ impl Lowerer<'_, '_> {
     match elem {
       // `[]`: nothing to put in order.
       None => self.make_array(b, Vec::new()),
-      Some(k) if Self::part_kind(k) == k && (k.is_number() || k == Kind::Str) => {
+      Some(k)
+        if Self::part_kind(k) == k && (k.is_number() || matches!(k, Kind::Str | Kind::Bytes)) =>
+      {
         Ok(b.emit(order, Op::ArrayOrder(xs, descending)))
       }
       // Floats of another type: put in order as f64s, which hold them all.
@@ -2372,16 +2374,16 @@ impl Lowerer<'_, '_> {
       // Keys of more than one part: a tuple's, or an array's.
       Some(k @ (Kind::Object(_) | Kind::Array(_))) => self.order_by_parts(b, xs, k, descending),
       Some(other) => Err(format!(
-        "LLVM backend: only numbers or strings can be sorted, not {}",
+        "LLVM backend: only numbers, strings or bytes can be sorted, not {}",
         other
       )),
     }
   }
 
-  /// `__order` of `keys`, each of kind `key` a tuple or an array of numbers or strings: put
+  /// `__order` of `keys`, each of kind `key` a tuple or an array of numbers, strings or bytes: put
   /// in order part by part, the first that differs deciding, and one that runs out first
   /// being less. That's stable sorts by each part in turn, the last part first, so each is
-  /// a sort of numbers or strings (`nan` going last in each, as alone).
+  /// a sort of one of those (`nan` going last in each, as alone).
   fn order_by_parts(
     &mut self,
     b: &mut FunctionBuilder,
@@ -2463,6 +2465,7 @@ impl Lowerer<'_, '_> {
             b.switch_to(no);
             let stand_in = match elem {
               Kind::Str => b.emit(Kind::Str, Op::Str(String::new())),
+              Kind::Bytes => b.emit(Kind::Bytes, Op::Bytes(Vec::new())),
               _ => b.emit(elem, Self::number_op(elem, tycheck::typed_hir::Num::Int(0))),
             };
             b.jump(join, vec![stand_in]);
@@ -2496,7 +2499,7 @@ impl Lowerer<'_, '_> {
   }
 
   /// What a part of a key is sorted as: a float as an `f64`, which holds it, and an integer
-  /// (an `f64` doesn't hold every one beyond 2^53) or a string as it is.
+  /// (an `f64` doesn't hold every one beyond 2^53), a string or bytes as it is.
   fn part_kind(k: Kind) -> Kind {
     if k.is_number() && !k.is_integer() {
       Kind::Number
@@ -2510,7 +2513,7 @@ impl Lowerer<'_, '_> {
     match b.kind(x) {
       Kind::Int => Ok(b.emit(Kind::Number, Op::IntToNumber(x))),
       k if k.is_number() => self.convert_number(b, x, Self::part_kind(k)),
-      Kind::Str => Ok(x),
+      Kind::Str | Kind::Bytes => Ok(x),
       other => Err(format!("LLVM backend: a key's part can't be {}", other)),
     }
   }
@@ -3574,7 +3577,7 @@ impl Lowerer<'_, '_> {
       },
       (Kind::Bytes, Kind::Bytes) => match (op, cmp) {
         (BinaryOp::Add, _) => Ok(b.emit(Kind::Bytes, Op::Concat(l, r))),
-        (_, Some(c @ (CmpOp::Eq | CmpOp::Ne))) => Ok(b.emit(Kind::Bool, Op::Compare(c, l, r))),
+        (_, Some(c)) => Ok(b.emit(Kind::Bool, Op::Compare(c, l, r))),
         _ => Err(format!("LLVM backend: `{}` does not work on bytes", op)),
       },
       (Kind::Bool, Kind::Bool) => match cmp {
@@ -4678,12 +4681,15 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
-        ("__os_is_tty", []) if is_external => {
+        // Bytes to stdout or stderr, as they are.
+        ("__os_write_bytes", [fd, data]) if is_external => {
+          let fd = self.expect_kind(b, fd, scope, Kind::Number)?;
+          let data = self.expect_kind(b, data, scope, Kind::Bytes)?;
           return Ok(b.emit(
-            Kind::Bool,
+            Kind::Number,
             Op::StrMethod {
-              method: crate::llvm::string_methods::StrMethod::IsTty,
-              args: vec![],
+              method: crate::llvm::string_methods::StrMethod::WriteBytes,
+              args: vec![fd, data],
             },
           ));
         }
@@ -4742,6 +4748,7 @@ impl Lowerer<'_, '_> {
           let (takes, gives) = match m {
             FromCode | Arg | SysInfo => (Kind::Number, Kind::Str),
             EnvHas => (Kind::Str, Kind::Bool),
+            IsTty => (Kind::Number, Kind::Bool),
             EnvGet | JsonQuote => (Kind::Str, Kind::Str),
             RandomBytes => (Kind::Number, Kind::Bytes),
             LocalOffset | Term => (Kind::Number, Kind::Number),
@@ -6078,7 +6085,8 @@ impl Lowerer<'_, '_> {
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
           Length | IndexOf | IndexFrom | ParseNumber | Scaled | CodeOf | ToNumber | ArgCount
-          | Now | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | Pid | Term => Kind::Number,
+          | Now | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | WriteBytes | Pid
+          | Term => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
           Slice | Trim | TrimStart | TrimEnd | Fixed | SysInfo | Repeat | ToUppercase
           | ToLowercase | FromCode | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,

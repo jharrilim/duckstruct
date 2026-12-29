@@ -1,4 +1,4 @@
-//! `__order`, the positions of an array's elements in order (floats, integers, or strings), and
+//! `__order`, the positions of an array's elements in order (floats, integers, strings or bytes), and
 //! `__sorted` of numbers, themselves in order. The sorts are in C, `sort.c`, which a program that
 //! uses one is linked with.
 
@@ -26,7 +26,7 @@ pub(crate) const FUNCTIONS: [&str; 5] = [NUMBERS, INTEGERS, TEXTS, SORTED_INTEGE
 
 impl<'ctx> Rc<'_, 'ctx> {
   /// `ds_order_<kind>(xs, descending)`: a new array of the positions of the elements of
-  /// `xs`, which are all of kind `elem` (an `f64`, an integer or a string), in order.
+  /// `xs`, which are all of kind `elem` (an `f64`, an integer, a string or bytes), in order.
   pub(crate) fn array_order(&self, elem: Kind) -> Result<FunctionValue<'ctx>, String> {
     let (name, sort, which) = match elem {
       Kind::Number => ("ds_order_numbers".to_string(), NUMBERS, vec![]),
@@ -35,7 +35,8 @@ impl<'ctx> Rc<'_, 'ctx> {
         INTEGERS,
         vec![t.bits(), t.is_signed() as u32],
       ),
-      Kind::Str => ("ds_order_texts".to_string(), TEXTS, vec![]),
+      // Bytes are laid out as strings are, and in the same order.
+      Kind::Str | Kind::Bytes => ("ds_order_texts".to_string(), TEXTS, vec![]),
       other => return Err(format!("MIR: an order for {}", other)),
     };
     // Positions are numbers, as wide as the pointers `new_array` makes room for.

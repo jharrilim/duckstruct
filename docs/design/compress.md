@@ -33,7 +33,7 @@ f main(): Result<number, CompressError> {
    DEFLATE written in Duckstruct would run on both backends, but measured it's too slow in
    JavaScript: a bit reader over 1 MB took ~0.9 s there and ~35 ms natively. The browser's own
    `CompressionStream` only gives what it makes later, and the module's functions return it, as
-   PNGs need too ([image.md](image.md)). So on JavaScript the five leaves are
+   PNGs need too ([image.md](image.md)). So on JavaScript the leaves are
    `crates/std/src/js/compress.js`, by hand:
    - **Compressing does what zlib's `deflate.c` and `trees.c` do,** so it gives the same bytes at
      every level: checked on 63 inputs of up to 500 KB at all ten. (Without what those have for
@@ -49,11 +49,13 @@ f main(): Result<number, CompressError> {
    functions are three empty structs with associated functions: `Gzip::compress`. They're
    named `compress` and `decompress`, not `encode` and `decode`: every struct already has
    `encode` and `decode` for JSON.
-4. **Five leaves.** `__compress_deflate(data, level, format)`,
+4. **Seven leaves.** `__compress_deflate(data, level, format)`,
    `__compress_inflate(data, format, limit)`, `__compress_failure()`, `__compress_crc32` and
    `__compress_adler32`. A format is 0, 1 or 2. `inflate` returns empty bytes when it fails,
    and `failure` then returns why (else ""): a `Result` is built in Duckstruct from the two,
    so the C side never makes a Duckstruct value other than bytes and a string.
+   `__compress_inflate_at(data, at, format, limit)` reads the one stream at `at`, and
+   `__compress_used()` then says how many bytes it took, or whether the data only ended too soon.
 5. **Levels 0 to 9**, default 6 as zlib's. Another level is a bug in the program, so it stops.
    The gzip header written has no name and a time of 0, so output depends only on the input,
    the level and zlib's version.
@@ -65,6 +67,10 @@ f main(): Result<number, CompressError> {
    decompressing a request body must be able to refuse that. Over the limit is a
    `CompressError`; the output buffer starts at most one byte over it, so little more is
    allocated. The default, -1, is no limit.
+   `decompress_at` can't size its buffer by the data's length, as most of that may be other
+   streams (a git pack's objects are zlib streams back to back). It starts at `limit` if that's
+   under a MiB, or 4 KiB with none. A small stream takes 1.3 µs in the middle of 70 MB, all of it
+   zlib's own: keeping a `z_stream` for the next one saved 0.1 µs, so each has a new one.
 8. **Zip is written in Duckstruct**, over `Deflate` and `crc32`: the format is headers to
    read and write, which `read_u16_le` and `to_le_bytes` do, and the compressing is zlib's.
    - **Reading:** `Zip::open` finds the end of central directory record (scanning back over

@@ -1,0 +1,75 @@
+// Streams with other data after them: `decompress_at` reads the one at a position, and says how
+// many bytes it took.
+use compress::{ Zlib, Deflate, Gzip, CompressError, Decompressed }
+
+// Not known while compiling.
+struct In { words: [string] }
+let words = match In::decode("{\"words\": [\"duck\", \"\", \"goose goose goose goose goose\", \"ünï\"]}") {
+  Result::Ok(value) => value.words,
+  Result::Err(error) => [],
+}
+let long = "all the ducks in a row, ".repeat(5000)
+
+f shown(r: Result<Decompressed, CompressError>): string = match r {
+  Result::Ok(value) => {
+    let text = value.data.to_text_lossy()
+    "ok, ${value.used} used: " + if text.length() > 40 { "${text.length()} characters" } else { text }
+  },
+  Result::Err(error) => "error: ${error.message()} (truncated: ${error.truncated})",
+}
+
+// Each stream in `pack` after the other, from `at`.
+f each(pack: bytes, count: i32, read: f(bytes, i64): Result<Decompressed, CompressError>): [string] = {
+  let all = for i in 0..count |(12i64, [])| |(at, shown)| match read(pack, at) {
+    Result::Ok(value) => {
+      let text = value.data.to_text_lossy()
+      (at + value.used, shown.push(if text == long { "long" } else { text }))
+    },
+    Result::Err(error) => break (at, shown.push(error.message())),
+  }
+  all.1.push("${pack.length() as i64 - all.0} left")
+}
+
+let texts = words.push(long).push("last")
+let head = b"PACK\x00\x00\x00\x02\x00\x00\x00\x06"
+print("-- one after another")
+print(each((for t in texts |head| |all| all + Zlib::compress(t.to_bytes())) + b"trailer", texts.length(), f(d, at) = Zlib::decompress_at(d, at)))
+print(each((for t in texts |head| |all| all + Deflate::compress(t.to_bytes(), level = 1)) + b"trailer", texts.length(), f(d, at) = Deflate::decompress_at(d, at)))
+print(each((for t in texts |head| |all| all + Gzip::compress(t.to_bytes(), level = 0)) + b"trailer", texts.length(), f(d, at) = Gzip::decompress_at(d, at)))
+
+print("-- where it starts")
+let zl = Zlib::compress(words[2].to_bytes())
+print(shown(Zlib::decompress_at(zl)))
+print(shown(Zlib::decompress_at(b"abc" + zl, 3)))
+print(shown(Zlib::decompress_at(b"abc" + zl + zl, 3, limit = 29)))
+print(shown(Zlib::decompress_at(b"abc" + zl, 2)))
+print(shown(Zlib::decompress_at(zl, zl.length() as i64)))
+print(shown(Zlib::decompress_at(zl, 1000)))
+print(shown(Gzip::decompress_at(Gzip::compress(b"one") + Gzip::compress(b"two"))))
+
+print("-- too much, too little, and broken")
+print(shown(Zlib::decompress_at(zl + zl, limit = 28)))
+print(shown(Zlib::decompress_at(Zlib::compress(long.to_bytes()) + zl, limit = 120000)))
+print(shown(Zlib::decompress_at(Zlib::compress(long.to_bytes()) + zl, limit = 119999)))
+print(shown(Zlib::decompress_at(Zlib::compress(b"") + zl, limit = 0)))
+// Cut at each byte, it only ever ends too soon.
+f only_cut(whole: bytes, read: f(bytes): Result<Decompressed, CompressError>): boolean =
+  (for n in 0..whole.length() { n }).all(f(n) = match read(whole.slice(0, n)) {
+    Result::Ok(value) => false,
+    Result::Err(error) => error.truncated && error.reason.ends_with("the data ends before the compressed stream does"),
+  })
+print(only_cut(zl, f(d) = Zlib::decompress_at(d)))
+print(only_cut(Deflate::compress(long.to_bytes()), f(d) = Deflate::decompress_at(d)))
+print(only_cut(Gzip::compress(words[3].to_bytes()), f(d) = Gzip::decompress_at(d)))
+let broken = zl.slice(0, zl.length() - 1) + b"\x00"
+print(shown(Zlib::decompress_at(broken + zl)))
+print(shown(Zlib::decompress_at(b"x\x9c\x07" + zl)))
+print(shown(Gzip::decompress_at(zl)))
+
+print("-- `decompress` says when it's cut short too")
+for data in [zl, zl.slice(0, 9), zl + b"!", broken] {
+  match Zlib::decompress(data) {
+    Result::Ok(value) => print(value.to_text_lossy()),
+    Result::Err(error) => print("${error.message()} ${error.truncated}"),
+  }
+}
