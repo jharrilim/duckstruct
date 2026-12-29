@@ -1,6 +1,6 @@
 ---
 name: branching
-description: Which branch to work on in this repository - build off `dev`, never directly on `main`. Use before starting any change (a feature, a fix, docs), and whenever creating a branch or worktree, committing, merging, pushing, opening a pull request, or releasing to `main`.
+description: Which branch to work on in this repository - build off `dev`, and finish with a pull request into `dev`, never a direct merge into `main`. Use before starting any change (a feature, a fix, docs), and whenever creating a branch or worktree, committing, merging, pushing, opening a pull request, or releasing to `main`.
 ---
 
 # Branches
@@ -11,7 +11,9 @@ description: Which branch to work on in this repository - build off `dev`, never
 | `dev` | Where finished work collects. Everything starts from it and merges back into it. |
 | `<who>/<topic>` (`claude/http-timeouts`) | One piece of work. |
 
-Never commit to `main`, and never start a branch from it.
+**By default, finished work goes into `dev` through a pull request.** Never commit to `main`,
+start a branch from it, merge into it or push to it directly, and don't open a pull request
+against it except to [release](#releasing-to-main).
 
 ## Starting work
 
@@ -31,14 +33,15 @@ missing locally, `git switch dev` makes it from `origin/dev`.
 ## Finishing work
 
 1. Run the tests that [what changed](#which-tests-to-run) calls for, locally. There's no CI test run, on purpose.
-2. Commit and push the work branch when the user asks.
-3. Merge it into `dev` when the user says to, then push `dev`. "Merge" without a target means
-   `dev`. If `dev` has moved on, rebase the work branch first:
+2. Commit and push the work branch.
+3. Open a pull request against `dev`. Say `dev` every time, as GitHub's default is `main`:
    ```bash
-   git switch dev
-   git merge --ff-only claude/<topic>
+   gh pr create --base dev
    ```
-4. Delete the merged local branch with `git branch -d`, never `-D`.
+   Where `gh pr` isn't available (a cloud session), use
+   `gh api repos/{owner}/{repo}/pulls -f base=dev -f head=claude/<topic> -f title=... -f body=...`.
+4. Leave merging it to the user, unless they ask. "Merge" without a target means into `dev`.
+5. Once it's merged, delete the local branch.
 
 ## Which tests to run
 
@@ -65,20 +68,16 @@ All of them take a long while, and most say nothing about most changes. Go by wh
 - **After merging `dev` in,** run again what both sides touch, not all of it.
 - **Say in the pull request what was run,** and what wasn't.
 
-Pull requests are against `dev` too: `gh pr create --base dev` (GitHub's default is `main`).
-
 ## Releasing to `main`
 
 Only when the user asks for it by name ("release", "merge dev into main"): approval to merge
 into `dev` isn't approval for this. Say that it redeploys the site.
 
+A release is a pull request too, from `dev` into `main`:
+
 ```bash
-git switch main
-git merge --ff-only origin/main
-git merge --ff-only dev
-git push origin main
-git switch dev
+gh pr create --base main --head dev
 ```
 
-`main` only moves forward to commits already on `dev`. If `--ff-only` refuses, something was
-committed to `main` directly: show the user, and don't force it.
+Merge it with a merge commit, not by squashing or rebasing. Those leave `main` with commits that
+`dev` doesn't have, and the next release then conflicts with its own history.
