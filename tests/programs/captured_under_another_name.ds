@@ -1,0 +1,51 @@
+// What a closure in a block captures, where a name of its own is also one the block defines further
+// down.
+struct Repo { name: string }
+f find(repo: Repo, text: string): Option<i32> =
+  if text == "" { Option::None } else { Option::Some(text.length() + repo.name.length()) }
+
+// A `match` case's.
+f matched(repo: Repo): i32 {
+  let id_of = f(text: string) = match find(repo, text) { Option::Some(id) => id, Option::None => 0 }
+  let id = id_of("ab")
+  id
+}
+// A loop's.
+f looped(repo: Repo): i32 {
+  let counted = f(most: i32) = while id < most |0| |id| id + repo.name.length()
+  let id = counted(5)
+  id
+}
+f each(repo: Repo): i32 {
+  let summed = f(ids: [i32]) = for id in ids where id > 1 |0| |sum| sum + id + repo.name.length()
+  let id = summed([1, 2, 3])
+  id
+}
+// A function's in it, called before it's defined and after.
+f inner(repo: Repo): i32 {
+  let twice = f(n: i32) {
+    f id(n: i32): i32 = if n > 9 { n } else { id(n + 10) + repo.name.length() }
+    id(n) + id(n)
+  }
+  let id = twice(2)
+  id
+}
+// A `let` captured, rather than a parameter.
+f of_let(name: string): i32 {
+  let repo = Repo { name: name + "!" }
+  let id_of = f(text: string) = match find(repo, text) { Option::Some(id) => id, Option::None => 0 }
+  let id = id_of("abc")
+  id
+}
+struct Input { text: string }
+let read = match Input::decode("{\"text\": \"r\"}") {
+  Result::Ok(value) => value.text,
+  Result::Err(_) => "",
+}
+print([
+  matched(Repo { name: read }),
+  looped(Repo { name: read }),
+  each(Repo { name: read }),
+  inner(Repo { name: read }),
+  of_let(read),
+])

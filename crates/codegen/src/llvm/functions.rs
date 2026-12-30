@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use tycheck::{
   typed_db::TypedDatabaseIdx,
-  typed_hir::{FunctionDef, TypedExpr, TypedStmt},
+  typed_hir::{FunctionDef, TypedCaseStep, TypedExpr, TypedMatchCase, TypedStmt},
 };
 
 use super::{Kind, LlvmGenerator};
@@ -27,6 +27,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       // From the last statement to the first: a name is the block's from where it's given one.
       TypedExpr::Block { stmts, .. } => {
         let mut names = HashSet::new();
+        let mut functions = Vec::new();
         for st in stmts.iter().rev() {
           match st {
             TypedStmt::Expr(e) => self.referenced_names(e, &mut names),
@@ -34,13 +35,19 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               names.remove(name);
               self.referenced_names(value, &mut names);
             }
-            // (By its body: its name is the block's own.)
-            TypedStmt::FunctionDef { value, .. } => match self.tycheck.ty_db.expr(value) {
-              TypedExpr::FunctionDef(fd) => self.names_in_function(fd, &mut names),
-              _ => self.referenced_names(value, &mut names),
-            },
+            // (By its body: its name is the block's own, also before it.)
+            TypedStmt::FunctionDef { name, value, .. } => {
+              functions.push(name);
+              match self.tycheck.ty_db.expr(value) {
+                TypedExpr::FunctionDef(fd) => self.names_in_function(fd, &mut names),
+                _ => self.referenced_names(value, &mut names),
+              }
+            }
             _ => {}
           }
+        }
+        for name in functions {
+          names.remove(name);
         }
         out.extend(names);
       }
@@ -64,6 +71,27 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           own.map(|own| names.remove(own));
         }
         out.extend(names);
+      }
+      TypedExpr::While {
+        condition,
+        state,
+        init,
+        body,
+        ..
+      } => {
+        init.iter().for_each(visit);
+        let mut names = HashSet::new();
+        for inside in [condition, body] {
+          self.referenced_names(inside, &mut names);
+        }
+        state.as_ref().map(|own| names.remove(own));
+        out.extend(names);
+      }
+      TypedExpr::Match { subject, cases, .. } => {
+        visit(subject);
+        for case in cases {
+          out.extend(self.names_in_case(case));
+        }
       }
       // A trait's method: not by its name, and it has what it uses itself.
       TypedExpr::FunctionDef(_) if self.tycheck.is_method(idx) => {}
@@ -91,6 +119,35 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       // closure using a parameter only inside one didn't capture it.)
       other => other.children().iter().for_each(visit),
     }
+  }
+
+  /// `referenced_names` of a `match` case, but for those its pattern gives.
+  fn names_in_case(&self, case: &TypedMatchCase) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for inside in case.guard.iter().chain([&case.body]) {
+      self.referenced_names(inside, &mut names);
+    }
+    // (From the last step to the first, as a block's statements.)
+    for step in case.steps.iter().rev() {
+      match step {
+        TypedCaseStep::Let(stmt) => {
+          if let TypedStmt::VariableDef { name, .. } = stmt {
+            names.remove(name);
+          }
+          self.referenced_names(stmt.value(), &mut names);
+        }
+        TypedCaseStep::Check(check) | TypedCaseStep::Is { check, .. } => {
+          self.referenced_names(check, &mut names)
+        }
+      }
+    }
+    for literal in &case.literals {
+      self.referenced_names(literal, &mut names);
+    }
+    if let Some(binding) = &case.binding {
+      names.remove(binding);
+    }
+    names
   }
 
   /// `referenced_names` of a function's body, but for its parameters.
