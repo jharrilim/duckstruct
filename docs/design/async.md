@@ -71,10 +71,13 @@ let big = await job
   block), rather than a struct.
 - A function whose body contains an `await` is async: calling it gives `Task<R>`, where
   `R` is its body's type. Its callers become async only if they `await` it.
-- `await e`: `e` must be a `Task<T>`; the result is `T`.
+- `await e`: `e` must be a `Task<T>`; the result is `T`. It takes off one task and no more: an async
+  function that ends with a task it doesn't await gives a `Task<Task<T>>`, whose `await` gives the
+  `Task<T>`.
   - `await` on an array of tasks waits for all of them and gives an array of their
     values, in order (`Promise.all`); on an object, an object of their values under the
-    same keys. Values that aren't tasks pass through unchanged.
+    same keys. Arrays and objects in it are waited for too, however deep; a struct or a tuple
+    isn't. Values that aren't tasks pass through unchanged.
   - `await` on something that can't be a task warns: "this isn't a `Task`; `await` does
     nothing here", pointing at the value.
 - Using a `Task<T>` where a `T` is needed (`read(p).trim()`, `read(p) + "!"`) is an error
@@ -89,7 +92,8 @@ let big = await job
 - Functions are already compiled once per combination of argument types. `sync` adds a
   blocking variant: in it, every `await` is a direct call to the blocking variant of what
   it awaits, and calls without `await` run to completion before the next line (there's
-  nothing to run them alongside).
+  nothing to run them alongside), and give a task that's done: so a function gives the same however
+  it's run.
 - Built-in I/O functions declare both implementations, waiting and blocking. Files have
   both on both backends. Something with no blocking form (a network request on
   JavaScript) makes `sync` an error naming the call that can't block.
@@ -109,6 +113,10 @@ written `let _ = ...`. Scopes that wait for and fail with their tasks are still 
 ## JavaScript
 
 - An async function is emitted as `async function`; `await` as `await`.
+- A promise can't give another, or anything with a function `then`: it waits for that and gives what
+  that does. So where an async function may return one, it returns a `Kept` of it (`kept` in
+  `js/values.js`), which what awaits it takes the value out of (`given`). Which places those are goes by
+  the type, so a function that returns a number, say, is written as ever.
 - `await` on an array is `await Promise.all([...])`; on an object, the same over its
   values, rebuilt under the same keys.
 - Top-level `await` needs the output to be an ES module, or a top-level

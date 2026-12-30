@@ -1,0 +1,91 @@
+// An async function that ends with a task it doesn't await: its calls give a task of that task, and
+// one `await` gives the task, whatever the function waits in.
+use time::{ sleep, within }
+use task::{ race }
+
+struct Input { ns: [i32] }
+let ns = match Input::decode("{\"ns\": [1, 2, 3]}") {
+  Result::Ok(value) => value.ns,
+  Result::Err(_) => [],
+}
+
+f inner(n: i32): Task<i32> { sleep(1).await; n + 1 }
+f outer(n: i32) { sleep(1).await; inner(n) }
+f outermost(n: i32) { sleep(1).await; outer(n) }
+
+let once = outer(ns[0]).await
+print(once)
+print(once.await)
+let twice = outermost(ns[0]).await
+print(twice)
+print(twice.await)
+print(twice.await.await)
+// Declared, and through a function that passes it on.
+f declared(n: i32): Task<Task<i32>> { sleep(1).await; inner(n) }
+f passes(n: i32) = declared(n)
+print(passes(ns[1]).await)
+print(passes(ns[1]).await.await + 1)
+
+// Where something in the middle of a function waits.
+f blocks(n: i32) {
+  let block = { sleep(1).await; inner(n) }
+  let branch = if n > 1 { sleep(1).await; inner(n) } else { inner(0) }
+  let case = match n { 1 => inner(10), _ => { sleep(1).await; inner(20) } }
+  let folded = for i in ns |inner(0)| |t| { inner(t.await + i) }
+  let left = for i in ns |inner(0)| |t| { sleep(1).await; if i == n { break inner(50) } else { t } }
+  let turns = while s.n < n |{ n: 0, t: inner(0) }| |s| { { n: s.n + 1, t: inner(s.t.await) } }
+  print([block, branch, case, folded, left, turns.t])
+  [block, branch, case, folded, left, turns.t].await
+}
+print(blocks(ns[0]).await)
+print(blocks(ns[1]).await)
+
+struct Held { what: string }
+trait Closes { f close(self); }
+impl Closes for Held { f close(self) = print("closed " + self.what) }
+f closes(n: i32) { with let h = (Held { what: "it" }) { sleep(1).await; inner(n) } }
+print(closes(ns[2]).await)
+print(closes(ns[2]).await.await)
+
+// Of any type.
+f later<T>(x: T): Task<T> { sleep(1).await; x }
+f waited<T>(x: Task<T>): Task<T> { x.await }
+print(later(inner(ns[0])).await)
+print(later(ns[0]).await)
+print(waited(outer(ns[0])).await)
+f calls(of) { let t = of(ns[0]).await; print(t); t.await }
+print(calls(outer).await)
+
+// A method that's found when the program runs.
+trait Later { f later(self) }
+struct A { n: i32 }
+struct B { n: i32 }
+impl Later for A { f later(self) { sleep(1).await; inner(self.n) } }
+impl Later for B { f later(self) { sleep(1).await; inner(self.n + 10) } }
+f of(x: Later) { let t = x.later().await; print(t); t.await }
+for n in ns { print(if n == 1 { of(A { n: n }).await } else { of(B { n: n }).await }) }
+
+// Several at once, and the tasks that other tasks are given to.
+let tasks = [outer(ns[0]), outer(ns[1])].await
+print(tasks)
+print(tasks.await)
+let parts = { a: outer(ns[0]), b: inner(ns[1]) }.await
+print(parts)
+print(parts.a.await)
+let first = race([outer(ns[0])]).await
+print(first)
+print(first.await)
+match within(5000, outer(ns[0])).await {
+  Result::Ok(t) => { print(t); print(t.await) },
+  Result::Err(_) => print("late"),
+}
+
+// What has a function called `then` is no task, though JavaScript would take it for a promise.
+struct Step { then: f(i32): i32, n: i32 }
+f plus(x: i32): i32 = x + 1
+f step(n: i32) { sleep(1).await; Step { then: plus, n: n } }
+let next = step(ns[2]).await
+print(next.then(next.n))
+print([step(ns[0]), step(ns[1])].await[1].n)
+f object(n: i32) { sleep(1).await; { then: plus, n: n } }
+print(object(ns[2]).await.n)

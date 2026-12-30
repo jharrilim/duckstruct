@@ -38,6 +38,21 @@ f load(path) {
 print("hello, " + (await load("name.txt"))?)
 ```
 
+One `await` gives one task's value. A function that awaits something, and then ends with a task it
+doesn't await, gives a task of that task, so end it with `.await` when its callers want the value:
+
+```duckstruct
+use time::{ sleep }
+
+f work(n: number) = { sleep(1).await; n * 2 }
+f started(n: number) = { sleep(1).await; work(n) }
+f finished(n: number) = { sleep(1).await; work(n).await }
+
+print(started(4).await)         // Task
+print(started(4).await.await)   // 8
+print(finished(4).await)        // 8
+```
+
 Annotations write a task's type as `Task<T>`. An async function's result annotation is
 what its calls give, so `load` above would be declared
 `f load(path: string): Task<Result<string, FileError>>`.
@@ -58,7 +73,7 @@ let shout = read("name.txt") + "!"
 
 Each call starts its task straight away, so starting several before awaiting them lets
 them run at the same time. `await` on an array (or object) of tasks waits for all of
-them and gives their values in the same shape:
+them, however deep in it they are, and gives their values in the same shape:
 
 ```duckstruct
 use file::{ read, write }

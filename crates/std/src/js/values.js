@@ -124,20 +124,74 @@ Duckstruct.Lib.Values =
       return out;
     }
 
-    // `v`, which a function called with `sync` waits for: its value already, unless it's a
-    // task that was running before the call, which only `await` can wait for.
+    // A promise can't give another: one that's kept with a promise, or with anything that has a
+    // function `then`, waits for that and gives what it does. A task can (a task of a task), so a
+    // promise is kept with a `Kept` of such a value, which only `given` and `wait` see.
+    function Kept(value) {
+      this.value = value;
+    }
+
+    // `v`, as an async function returns it.
+    function kept(v) {
+      return isObject(v) && typeof v.then === "function" ? new Kept(v) : v;
+    }
+
+    // `v`, what a promise gave, as the value it was kept with.
+    function given(v) {
+      return v instanceof Kept ? v.value : v;
+    }
+
+    // Whether `await` waits for what's in `v`: an array or an object, and not a struct, a tuple, or
+    // anything else that's made of parts.
+    function isOpen(v) {
+      if (Array.isArray(v)) return !v[TUPLE];
+      return (
+        isObject(v) &&
+        v[STRUCT] === undefined &&
+        !(v instanceof Promise || v instanceof Uint8Array || v[MAP] || v[CHANNEL] || isForeign(v))
+      );
+    }
+
+    // `v`, an array or an object, with what `of` gives for each part of it.
+    function each(v, of) {
+      if (Array.isArray(v)) return v.map(of);
+      var out = {};
+      for (var name of Object.keys(v)) out[name] = of(v[name]);
+      return out;
+    }
+
+    // What `await v` waits for: `v` itself if it's a task, or each task in it, however deep. What it
+    // comes to is `given`'s to read.
+    function wait(v) {
+      if (v instanceof Promise) return v;
+      if (!isOpen(v)) return kept(v);
+      var parts = Array.isArray(v) ? v : Object.values(v);
+      return Promise.all(parts.map(wait)).then(function (values) {
+        var i = 0;
+        return kept(
+          each(v, function () {
+            return given(values[i++]);
+          }),
+        );
+      });
+    }
+
+    // In a blocking version (for `sync`): a task of `v` that's done, which `finished` can read.
+    var DONE = Symbol("done");
+    function done(v) {
+      var task = Promise.resolve(kept(v));
+      task[DONE] = { value: v };
+      return task;
+    }
+
+    // `v`, which a function called with `sync` waits for: what's in each task, unless it's one that
+    // was running before the call, which only `await` can wait for.
     function finished(v) {
-      function running(x) {
-        if (x instanceof Promise) return true;
-        if (Array.isArray(x)) return x.some(running);
-        if (isObject(x) && x[MAP]) return x[MAP].values(x).some(running);
-        if (!isObject(x) || x instanceof Uint8Array || isForeign(x)) return false;
-        return Object.values(x).some(running);
-      }
-      if (running(v)) {
+      if (v instanceof Promise) {
+        if (v[DONE]) return v[DONE].value;
         stop("`sync` can't wait for a task that's already running");
       }
-      return v;
+      return isOpen(v) ? each(v, finished) : v;
     }
 
     // `xs[i]`: the element, or else the program stops with why, as a failed `?` at the
@@ -729,6 +783,10 @@ Duckstruct.Lib.Values =
       set: set,
       setOwned: setOwned,
       range: range,
+      kept: kept,
+      given: given,
+      wait: wait,
+      done: done,
       finished: finished,
       compare: compare,
       order: order,

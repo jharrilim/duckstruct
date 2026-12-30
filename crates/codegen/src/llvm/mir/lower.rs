@@ -585,6 +585,19 @@ fn tuple_element_ty(ty: &Ty, i: usize) -> Ty {
   }
 }
 
+/// What the name of a function's blocking version (for `sync`) ends with.
+const BLOCKING: &str = "__sync";
+/// What the functions that make a task that's done of a value are named, before its kind.
+const DONE_TASK: &str = "ds_task_of__";
+
+/// What an expression that's awaited gave ([`Lowerer::awaited_expr`]).
+enum Awaited {
+  /// What's still to be waited for, if it's a task or holds some.
+  Task(Var),
+  /// The value already, which may itself be a task.
+  Value(Var),
+}
+
 /// The global saying whether the method kept in global `method` has been made.
 fn is_made(method: &str) -> String {
   format!("{}$made", method)
@@ -798,7 +811,7 @@ impl Lowerer<'_, '_> {
     let blocking = is_async && self.blocking;
     let coroutine = is_async && !self.blocking;
     if blocking {
-      llvm_name.push_str("__sync");
+      llvm_name.push_str(BLOCKING);
     }
     if !self.source_names.contains_key(&llvm_name) {
       // A function value's own name, if it has one: `lambda` stands in for none. A test's
@@ -1318,21 +1331,24 @@ impl Lowerer<'_, '_> {
       } => {
         let mut elems = Vec::with_capacity(vals.len());
         for v in vals {
-          elems.push(self.expr(b, v, scope)?);
+          elems.push(self.awaited_expr(b, v, scope)?);
         }
-        for v in elems.iter_mut() {
-          *v = self.await_var(b, *v)?;
+        let mut awaited = Vec::with_capacity(elems.len());
+        for v in elems {
+          awaited.push(self.await_given(b, v)?);
         }
-        self.make_array(b, elems)
+        self.make_array(b, awaited)
       }
       TypedExpr::Object { fields, .. } => {
         let mut vals = Vec::with_capacity(fields.len());
         for (name, value) in fields {
-          vals.push((name.clone(), self.expr(b, value, scope)?));
+          vals.push((name.clone(), self.awaited_expr(b, value, scope)?));
         }
-        for (_, v) in vals.iter_mut() {
-          *v = self.await_var(b, *v)?;
+        let mut awaited = Vec::with_capacity(vals.len());
+        for (name, v) in vals {
+          awaited.push((name, self.await_given(b, v)?));
         }
+        let mut vals = awaited;
         vals.sort_by(|x, y| x.0.cmp(&y.0));
         let shape = self.generator.intern_shape(Shape {
           name: None,
@@ -1347,54 +1363,125 @@ impl Lowerer<'_, '_> {
         ))
       }
       _ => {
-        let v = self.expr(b, expr, scope)?;
-        match b.kind(v) {
-          Kind::Array(arr) => match self.generator.array_elem(arr) {
-            Some(elem @ Kind::Task(_)) => self.await_array(b, v, elem),
-            Some(elem @ Kind::Union(_))
-              if self
-                .generator
-                .members(elem)
-                .iter()
-                .any(|k| matches!(k, Kind::Task(_))) =>
-            {
-              self.await_array(b, v, elem)
-            }
-            _ => Ok(v),
-          },
-          Kind::Object(shape) => {
-            let fields = self.generator.shape(shape).fields;
-            if !fields.iter().any(|(_, k)| matches!(k, Kind::Task(_))) {
-              return Ok(v);
-            }
-            // Each field's value, awaited, into an object of the results.
-            let mut vals = Vec::with_capacity(fields.len());
-            for (i, (name, kind)) in fields.iter().enumerate() {
-              let field = b.emit(*kind, Op::Field(v, i));
-              vals.push((name.clone(), self.await_var(b, field)?));
-            }
-            let shape = self.generator.intern_shape(Shape {
-              name: None,
-              fields: vals.iter().map(|(n, x)| (n.clone(), b.kind(*x))).collect(),
-            });
-            Ok(b.emit(
-              Kind::Object(shape),
-              Op::MakeObject {
-                shape,
-                fields: vals.into_iter().map(|(_, x)| x).collect(),
-              },
-            ))
-          }
-          _ => self.await_var(b, v),
-        }
+        let v = self.awaited_expr(b, expr, scope)?;
+        self.await_given(b, v)
       }
     }
   }
 
+  /// `idx`, which is awaited there. A call that's run blocking gives its value, with no task made
+  /// for it to be read out of.
+  fn awaited_expr(
+    &mut self,
+    b: &mut FunctionBuilder,
+    idx: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<Awaited, String> {
+    let v = self.expr(b, idx, scope)?;
+    // (Only of a call written there: a name's task may be used again.)
+    let is_call = matches!(
+      self.generator.tycheck().ty_db.expr(idx),
+      TypedExpr::FunctionCall { .. } | TypedExpr::DynamicMethodCall { .. }
+    );
+    let value = is_call.then(|| b.take_back(v, |func| func.starts_with(DONE_TASK)));
+    Ok(match value.flatten() {
+      Some(value) => Awaited::Value(value),
+      None => Awaited::Task(v),
+    })
+  }
+
+  /// What `await` gives for what [`Self::awaited_expr`] did.
+  fn await_given(&mut self, b: &mut FunctionBuilder, given: Awaited) -> Result<Var, String> {
+    match given {
+      Awaited::Value(v) => Ok(v),
+      Awaited::Task(v) => self.await_all(b, v),
+    }
+  }
+
+  /// Whether `await` on a value of `kind` waits for anything: it's a task, or an array or object
+  /// (not a struct, or a tuple) with one in it, however deep.
+  fn holds_awaited(&self, kind: Kind) -> bool {
+    match kind {
+      Kind::Task(_) => true,
+      Kind::Array(arr) => self
+        .generator
+        .array_elem(arr)
+        .is_some_and(|elem| self.holds_awaited(elem)),
+      Kind::Object(shape) => {
+        let shape = self.generator.shape(shape);
+        shape.name.is_none() && shape.fields.iter().any(|(_, k)| self.holds_awaited(*k))
+      }
+      Kind::Union(_) => {
+        let members = self.generator.members(kind);
+        members.into_iter().any(|m| self.holds_awaited(m))
+      }
+      _ => false,
+    }
+  }
+
+  /// What `await` gives for `v`: a task's value, and an array or object with each task in it
+  /// replaced by its value.
+  fn await_all(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
+    let kind = b.kind(v);
+    if self.nevers.contains(&v) || !self.holds_awaited(kind) {
+      return Ok(v);
+    }
+    match kind {
+      Kind::Array(arr) => match self.generator.array_elem(arr) {
+        Some(elem) => self.await_array(b, v, elem),
+        None => Ok(v),
+      },
+      Kind::Object(shape) => {
+        let fields = self.generator.shape(shape).fields;
+        let mut vals = Vec::with_capacity(fields.len());
+        for (i, (name, kind)) in fields.iter().enumerate() {
+          let field = b.emit(*kind, Op::Field(v, i));
+          vals.push((name.clone(), self.await_all(b, field)?));
+        }
+        let shape = self.generator.intern_shape(Shape {
+          name: None,
+          fields: vals.iter().map(|(n, x)| (n.clone(), b.kind(*x))).collect(),
+        });
+        Ok(b.emit(
+          Kind::Object(shape),
+          Op::MakeObject {
+            shape,
+            fields: vals.into_iter().map(|(_, x)| x).collect(),
+          },
+        ))
+      }
+      // (A handler that may or may not wait.)
+      Kind::Union(_) => {
+        self.switch_on_union(b, v, |lowerer, b, member, _| lowerer.await_all(b, member))
+      }
+      _ => self.await_task(b, v),
+    }
+  }
+
+  /// `v`, what a call that was run blocking gave, as the task that a call gives: one that's done.
+  fn done_task(&mut self, b: &mut FunctionBuilder, v: Var) -> Var {
+    let kind = b.kind(v);
+    let name = format!("{}{}", DONE_TASK, self.generator.code(kind));
+    if !self.file_coroutines.contains(&name) {
+      self.file_coroutines.insert(name.clone());
+      let mut fb = FunctionBuilder::new(&name, kind);
+      fb.set_coroutine();
+      let value = fb.param(kind, Some("value"));
+      fb.ret(value);
+      self.functions.push(fb.finish());
+    }
+    b.emit(
+      Kind::Task(self.generator.intern_task(kind)),
+      Op::Call {
+        func: name,
+        args: vec![v],
+      },
+    )
+  }
+
   /// A call of `file::read`, `write`, `read_bytes` or `write_bytes` (`args`: the path,
   /// then any contents).
-  /// Blocking, the `Result`; otherwise a call to a
-  /// coroutine made for it, which waits for the file helper thread and gives the `Result`.
+  /// Blocking, a task of the `Result` that's done; otherwise a call to a coroutine made for it, which waits for the file helper thread and gives the `Result`.
   fn file_call(
     &mut self,
     b: &mut FunctionBuilder,
@@ -1426,7 +1513,8 @@ impl Lowerer<'_, '_> {
         FileOp::Read | FileOp::ReadBytes => b.emit(Kind::Str, Op::ReadFile(args[0])),
         FileOp::Write | FileOp::WriteBytes => b.emit(Kind::Number, Op::WriteFile(args[0], args[1])),
       };
-      return self.file_result(b, op, raw, args[0], ret);
+      let result = self.file_result(b, op, raw, args[0], ret)?;
+      return Ok(self.done_task(b, result));
     }
     let name = format!("ds_file_{}__{}", op.name(), ret);
     if !self.file_coroutines.contains(&name) {
@@ -1917,6 +2005,38 @@ impl Lowerer<'_, '_> {
     Ok(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }))
   }
 
+  /// The kind of what [`Self::await_all`] gives for a value of `kind`.
+  fn awaited_kind(&self, kind: Kind) -> Kind {
+    if !self.holds_awaited(kind) {
+      return kind;
+    }
+    match kind {
+      Kind::Task(id) => self.generator.task_result(id),
+      Kind::Array(arr) => {
+        let elem = self.generator.array_elem(arr);
+        let elems = elem.and_then(|elem| {
+          let members = self.generator.members(elem).into_iter();
+          members
+            .map(|m| self.awaited_kind(m))
+            .reduce(|a, k| self.generator.join_or_union(a, k))
+        });
+        Kind::Array(self.generator.intern_array(elems))
+      }
+      Kind::Object(shape) => {
+        let fields = self.generator.shape(shape).fields.into_iter();
+        let fields = fields.map(|(n, k)| (n, self.awaited_kind(k))).collect();
+        Kind::Object(self.generator.intern_shape(Shape { name: None, fields }))
+      }
+      _ => {
+        let members = self.generator.members(kind).into_iter();
+        members
+          .map(|m| self.awaited_kind(m))
+          .reduce(|a, k| self.generator.join_or_union(a, k))
+          .unwrap_or(kind)
+      }
+    }
+  }
+
   /// `await tasks` for an array of tasks `xs` (the elements of kind `elem`: one task kind, or
   /// a union with tasks among its members): a new array of each one's result, in order,
   /// awaiting them one after another. Tasks of different result kinds give an array of the
@@ -1926,10 +2046,7 @@ impl Lowerer<'_, '_> {
       .generator
       .members(elem)
       .into_iter()
-      .map(|m| match m {
-        Kind::Task(id) => self.generator.task_result(id),
-        other => other,
-      })
+      .map(|m| self.awaited_kind(m))
       .reduce(|a, k| self.generator.join_or_union(a, k))
       .ok_or("LLVM backend: `await` on an array with no element kind")?;
     let out = self.generator.intern_array(Some(result));
@@ -1953,7 +2070,7 @@ impl Lowerer<'_, '_> {
     b.branch(more, (body, vec![]), (exit, vec![acc]));
     b.switch_to(body);
     let t = b.emit(elem, Op::ArrayGet(xs, i));
-    let value = self.await_var(b, t)?;
+    let value = self.await_all(b, t)?;
     let value = self.coerce(b, value, result)?;
     let pushed = b.emit(out_kind, Op::ArrayPush(acc, value));
     let one = b.emit(Kind::Int, Op::Int(1));
@@ -2128,45 +2245,30 @@ impl Lowerer<'_, '_> {
     }
   }
 
-  /// `await` on one value: a task's result, or the value itself. A union with tasks among
-  /// its members (a handler that may or may not wait) awaits whichever it holds.
-  fn await_var(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
-    if self.nevers.contains(&v) {
+  /// `await` on a task: its result.
+  fn await_task(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
+    let Kind::Task(id) = b.kind(v) else {
       return Ok(v);
+    };
+    let result = self.generator.task_result(id);
+    if !b.is_coroutine() {
+      return Ok(b.emit(result, Op::AwaitBlocking(v)));
     }
-    match b.kind(v) {
-      Kind::Task(id) => {
-        let result = self.generator.task_result(id);
-        if !b.is_coroutine() {
-          return Ok(b.emit(result, Op::AwaitBlocking(v)));
-        }
-        if !self.generator.cancels() {
-          return Ok(b.emit(result, Op::Await(v)));
-        }
-        let (leave, go_on) = Self::suspend(b, v);
-        b.switch_to(leave);
-        self.close_down_to(b, 0)?;
-        if b.is_top_level() {
-          let message = "waited for a task that was cancelled".to_string();
-          let message = b.emit(Kind::Str, Op::Str(message));
-          b.fail(message);
-        } else {
-          b.terminate(super::Terminator::Cancelled);
-        }
-        b.switch_to(go_on);
-        Ok(b.emit(result, Op::TaskResult(v)))
-      }
-      kind @ Kind::Union(_)
-        if self
-          .generator
-          .members(kind)
-          .iter()
-          .any(|m| matches!(m, Kind::Task(_))) =>
-      {
-        self.switch_on_union(b, v, |lowerer, b, member, _| lowerer.await_var(b, member))
-      }
-      _ => Ok(v),
+    if !self.generator.cancels() {
+      return Ok(b.emit(result, Op::Await(v)));
     }
+    let (leave, go_on) = Self::suspend(b, v);
+    b.switch_to(leave);
+    self.close_down_to(b, 0)?;
+    if b.is_top_level() {
+      let message = "waited for a task that was cancelled".to_string();
+      let message = b.emit(Kind::Str, Op::Str(message));
+      b.fail(message);
+    } else {
+      b.terminate(super::Terminator::Cancelled);
+    }
+    b.switch_to(go_on);
+    Ok(b.emit(result, Op::TaskResult(v)))
   }
 
   /// Lower `idx` in the current block, returning the variable holding its value.
@@ -2819,13 +2921,15 @@ impl Lowerer<'_, '_> {
       // `sync call`: the call's blocking version, which gives its value.
       TypedExpr::Sync { expr, .. } => {
         let outer = std::mem::replace(&mut self.blocking, true);
-        let v = self.expr(b, expr, scope);
+        let v = self.awaited_expr(b, expr, scope);
         self.blocking = outer;
-        let v = v?;
-        Ok(match b.kind(v) {
-          Kind::Task(id) => b.emit(self.generator.task_result(id), Op::AwaitBlocking(v)),
-          _ => v,
-        })
+        match v? {
+          Awaited::Value(v) => Ok(v),
+          Awaited::Task(v) => match b.kind(v) {
+            Kind::Task(id) => Ok(b.emit(self.generator.task_result(id), Op::AwaitBlocking(v))),
+            _ => Ok(v),
+          },
+        }
       }
       TypedExpr::Unary { op, expr, .. } => {
         let inner = self.expr(b, expr, scope)?;
@@ -3102,7 +3206,7 @@ impl Lowerer<'_, '_> {
         let mut joined: Option<Var> = None;
         for part in parts {
           let v = self.expr(b, part, scope)?;
-          let v = self.await_var(b, v)?;
+          let v = self.await_all(b, v)?;
           let text = self.as_text(b, v)?;
           joined = Some(match joined {
             Some(j) => b.emit(Kind::Str, Op::Concat(j, text)),
@@ -6696,6 +6800,7 @@ impl Lowerer<'_, '_> {
       b.terminate(super::Terminator::Abort);
       return self.never_value(b);
     }
+    let blocking = func.ends_with(BLOCKING);
     let v = b.emit(
       ret,
       Op::Call {
@@ -6711,7 +6816,10 @@ impl Lowerer<'_, '_> {
       b.terminate(super::Terminator::Abort);
       return self.never_value(b);
     }
-    v
+    match blocking {
+      true => self.done_task(b, v),
+      false => v,
+    }
   }
 
   /// The kind `then_v` and `else_v` share at a join. If they can't share one but one of

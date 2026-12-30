@@ -1,0 +1,47 @@
+// In what `sync` runs, a call that isn't awaited gives a task too, as it does elsewhere: one that's
+// done. So a function gives the same however it's run.
+use time::{ sleep }
+
+struct Input { ns: [i32] }
+let ns = match Input::decode("{\"ns\": [1, 2, 3]}") {
+  Result::Ok(value) => value.ns,
+  Result::Err(_) => [],
+}
+
+f inner(n: i32): Task<i32> { sleep(1).await; n + 1 }
+f outer(n: i32) { sleep(1).await; inner(n) }
+f passes(n: i32) = inner(n)
+
+let t = sync outer(ns[0])
+print(t)
+print(t.await)
+print((sync outer(ns[1])).await + 1)
+
+f several(n: i32) { sleep(1).await; let t = inner(n); { t: t, all: [t, inner(n + 1)] } }
+let made = sync several(ns[0])
+print(made)
+print(made.await)
+
+f uses(n: i32) {
+  let a = outer(n)
+  let b = a.await
+  let c = passes(n)
+  print([a.await, b, c])
+  inner(100)
+  let d = { c: c, more: [inner(n)] }.await
+  outer(n).await.await + b.await + passes(n).await + d.c + d.more[0]
+}
+print(sync uses(ns[0]))
+print(uses(ns[0]).await)
+
+f given(t: Task<Task<i32>>) { print(t); let u = t.await; print(u); u.await }
+print(sync given(outer(ns[2])))
+
+trait Later { f later(self) }
+struct A { n: i32 }
+struct B { n: i32 }
+impl Later for A { f later(self) { sleep(1).await; inner(self.n) } }
+impl Later for B { f later(self) = inner(self.n + 10) }
+f of(x: Later) { let t = x.later(); print(t); print(t.await) }
+f both(n: i32) { of(A { n: n }).await; of(B { n: n }).await }
+sync both(ns[0])

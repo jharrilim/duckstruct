@@ -1,0 +1,16 @@
+Task
+2
+4
+{ all: [Task, Task], t: Task }
+{ all: [2, 3], t: 2 }
+[Task, Task, Task]
+10
+[Task, Task, Task]
+10
+Task
+Task
+4
+Task
+Task
+Task
+12

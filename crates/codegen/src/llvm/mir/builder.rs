@@ -232,6 +232,24 @@ impl FunctionBuilder {
       .map(|i| &i.op)
   }
 
+  /// What the call that made `var` was given, with the call taken back: where it's the last thing
+  /// done so far, of one argument, and `is` says so of the function's name.
+  pub(crate) fn take_back(&mut self, var: Var, is: impl Fn(&str) -> bool) -> Option<Var> {
+    let insts = &mut self.func.blocks[self.current.0 as usize].insts;
+    let last = insts.last().filter(|inst| inst.dest == Some(var))?;
+    let Op::Call { func, args } = &last.op else {
+      return None;
+    };
+    let [given] = args[..] else {
+      return None;
+    };
+    if !is(func) {
+      return None;
+    }
+    insts.pop();
+    Some(given)
+  }
+
   /// What each block that goes to the one with the parameter `var` gives for it, and the block
   /// it's from. `None` if `var` isn't a block's parameter.
   pub(crate) fn given_for(&self, var: Var) -> Option<Vec<(BlockId, Var)>> {
