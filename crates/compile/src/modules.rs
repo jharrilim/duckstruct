@@ -188,7 +188,6 @@ pub fn check_linked(
   native_only.extend(foreign_in_javascript(&program, modules, backend));
   native_only.extend(js_in_native(&program, modules, backend));
   native_only.extend(export_clashes(&program, modules));
-  let (not_used, unloaded) = std_paths_without_use(&program);
   let for_js = backend == duckstruct_std::Backend::Js;
   let in_tests: Vec<_> = program
     .stmts()
@@ -203,15 +202,7 @@ pub fn check_linked(
   tycheck.diagnostics.bundle.items.retain(|d| {
     d.code != "type::unreachable_case" || !in_tests.iter().any(|t| t.contains_range(d.span))
   });
-  // What else is said at a path into a module that isn't loaded follows from that.
-  let overlaps =
-    |a: syntax::TextRange, b: syntax::TextRange| a.contains_range(b) || b.contains_range(a);
-  tycheck
-    .diagnostics
-    .bundle
-    .items
-    .retain(|d| !unloaded.iter().any(|&path| overlaps(d.span, path)));
-  for d in native_only.into_iter().chain(not_used) {
+  for d in native_only {
     tycheck.diagnostics.push(d);
   }
   tycheck
@@ -337,6 +328,7 @@ fn check_linked_module(
 ) -> TyCheck {
   let files = program_files(&program, label, modules);
   let clashes = whole_use_clashes(&program);
+  let (not_used, not_reached) = std_paths_without_use(&program);
   let linked = modules
     .iter()
     .map(|m| hir::Module {
@@ -374,9 +366,6 @@ fn check_linked_module(
     (!externals.is_empty()).then_some(externals.as_slice()),
     Some(duckstruct_std::PRIMITIVE_METHODS),
   );
-  for clash in clashes {
-    tycheck.diagnostics.push(clash);
-  }
   // A module's own imports are its own check's to report.
   for problem in problems {
     if let Some(mut d) = link_problem_diagnostic(&problem) {
@@ -390,6 +379,14 @@ fn check_linked_module(
       }
       tycheck.diagnostics.push(d);
     }
+  }
+  // What else is said at a path into a module there's no `use` of follows from that.
+  let overlaps =
+    |a: syntax::TextRange, b: syntax::TextRange| a.contains_range(b) || b.contains_range(a);
+  let items = &mut tycheck.diagnostics.bundle.items;
+  items.retain(|d| !not_reached.iter().any(|&path| overlaps(d.span, path)));
+  for d in not_used.into_iter().chain(clashes) {
+    tycheck.diagnostics.push(d);
   }
   tycheck
 }
@@ -2135,6 +2132,42 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
       "{out}"
     );
     assert!(out.contains("cannot find function `double`"), "{out}");
+  }
+
+  /// A file reaches a module's items by its path only with a `use` of its own, though the program has
+  /// the module for another file's.
+  #[test]
+  fn a_path_into_a_module_that_only_another_file_uses_is_an_error() {
+    let c = (
+      "src/c.ds",
+      "pub f x(): number = 1\npub struct P { n: number }\n",
+    );
+    let a = ("src/a.ds", "use c\npub f a(): number = c::x()\n");
+    // (`use`d by its items, a module's others are had by its path.)
+    let named = "use c::{ P }\npub f b(): number = c::x()\n";
+    for b in ["use c\npub f b(): number = c::x()\n", named] {
+      let program = "use a\nuse b\nprint(a::a() + b::b())\n";
+      let (t, out) = check(program, &[a, ("src/b.ds", b), c]);
+      assert!(t.diagnostics.bundle.items.is_empty(), "{}", out);
+    }
+    let program = "use a\nprint(a::a() + c::x())\nf g(p: c::P) = p.n\n";
+    let (_, out) = check(program, &[a, c]);
+    assert!(out.contains("cannot find function `c::x`"), "{}", out);
+    assert!(out.contains("cannot find module `c`"), "{}", out);
+  }
+
+  /// So does one in a module of the program's, though the program uses it.
+  #[test]
+  fn a_module_says_to_use_a_standard_module_it_does_not() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let main_path = dir.path().join("main.ds");
+    fs::write(&main_path, "use math\nuse b\nprint(math::pi + b::b())\n").unwrap();
+    fs::write(dir.path().join("b.ds"), "pub f b(): number = math::pi\n").unwrap();
+    let Err(out) = load_module_tree(&main_path, None, None) else {
+      panic!("a module with a mistake doesn't load");
+    };
+    assert!(out.contains("`math` isn't `use`d here"), "{out}");
+    assert!(!out.contains("cannot find"), "{out}");
   }
 
   /// A path into a standard library module the program doesn't `use` says so, once for each
