@@ -1,0 +1,8 @@
+["blob 1", "given 2"]
+Result::Ok("blob 1 true")
+Result::Ok(Object { kind: "checked", data: [4] })
+Result::Ok("blob")
+["given 2", "own 0"]
+Result::Err("missing 1")
+Result::Err("small")
+Result::Err("late 1")

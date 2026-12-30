@@ -429,6 +429,7 @@ sync_given_tasks: live=0 allocations=167 bytes=6800
 sync_running_task_native: live=0 allocations=14 bytes=580
 sync_unawaited: live=0 allocations=224 bytes=9564
 tables: live=0 allocations=1358 bytes=399863
+take_apart_unknown: live=0 allocations=276 bytes=10181
 taken_elements: live=0 allocations=3577 bytes=141898
 task_cancel: live=0 allocations=109 bytes=4281
 task_group: live=0 allocations=973 bytes=45714
