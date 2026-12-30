@@ -72,6 +72,7 @@ crypto_hasher: live=0 allocations=55447 bytes=14644767
 crypto_kdfs: live=0 allocations=86 bytes=4913
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821
+crypto_sha_lengths: live=0 allocations=4238 bytes=9996826
 csv_hex_base32: live=0 allocations=1859 bytes=87953
 dataframe: live=0 allocations=1440 bytes=59139
 dataframe_groups: live=0 allocations=4377 bytes=188803
