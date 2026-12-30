@@ -282,6 +282,14 @@ impl TyCheck {
         module_map,
       );
       self.methods_checked.pop();
+      if let (None, TypedExpr::FunctionDef(def)) = (&ret, self.ty_db.expr(&fn_idx)) {
+        let typed = def.body;
+        if self.is_endless_method(&method.name, &targets, &body, &typed)
+          && self.endless_results.insert(body)
+        {
+          self.report_endless_result(Some(&method.name), &body, &typed, &ast, true);
+        }
+      }
       self.impl_method_sources.insert(fn_idx, method.value);
       // Any name written in it counts, though it may be one of its own.
       if ast.identifiers().any(|name| scope.is_in_block(name.text())) {

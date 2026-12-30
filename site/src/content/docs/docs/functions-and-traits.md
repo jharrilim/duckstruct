@@ -430,5 +430,23 @@ A function that calls itself has to end up at types it has been called with befo
 `f nest(x, n: i32) = if n == 0 { x } else { nest([x], n - 1) }` doesn't: it's compiled for
 each type it's given, and each is an array of the one before, so calling it is an error.
 
+What it returns has to end up at one type too. Nesting is fine, but not where how deep it goes is up to the
+program when it runs, as each depth is another type:
+
+```duckstruct fails
+f nest(n: i32) = if n > 0 { [nest(n - 1)] } else { [] }
+```
+
+An enum that holds itself is one type, however deep it goes:
+
+```duckstruct
+enum Nest { End, More { of: Nest } }
+f nest(n: i32) = if n > 0 { Nest::More { of: nest(n - 1) } } else { Nest::End }
+print(nest(2))   // Nest::More { of: Nest::More { of: Nest::End } }
+```
+
+A `?` or an `await` in a function wraps what it returns, in a `Result` or a task. So such a function that ends
+with a call of itself ends with `nest(n - 1)?`, and says what it returns, or with `nest(n - 1).await`.
+
 In a union such as `T | [T]` or `T | Task<T>`, `T` is worked out from whichever member the
 argument is: both `3` and `[3]` make it `number`.
