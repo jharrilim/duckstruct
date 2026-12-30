@@ -1,0 +1,23 @@
+// SHA-1, SHA-256 and HMAC-SHA-256 of data of every length up to a few blocks, against what Python's
+// `hashlib` says. (Natively they're done with the processor's own instructions, where it has them.)
+use crypto::{ sha1, sha256, hmac_sha256, Hasher }
+
+struct Input { count: i32, large: i32 }
+let input = match Input::decode("{\"count\": 300, \"large\": 1000003}") {
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { count: 0, large: 0 },
+}
+let data = (for i in 0..input.large { (i * 31 + 7) % 256 }).to_bytes()
+f first(n: i32): bytes = data.slice(0, n)
+
+// The hash of all the hashes.
+print("sha1 " + (for n in 0..input.count |Hasher::sha1()| |h| h.add(sha1(first(n)))).digest().to_hex())
+print("sha256 " + (for n in 0..input.count |Hasher::sha256()| |h| h.add(sha256(first(n)))).digest().to_hex())
+print("hmac " + (for n in 0..input.count |Hasher::sha256()| |h| h.add(hmac_sha256(first(n), first(input.count - n)))).digest().to_hex())
+print("large " + sha1(data).to_hex() + " " + sha256(data).to_hex())
+
+// In parts of 0 bytes, 1, 2 and so on, which begin anywhere in a block.
+f in_parts(start: Hasher): bytes =
+  (for i in 0..input.count |start| |h| h.add(data.slice(i * (i - 1) / 2, i * (i + 1) / 2))).digest()
+let whole = first(input.count * (input.count - 1) / 2)
+print("in parts: ${in_parts(Hasher::sha1()) == sha1(whole)} ${in_parts(Hasher::sha256()) == sha256(whole)}")

@@ -59,6 +59,11 @@ password comes from a form as one.
   functions: a dozen lines. `equal` is its `mbedtls_ct_memcmp`.) A program that uses `crypto` links its library, as one
   that uses `https` does. scrypt isn't in mbedtls: its core (Salsa20/8, BlockMix, ROMix, RFC
   7914) is about 80 lines of our own C in a `crypto.c`, over mbedtls's PBKDF2.
+- **SHA-1 and SHA-256 with the processor's own instructions**, where it has them (`sha.c`): x86-64's SHA
+  extensions, and ARM's for SHA-1, as mbedtls uses those for SHA-256 itself. mbedtls has none of the others.
+  Whether the processor has them is asked when the program runs, and what a `Hasher` holds is the same with
+  and without. On an x86-64 server, SHA-256 went from 300 MB/s to 1,350, and SHA-1 from 630 to 1,400; of 256
+  bytes, from 1.1 µs to 0.3, and 0.48 to 0.24. `sha1_checked` has to see each step of a hash, so it's as it was.
 - **In JavaScript, `js/crypto.js`**, pure JavaScript, as the runtime files must run in a
   browser: Web Crypto's `subtle.digest` is asynchronous and only in secure pages, and Node's
   `crypto` isn't in a browser. SHA-256 and SHA-512 (the latter over `BigInt`s or pairs of 32

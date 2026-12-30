@@ -22,6 +22,8 @@ use super::Kind;
 
 /// The C runtime, which a program using `crypto` is linked with.
 pub const RUNTIME_C: &str = include_str!("crypto.c");
+/// SHA-1 and SHA-256 with the processor's own instructions, linked with it.
+pub const SHA_C: &str = include_str!("sha.c");
 
 /// `sha1collisiondetection`'s files, unchanged, by their names in its source.
 pub const SHA1DC: [(&str, &str); 4] = [
