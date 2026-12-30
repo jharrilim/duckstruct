@@ -2496,6 +2496,8 @@ impl TyCheck {
             .declared_call_ty(def)
             .or_else(|| self.recursive_results.get(def).cloned())
         })
+        // (Or what it's written to, before its definition has been checked at all.)
+        .or_else(|| self.written_result(&value, module_map))
         .unwrap_or(Ty::Generic);
     }
     self.checking_ahead.push(value);
@@ -2562,6 +2564,26 @@ impl TyCheck {
     self.ahead_calls.insert(call_key, ty.clone());
     self.note_ahead(&start);
     ty
+  }
+
+  /// What a call of the function `value` gives, as it's written, if that names no type parameter.
+  fn written_result(
+    &mut self,
+    value: &DatabaseIdx,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Ty> {
+    let Expr::Function {
+      ret, type_params, ..
+    } = self.hir_db.get_expr(value)
+    else {
+      return None;
+    };
+    let ret = ret.clone().filter(|_| type_params.is_empty())?;
+    // (What's wrong with it is said where it's defined.)
+    let reported = self.diagnostics.bundle.items.len();
+    let ty = self.resolve_type(&ret, module_map);
+    self.diagnostics.bundle.items.truncate(reported);
+    (!matches!(ty, Ty::Error | Ty::Generic) && !Self::mentions_param(&ty)).then_some(ty)
   }
 
   /// What a call to the function `def` gives by what it declares, if it does (and not in
