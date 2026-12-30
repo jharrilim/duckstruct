@@ -63,13 +63,13 @@ print(headers.await?)
 print(body.await?)
 
 // A body sent a byte at a time, the last after the limit: 408, though no byte was long
-// after the one before.
+// after the one before. (By then the server may have closed the connection, which a write can say.)
 let drip = connect(address).await?
 let dripped = drip.read_line()
 drip.write_text("POST /echo HTTP/1.1\r\nContent-Length: 3\r\n\r\n").await?
-for i in 0..3 |0| |n| {
+for i in 0..3 {
   pause(230).await?
-  n + drip.write_text("x").await?
+  let _ = drip.write_text("x").await
 }
 match dripped.await? {
   Option::Some(value) => print("drip: " + value),
@@ -79,8 +79,8 @@ drip.close()
 
 // Each request on a connection has the limits afresh: these take longer than one in all.
 let kept = connect(address).await?
-for i in 0..3 |0| |n| {
-  pause(200).await?
+for i in 0..6 |0| |n| {
+  pause(100).await?
   kept.write_text("GET / HTTP/1.1\r\n\r\n").await?
   match kept.read_line().await? {
     Option::Some(value) => print("kept: " + value),
