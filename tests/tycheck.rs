@@ -6787,7 +6787,7 @@ mod opaque_structs {
       vec!["a `Ticket` can't be made here"]
     );
     assert_eq!(
-      errors("let t = shop::Ticket { id: 1 }"),
+      errors("use shop\nlet t = shop::Ticket { id: 1 }"),
       vec!["a `Ticket` can't be made here"]
     );
   }
