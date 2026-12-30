@@ -482,6 +482,7 @@ fn what_cannot_be_built_says_where_it_is() {
   let error = text(&out.stderr);
   assert!(
     error.contains("isn't supported yet") && error.contains("(at src/main.ds:3:11)"),
-    "{error}"
+    "{}",
+    error
   );
 }
