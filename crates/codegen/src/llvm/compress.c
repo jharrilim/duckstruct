@@ -9,13 +9,18 @@
  * - A format is 0 for raw DEFLATE (RFC 1951), 1 for zlib (RFC 1950), 2 for gzip (RFC 1952).
  * - `inflate` can fail on what it's given. Then it gives empty bytes, and `failure` says why
  *   until the next `inflate`; after one that worked, it's "". `used` says how many bytes the
- *   stream took, or whether the data only ended too soon. */
+ *   stream took, or whether the data only ended too soon.
+ * - What zlib works with while it decompresses is kept for the next `inflate` on the same thread:
+ *   making it takes as long as decompressing some 200 bytes. */
 
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef DS_THREADS
+#include <pthread.h>
+#endif
 
 #include "zlib.h"
 
@@ -43,6 +48,39 @@ static int window_bits(double format) {
   case 1: return 15;
   default: return 16 + 15;
   }
+}
+
+/* This thread's, from the first `inflate` on; and whether there has been one. */
+static _Thread_local z_stream kept;
+static _Thread_local int is_kept;
+
+#ifdef DS_THREADS
+/* A thread's is freed when it ends. (The main one's is the program's until that does.) */
+static pthread_key_t at_end;
+static pthread_once_t at_end_made = PTHREAD_ONCE_INIT;
+static void end_inflating(void *s) { inflateEnd(s); }
+static void make_at_end(void) {
+  if (pthread_key_create(&at_end, end_inflating) != 0) must(NULL);
+}
+#endif
+
+/* `kept`, ready for a stream in `format`. */
+static z_stream *inflating(double format) {
+  z_stream *s = &kept;
+  /* (`feed` takes these for a stream's own.) */
+  s->next_in = NULL;
+  s->avail_in = 0;
+  if (is_kept) {
+    if (inflateReset2(s, window_bits(format)) != Z_OK) must(NULL);
+    return s;
+  }
+  if (inflateInit2(s, window_bits(format)) != Z_OK) must(NULL);
+  is_kept = 1;
+#ifdef DS_THREADS
+  pthread_once(&at_end_made, make_at_end);
+  if (pthread_setspecific(at_end, s) != 0) must(NULL);
+#endif
+  return s;
 }
 
 /* A growing buffer of output. */
@@ -110,10 +148,9 @@ void *ds_compress_deflate(const char *data, double level, double format) {
   return block;
 }
 
-static void *failing(buffer *out, z_stream *s, const char *why) {
+static void *failing(buffer *out, const char *why) {
   snprintf(failed, sizeof failed, "%s", why);
   used = CORRUPT;
-  inflateEnd(s);
   free(out->data);
   return ds_compress_block("", 0);
 }
@@ -126,52 +163,49 @@ static void *unpack(const unsigned char *in, int64_t length, double format, doub
                     int64_t first, int one) {
   int64_t at = 0;
   int gzip = (int)format == 2;
-  z_stream s;
-  memset(&s, 0, sizeof s);
+  z_stream *s = inflating(format);
   failed[0] = 0;
-  if (inflateInit2(&s, window_bits(format)) != Z_OK) must(NULL);
   if (limit >= 0 && first > (int64_t)limit + 1) first = (int64_t)limit + 1;
-  buffer out = start(&s, first);
+  buffer out = start(s, first);
   for (;;) {
-    feed(&s, in, length, &at);
+    feed(s, in, length, &at);
     /* (`Z_FINISH`: a stream that's done in one call needs no window kept for the next.) */
-    int rc = inflate(&s, Z_FINISH);
+    int rc = inflate(s, Z_FINISH);
     if (rc == Z_STREAM_END) {
-      int64_t after = (length - at) + s.avail_in;
+      int64_t after = (length - at) + s->avail_in;
       used = length - after;
       if (after == 0 || one) break;
       if (!gzip) {
         char why[80];
         snprintf(why, sizeof why, "%lld bytes come after the end of the compressed data",
                  (long long)after);
-        return failing(&out, &s, why);
+        return failing(&out, why);
       }
-      inflateReset(&s);
+      inflateReset(s);
     } else if (rc == Z_NEED_DICT) {
-      return failing(&out, &s, "the data needs a preset dictionary");
+      return failing(&out, "the data needs a preset dictionary");
     } else if (rc == Z_DATA_ERROR) {
-      return failing(&out, &s, s.msg ? s.msg : "the data is corrupt");
+      return failing(&out, s->msg ? s->msg : "the data is corrupt");
     } else if (rc == Z_MEM_ERROR) {
       must(NULL);
-    } else if (rc == Z_BUF_ERROR && s.avail_in == 0 && at == length && s.avail_out > 0) {
-      void *none = failing(&out, &s, "the data ends before the compressed stream does");
+    } else if (rc == Z_BUF_ERROR && s->avail_in == 0 && at == length && s->avail_out > 0) {
+      void *none = failing(&out, "the data ends before the compressed stream does");
       used = CUT_SHORT;
       return none;
     }
-    if (limit >= 0 && (double)(s.next_out - out.data) > limit) {
+    if (limit >= 0 && (double)(s->next_out - out.data) > limit) {
       char why[80];
       snprintf(why, sizeof why, "it decompresses to more than %.0f bytes", limit);
-      return failing(&out, &s, why);
+      return failing(&out, why);
     }
-    room(&out, &s);
+    room(&out, s);
   }
-  if (limit >= 0 && (double)(s.next_out - out.data) > limit) {
+  if (limit >= 0 && (double)(s->next_out - out.data) > limit) {
     char why[80];
     snprintf(why, sizeof why, "it decompresses to more than %.0f bytes", limit);
-    return failing(&out, &s, why);
+    return failing(&out, why);
   }
-  void *block = give(&out, &s);
-  inflateEnd(&s);
+  void *block = give(&out, s);
   return block;
 }
 

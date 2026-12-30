@@ -1,0 +1,50 @@
+// skip-js: `thread` needs a native build
+// One stream after another, of each format, right after ones that failed at each step, and on
+// threads: what zlib keeps from one to the next must make no difference.
+use compress::{ Deflate, Zlib, Gzip, CompressError }
+use thread::{ thread, Stop }
+
+struct Input { word: string, times: i32 }
+let input = match Input::decode("{\"word\": \"abcdefghij\", \"times\": 20000}") {
+  Result::Ok(v) => v,
+  Result::Err(e) => Input { word: "", times: 0 },
+}
+
+let small = input.word.to_bytes()
+// More than zlib's window (32 KiB), so that one's kept.
+let large = (for i in 0..input.times { "${input.word}${i * 7919 % 1000}" }).join("").to_bytes()
+
+f said(r: Result<bytes, CompressError>, expected: bytes): string = match r {
+  Result::Ok(data) => if data == expected { "right" } else { "WRONG" },
+  Result::Err(error) => error.message(),
+}
+
+f all(): [string] = {
+  let packed = Zlib::compress(large)
+  let raw = Deflate::compress(small)
+  let zipped = Gzip::compress(small)
+  [
+    said(Zlib::decompress(packed), large),
+    said(Deflate::decompress(raw), small),
+    said(Gzip::decompress(zipped + Gzip::compress(large)), small + large),
+    // Too much, too short, not this format, something after it, and then each that's fine.
+    said(Zlib::decompress(packed, limit = 100000), large),
+    said(Gzip::decompress(zipped), small),
+    said(Zlib::decompress(packed.slice(0, packed.length() / 2)), large),
+    said(Deflate::decompress(raw), small),
+    said(Zlib::decompress(zipped), small),
+    said(Zlib::decompress(Zlib::compress(small)), small),
+    said(Zlib::decompress(Zlib::compress(small) + b"more"), small),
+    match Zlib::decompress_at(b"more" + Zlib::compress(small) + packed, 4, limit = 10) {
+      Result::Ok(one) => "${one.data == small} ${one.used == Zlib::compress(small).length() as i64}",
+      Result::Err(error) => error.message(),
+    },
+    said(Deflate::decompress(b""), b""),
+    said(Zlib::decompress(packed), large),
+  ]
+}
+
+let here = all()
+print(here)
+let on_threads = await for _ in 0..4 { thread(f(_s: Stop): [string] = all()) }
+print(for there in on_threads { there == here })
