@@ -78,3 +78,8 @@ pub f __benchmark(name: string, body: f(): _) {
   let waiting = __run_benchmark(name, body)
 }
 pub f __sample(rounds: number, ms: number) { let said = __test_sample(rounds, ms) }
+
+// Whether a benchmark takes turns with another build of it (`ds bench --against`), and then
+// waiting for its turn: whether to take another sample.
+pub f __paired(): boolean = __test_paired() == 1
+pub f __wait(): boolean = __test_await_turn() == 1

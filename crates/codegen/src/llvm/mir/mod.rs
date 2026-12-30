@@ -510,11 +510,14 @@ pub(crate) enum NetOp {
   /// The `time` module's: a timer, which the same runtime waits for.
   Sleep,
   /// The `testing` module's: waiting for a test's turn, saying it's over, going into or out of
-  /// a `with let`, and saying how long rounds of a benchmark took (`testing.c`).
+  /// a `with let`, saying how long rounds of a benchmark took, whether it takes turns with another
+  /// build of it, and waiting for its turn (`testing.c`).
   Turn,
   Turned,
   Within,
   Sample,
+  Paired,
+  AwaitTurn,
   /// The `os` module's, about a child (`process.c`): starting it, why that failed, its
   /// stdin's, stdout's or stderr's handle, waiting for its end, asking it to, and ending it.
   Spawn,
@@ -562,7 +565,12 @@ impl NetOp {
   /// this one, if it's of that.
   pub(crate) fn main_threads(self) -> Option<&'static str> {
     match self {
-      NetOp::Turn | NetOp::Turned | NetOp::Within | NetOp::Sample => Some("`testing`"),
+      NetOp::Turn
+      | NetOp::Turned
+      | NetOp::Within
+      | NetOp::Sample
+      | NetOp::Paired
+      | NetOp::AwaitTurn => Some("`testing`"),
       NetOp::Spawn | NetOp::Problem | NetOp::Stream | NetOp::Ended | NetOp::Stop | NetOp::End => {
         Some("other programs")
       }
@@ -576,7 +584,7 @@ impl NetOp {
     }
   }
 
-  pub(crate) const ALL: [NetOp; 53] = [
+  pub(crate) const ALL: &'static [NetOp] = &[
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::StartTls,
@@ -605,6 +613,8 @@ impl NetOp {
     NetOp::Turned,
     NetOp::Within,
     NetOp::Sample,
+    NetOp::Paired,
+    NetOp::AwaitTurn,
     NetOp::Spawn,
     NetOp::Problem,
     NetOp::Stream,
@@ -640,6 +650,8 @@ impl NetOp {
       "__test_ended" => return Some(NetOp::Turned),
       "__test_within" => return Some(NetOp::Within),
       "__test_sample" => return Some(NetOp::Sample),
+      "__test_paired" => return Some(NetOp::Paired),
+      "__test_await_turn" => return Some(NetOp::AwaitTurn),
       "__os_spawn" => return Some(NetOp::Spawn),
       "__os_problem" => return Some(NetOp::Problem),
       "__os_stream" => return Some(NetOp::Stream),
@@ -663,7 +675,7 @@ impl NetOp {
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
-    NetOp::ALL.into_iter().find(|op| op.name() == name)
+    NetOp::ALL.iter().copied().find(|op| op.name() == name)
   }
 
   /// Its name: the leaf's without `__net_`, and the C function's without `ds_net_`.
@@ -697,6 +709,8 @@ impl NetOp {
       NetOp::Turned => "turned",
       NetOp::Within => "within",
       NetOp::Sample => "sample",
+      NetOp::Paired => "paired",
+      NetOp::AwaitTurn => "await_turn",
       NetOp::Spawn => "spawn",
       NetOp::Problem => "problem",
       NetOp::Stream => "stream",
@@ -747,7 +761,12 @@ impl NetOp {
       | NetOp::FhClose => &[Kind::Number],
       NetOp::SignalSet | NetOp::SignalChild | NetOp::Sample => &[Kind::Number, Kind::Number],
       NetOp::Turn => &[Kind::Str, Kind::Number],
-      NetOp::Turned | NetOp::Problem | NetOp::WsKey | NetOp::Stdin => &[],
+      NetOp::Turned
+      | NetOp::Paired
+      | NetOp::AwaitTurn
+      | NetOp::Problem
+      | NetOp::WsKey
+      | NetOp::Stdin => &[],
       // The program, its arguments and how many, its environment and how many, its folder, and
       // what its stdin, stdout and stderr are, and its limits on CPU time and memory.
       NetOp::Spawn => &[
@@ -834,6 +853,8 @@ impl NetOp {
         | NetOp::Turned
         | NetOp::Within
         | NetOp::Sample
+        | NetOp::Paired
+        | NetOp::AwaitTurn
         | NetOp::Spawn
         | NetOp::Stream
         | NetOp::Stop

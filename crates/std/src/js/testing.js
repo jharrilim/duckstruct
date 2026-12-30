@@ -115,6 +115,13 @@ Duckstruct.Lib.Testing =
         within += change;
         return within;
       },
+      // (Only native programs are compared.)
+      paired: function () {
+        return 0;
+      },
+      await_turn: function () {
+        return 0;
+      },
       sample: function (rounds, ms) {
         say("sample " + rounds + " " + ms);
         return 0;

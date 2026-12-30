@@ -1,10 +1,12 @@
 //! What `ds test` and `ds bench` share: finding the files to run, and following a program as it goes
 //! through what it runs.
 
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ast::stmt::Stmt;
@@ -190,19 +192,7 @@ fn watch(
   let _ = (out.join(), err.join());
   let written = written.lock().expect("no reader panics");
   written.events[events..].iter().for_each(|line| event(line));
-  let why = if timed_out {
-    let seconds = limit.as_secs();
-    let unit = if seconds == 1 { "second" } else { "seconds" };
-    Some(format!("took longer than {} {}", seconds, unit))
-  } else if status.success() {
-    None
-  } else {
-    Some(match status.code() {
-      Some(1) => String::new(),
-      Some(code) => format!("ended with status {}", code),
-      None => "crashed".to_string(),
-    })
-  };
+  let why = ended_badly(status, timed_out.then_some(limit));
   Ok(read(
     &String::from_utf8_lossy(&written.out),
     &String::from_utf8_lossy(&written.err),
@@ -253,6 +243,144 @@ pub(super) fn go_through(
       Some(next) => from = next,
       None => return Ok(()),
     }
+  }
+}
+
+/// A program that waits for its turns (`ds bench --against`), so that only one of two runs at a
+/// time.
+pub(super) struct Paired {
+  child: Child,
+  word: String,
+  /// Each line it writes, until it ends.
+  lines: Receiver<String>,
+  err: JoinHandle<Vec<u8>>,
+  out: String,
+}
+
+/// Where a [`Paired`] program stopped.
+pub(super) enum Stopped {
+  /// It waits for its next turn.
+  Waiting,
+  Ended(Ran),
+}
+
+impl Paired {
+  /// Starts `program`, to run only the benchmark of this number. Or, without one, to say what
+  /// they are.
+  pub(super) fn start(program: &Path, one: Option<usize>) -> Result<Self, String> {
+    let word = made_up_word();
+    let mut command = Command::new(program);
+    command
+      .env("DS_TEST_WORD", &word)
+      .env("DS_TEST_BENCHMARKS", "1")
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped());
+    for other in [
+      "DS_TEST_FROM",
+      "DS_TEST_ONLY",
+      "DS_TEST_ONE",
+      "DS_TEST_LIST",
+    ] {
+      command.env_remove(other);
+    }
+    match one {
+      Some(one) => command.env("DS_TEST_ONE", one.to_string()),
+      None => command.env("DS_TEST_LIST", "1"),
+    };
+    let mut child = command.spawn().map_err(|e| not_started(&command, &e))?;
+    let out = child.stdout.take().expect("piped");
+    let mut err = child.stderr.take().expect("piped");
+    let (send, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+      let mut out = BufReader::new(out);
+      let mut line = Vec::new();
+      while out.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+        let text = String::from_utf8_lossy(&line).into_owned();
+        line.clear();
+        if send.send(text).is_err() {
+          return;
+        }
+      }
+    });
+    let err = std::thread::spawn(move || {
+      let mut all = Vec::new();
+      let _ = err.read_to_end(&mut all);
+      all
+    });
+    Ok(Self {
+      child,
+      word,
+      lines,
+      err,
+      out: String::new(),
+    })
+  }
+
+  /// Has it take a sample, or, with `false`, clean up and end.
+  pub(super) fn go(&mut self, sample: bool) {
+    let said: &[u8] = if sample { b"1" } else { b"0" };
+    // (One that has ended says why when it's followed.)
+    let mut to = self.child.stdin.as_ref().expect("piped");
+    let _ = to.write_all(said);
+  }
+
+  /// Follows it until it waits or ends, for `limit` at most between its lines. `event` is given
+  /// those that say what it's at.
+  pub(super) fn follow(
+    &mut self,
+    limit: Duration,
+    mut event: impl FnMut(&str),
+  ) -> Result<Stopped, String> {
+    let mut late = false;
+    loop {
+      let line = match self.lines.recv_timeout(limit) {
+        Ok(line) => line,
+        Err(RecvTimeoutError::Disconnected) => break,
+        Err(RecvTimeoutError::Timeout) => {
+          late = true;
+          let _ = self.child.kill();
+          break;
+        }
+      };
+      self.out.push_str(&line);
+      if let Some(said) = line.strip_prefix(&self.word) {
+        match said.trim() {
+          "wait" => return Ok(Stopped::Waiting),
+          said => event(said),
+        }
+      }
+    }
+    let status = self.child.wait().map_err(|e| e.to_string())?;
+    let err = std::mem::replace(&mut self.err, std::thread::spawn(Vec::new));
+    let err = err.join().expect("no reader panics");
+    let why = ended_badly(status, late.then_some(limit));
+    let err = String::from_utf8_lossy(&err);
+    Ok(Stopped::Ended(read(&self.out, &err, &self.word, why)))
+  }
+}
+
+impl Drop for Paired {
+  fn drop(&mut self) {
+    // (Nothing to do for one that has ended.)
+    let _ = self.child.kill();
+    let _ = self.child.wait();
+  }
+}
+
+/// How a program ended, if not well (empty when it will have said itself). `late` is how long it
+/// had, if it took longer.
+fn ended_badly(status: ExitStatus, late: Option<Duration>) -> Option<String> {
+  if let Some(limit) = late {
+    let seconds = limit.as_secs();
+    let unit = if seconds == 1 { "second" } else { "seconds" };
+    return Some(format!("took longer than {} {}", seconds, unit));
+  }
+  match status.code() {
+    Some(0) => None,
+    Some(1) => Some(String::new()),
+    Some(code) => Some(format!("ended with status {}", code)),
+    None => Some("crashed".to_string()),
   }
 }
 

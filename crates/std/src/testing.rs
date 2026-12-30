@@ -44,6 +44,15 @@ fn sample_ty() -> Ty {
   }
 }
 
+/// `__test_paired()`: 1 when a benchmark takes turns with another build of it. And
+/// `__test_await_turn()`, which then waits for its turn: 1 to take a sample, and 0 when it's done.
+fn turns_ty() -> Ty {
+  Ty::Function {
+    params: vec![],
+    ret: Some(Box::new(Ty::number())),
+  }
+}
+
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "testing",
   backends: BackendSet::ALL,
@@ -70,6 +79,16 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       name: "__test_sample",
       backends: BackendSet::ALL,
       signature: sample_ty,
+    },
+    ExternalDescriptor {
+      name: "__test_paired",
+      backends: BackendSet::ALL,
+      signature: turns_ty,
+    },
+    ExternalDescriptor {
+      name: "__test_await_turn",
+      backends: BackendSet::ALL,
+      signature: turns_ty,
     },
   ],
 };

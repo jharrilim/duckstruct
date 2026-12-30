@@ -105,7 +105,8 @@ Runs tests: see [Testing](../testing/). With `--workspace`, those of every proje
 
 Times the project's benchmarks: see [Benchmarking](../benchmarking/). It builds native programs with the
 `release` profile, whatever the project is for, so it needs a `ds` built with LLVM. `--dev` builds with `dev`, and
-`--workspace` is as for `ds test`.
+`--workspace` is as for `ds test`. `--save <name>` keeps them, and `--against <name>` says [what a change
+did](../benchmarking/#before-and-after-a-change).
 
 ### `ds fmt [paths]`
 
