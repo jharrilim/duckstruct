@@ -173,7 +173,7 @@ entry:
   %at = getelementptr i8, ptr %0, i64 -8
   %class = load i64, ptr %at, align 4
   %mallocs = icmp slt i64 %class, 0
-  br i1 %mallocs, label %give, label %keep
+  br i1 %mallocs, label %large, label %keep
 
 keep:                                             ; preds = %entry
   %here = call ptr @llvm.threadlocal.address.p0(ptr @ds_free_blocks)
@@ -183,11 +183,25 @@ keep:                                             ; preds = %entry
   store ptr %0, ptr %list, align 8
   ret void
 
-give:                                             ; preds = %entry
-  %at1 = getelementptr i8, ptr %0, i64 %class
-  call void @free(ptr %at1)
+large:                                            ; preds = %entry
+  %mapped = icmp eq i64 %class, -9223372036854775808
+  br i1 %mapped, label %unmap, label %give
+
+give:                                             ; preds = %large
+  %at3 = getelementptr i8, ptr %0, i64 %class
+  call void @free(ptr %at3)
+  ret void
+
+unmap:                                            ; preds = %large
+  %at1 = getelementptr i8, ptr %0, i64 -24
+  %base = load ptr, ptr %at1, align 8
+  %at2 = getelementptr i8, ptr %0, i64 -16
+  %bytes = load i64, ptr %at2, align 4
+  %1 = call i32 @munmap(ptr %base, i64 %bytes)
   ret void
 }
+
+declare i32 @munmap(ptr, i64)
 
 define private ptr @ds_pool_realloc(ptr %0, i64 %1, i64 %2) {
 entry:
@@ -204,20 +218,15 @@ pooled:                                           ; preds = %entry
 same:                                             ; preds = %pooled
   ret ptr %0
 
-moved:                                            ; preds = %pooled
+moved:                                            ; preds = %large, %pooled
   %to = call ptr @ds_pool_alloc_rc(i64 %2)
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %to, ptr align 16 %0, i64 %1, i1 false)
   call void @ds_pool_free(ptr %0)
   ret ptr %to
 
 large:                                            ; preds = %entry
-  %at1 = getelementptr i8, ptr %0, i64 %class
-  %most = add i64 %2, 127
-  %lines = and i64 %most, -64
-  %total = sub i64 %lines, 8
-  %mem = call ptr @realloc(ptr %at1, i64 %total)
-  %refused = icmp eq ptr %mem, null
-  br i1 %refused, label %no_memory, label %given
+  %mapped = icmp eq i64 %class, -9223372036854775808
+  br i1 %mapped, label %moved, label %own
 
 along:                                            ; preds = %given
   %at2 = getelementptr i8, ptr %mem, i64 %before
@@ -232,11 +241,20 @@ done:                                             ; preds = %along, %given
   store i64 %back, ptr %at5, align 4
   ret ptr %at4
 
-no_memory:                                        ; preds = %large
+own:                                              ; preds = %large
+  %at1 = getelementptr i8, ptr %0, i64 %class
+  %most = add i64 %2, 127
+  %lines = and i64 %most, -64
+  %total = sub i64 %lines, 8
+  %mem = call ptr @realloc(ptr %at1, i64 %total)
+  %refused = icmp eq ptr %mem, null
+  br i1 %refused, label %no_memory, label %given
+
+no_memory:                                        ; preds = %own
   call void @ds_out_of_memory()
   unreachable
 
-given:                                            ; preds = %large
+given:                                            ; preds = %own
   %start = ptrtoint ptr %mem to i64
   %3 = sub i64 32, %start
   %past = and i64 %3, 63
