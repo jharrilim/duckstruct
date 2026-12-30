@@ -1,0 +1,7 @@
+// A type of the same name as `two`'s, with a method and a function of the same names.
+struct Box { a: i32 }
+impl Box {
+  f show(self): string = "one ${self.a}"
+  f of(a: i32): Box = Box { a }
+}
+pub f one(): string = Box::of(1).show()

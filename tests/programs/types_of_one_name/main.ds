@@ -1,0 +1,5 @@
+// Modules that use each other, each with a type `Box` of its own that has the same methods.
+use two
+use two::{ Box }
+print(two::two())
+print(Box::of("y").show())

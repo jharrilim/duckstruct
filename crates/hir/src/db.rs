@@ -2326,6 +2326,12 @@ impl Database {
     out
   }
 
+  /// Forgets the functions that the types of the file before have: one of the same name in the next
+  /// is another type.
+  pub(crate) fn forget_type_functions(&mut self) {
+    self.type_functions.clear();
+  }
+
   /// Forgets the functions that the types called `types` have, and returns them.
   fn take_type_functions(&mut self, types: &[String]) -> Vec<String> {
     if types.is_empty() {

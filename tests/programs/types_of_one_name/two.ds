@@ -1,0 +1,7 @@
+use one
+pub struct Box { b: string }
+impl Box {
+  f show(self): string = "two " + self.b
+  f of(b: string): Box = Box { b }
+}
+pub f two(): string = one::one() + ", " + Box::of("x").show()
