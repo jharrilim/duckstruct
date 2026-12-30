@@ -202,6 +202,8 @@ pub struct TyCheck {
   /// A generic function's declared result written with its type parameters (and where),
   /// by function, checked at each call.
   generic_ret_types: FxHashMap<TypedDatabaseIdx, (Ty, TextRange)>,
+  /// The same with every type parameter unknown (see [`TyCheck::declared_open`]).
+  open_ret_types: FxHashMap<TypedDatabaseIdx, Ty>,
   /// Functions declared to return a type, with a parameter that isn't declared to be one, so
   /// that what the body gives may only be known at a call: where that type is written.
   unsure_ret_types: FxHashMap<TypedDatabaseIdx, TextRange>,
@@ -614,6 +616,7 @@ impl TyCheck {
       lets_of_params: FxHashMap::default(),
       generic_param_types: FxHashMap::default(),
       generic_ret_types: FxHashMap::default(),
+      open_ret_types: FxHashMap::default(),
       unsure_ret_types: FxHashMap::default(),
       try_scopes: vec![tries::TryScope::top_level()],
       loop_scopes: Vec::new(),
@@ -2845,7 +2848,7 @@ impl TyCheck {
     if failed {
       return Some(Ty::Error);
     }
-    let ty = match self.declared_ret_types.get(&def) {
+    let ty = match self.declared_open(&def) {
       Some(declared) => Self::with_declared_args(&ty, declared),
       None => ty,
     };
@@ -2933,7 +2936,7 @@ impl TyCheck {
     let mut ty = dep.ty_db.expr(typed_stmt.value()).ty().clone();
     // A function's result with its declared type arguments, as at a call.
     if let (Ty::Function { ret: Some(ret), .. }, Some(declared)) =
-      (&mut ty, dep.declared_ret_types.get(typed_stmt.value()))
+      (&mut ty, dep.declared_open(typed_stmt.value()))
     {
       **ret = Self::with_declared_args(ret, declared);
     }
@@ -3763,7 +3766,7 @@ impl TyCheck {
         self.entry_call = entry_call;
         self.check_in(self.origin.clone());
         // A declared number result: a flexible number the body gives is that type.
-        if let Some(declared) = self.declared_ret_types.get(lhs).cloned() {
+        if let Some(declared) = self.declared_open(lhs).cloned() {
           let converted = self.convert_to(body, &declared, ast.span());
           if converted != body {
             body = converted;
@@ -3771,7 +3774,7 @@ impl TyCheck {
           }
         }
         // Its declared result's type arguments, in what this call gives.
-        let body_ty = match self.declared_ret_types.get(lhs) {
+        let body_ty = match self.declared_open(lhs) {
           Some(declared) => Self::with_declared_args(&checked_body_ty, declared),
           None => checked_body_ty,
         };
@@ -3793,6 +3796,7 @@ impl TyCheck {
           return self.ty_db.alloc(TypedExpr::Error);
         }
         let body_ty = self.task_as_declared(lhs, &formals, &written_args, body_ty);
+        let body_ty = self.told_by_arguments(lhs, &formals, &written_args, body_ty);
         // Whether it's async is the definition's to say: this call's version of the body
         // also holds its arguments, which may await (`show(read(p).await)`).
         let is_async = match self.ty_db.expr(lhs) {

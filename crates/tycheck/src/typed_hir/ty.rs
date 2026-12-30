@@ -1180,7 +1180,73 @@ impl Ty {
           })
           .collect(),
       )),
+      (Ty::Union(ks), _) => Ty::Union(ks.iter().map(|k| k.told(given)).collect()),
+      (Ty::Instance(name, ks, _), _) => {
+        let args = ks.iter().enumerate();
+        let args = args.map(|(i, k)| k.told_by_all(given.type_arguments(name, i)));
+        Ty::Instance(*name, args.collect(), None)
+      }
+      (Ty::Map(k, v), _) => {
+        let given: Vec<(&Ty, &Ty)> = given
+          .each()
+          .iter()
+          .filter_map(|g| match g {
+            Ty::Map(k, v) => Some((k.as_ref(), v.as_ref())),
+            _ => None,
+          })
+          .collect();
+        Ty::Map(
+          Box::new(k.told_by_all(given.iter().map(|g| g.0))),
+          Box::new(v.told_by_all(given.iter().map(|g| g.1))),
+        )
+      }
+      (Ty::Task(k), Ty::Task(g)) => Ty::Task(Box::new(k.told(g))),
+      (Ty::Channel(k), Ty::Channel(g)) => Ty::Channel(Box::new(k.told(g))),
+      (Ty::Function { params, ret }, Ty::Function { params: ps, ret: r })
+        if params.len() == ps.len() =>
+      {
+        Ty::Function {
+          params: params.iter().zip(ps).map(|(k, g)| k.told(g)).collect(),
+          ret: match (ret, r) {
+            (Some(k), Some(g)) => Some(Box::new(k.told(g))),
+            _ => ret.clone(),
+          },
+        }
+      }
+      // Of several, those that are one (`[_]`, of an `[i32] | string`).
+      (_, Ty::Union(gs)) => {
+        let alike = |g: &&Ty| std::mem::discriminant(*g) == std::mem::discriminant(self);
+        let told: Vec<Ty> = gs.iter().filter(alike).map(|g| self.told(g)).collect();
+        match told.is_empty() {
+          true => self.clone(),
+          false => Ty::union(told),
+        }
+      }
       _ => self.clone(),
+    }
+  }
+
+  /// What each of this type's members says that the type argument `at` of `name` is: of an
+  /// enum's variant, what any of its variants does, as they have the same type parameters.
+  pub fn type_arguments<'t>(&'t self, name: &'t str, at: usize) -> impl Iterator<Item = &'t Ty> {
+    let of = |name: &'t str| name.split_once("::").map(|(of, _)| of);
+    self.each().iter().filter_map(move |m| match m {
+      Ty::Instance(n, args, _) if **n == *name || (of(n).is_some() && of(n) == of(name)) => {
+        args.get(at)
+      }
+      _ => None,
+    })
+  }
+
+  /// [`Ty::told`] what each of `given`, which are of values that may be here, says together.
+  pub fn told_by_all<'t>(&self, given: impl Iterator<Item = &'t Ty>) -> Ty {
+    let known: Vec<Ty> = given
+      .filter(|g| !matches!(g, Ty::Generic | Ty::Error))
+      .cloned()
+      .collect();
+    match known.len() {
+      0 => self.clone(),
+      _ => self.told(&Ty::union(known)),
     }
   }
 

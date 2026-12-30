@@ -296,7 +296,7 @@ fn lower_with<'g>(
     globals: HashMap::new(),
     functions: Vec::new(),
     text_functions: HashSet::new(),
-    declared_results: tycheck.declared_results().collect(),
+    declared_results: tycheck.declared_open_results().collect(),
     ret_kinds: HashMap::new(),
     in_progress: HashSet::new(),
     nested: HashMap::new(),

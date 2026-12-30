@@ -1,0 +1,6 @@
+Result::Ok("a12")
+Result::Ok("12")
+Result::Ok("b b b b")
+Result::Err(Bad { why: "full" })
+Result::Ok("c")
+Result::Err(Bad { why: "empty" })

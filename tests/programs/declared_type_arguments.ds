@@ -1,0 +1,64 @@
+// What a generic function is declared to give, where the type parameter is inside another type:
+// what it stands for at the call isn't lost.
+struct Turn<T> { value: T, done: boolean = false }
+struct Bad { why: string }
+struct Out { held: string }
+impl Out {
+  f flush(self): Result<Out, Bad> = if self.held == "full" {
+    Result::Err(Bad { why: "full" })
+  } else {
+    Result::Ok(self)
+  }
+}
+trait Shown { f shown(self): string }
+impl Shown for Out { f shown(self): string = "<" + self.held + ">" }
+
+f pause(n: i32 | Task<i32>) = n.await
+f soon(): Task<i32> { pause(1).await }
+
+// Through a callback that awaits a generic function, and says nothing of what it gives.
+f at_once<T>(turn: Turn<T>): Task<Result<Turn<T>, Bad>> { soon().await; Result::Ok(turn) }
+f fold<T>(steps: [i32], start: T, by: f(T, i32): Task<Result<Turn<T>, Bad>>): Task<Result<T, Bad>> {
+  let ready = for step in steps |Turn { value: start }| |turn| if turn.done {
+    break turn
+  } else {
+    by(turn.value, step).await?
+  }
+  ready.value
+}
+f folded(held: string): Task<Result<string, Bad>> {
+  let done = fold(
+    [1, 2],
+    Out { held },
+    f(s: Out, step: i32) = at_once(Turn { value: Out { held: s.held + "${step}" } }).await,
+  ).await?
+  done.flush()?.held
+}
+print(folded("a").await)
+print(folded("").await)
+
+// In an array, a tuple, a map and a function.
+f listed<T>(v: T): Result<[T], Bad> = Result::Ok([v, v])
+f paired<T>(v: T): Result<(T, i32), Bad> = Result::Ok((v, 1))
+f mapped<T>(v: T): Result<Map<string, T>, Bad> = Result::Ok(["it": v])
+f giving<T>(v: T): Turn<f(): T> = Turn { value: f() = v }
+f within(o: Out): Result<string, Bad> {
+  let a = listed(o)?[1].flush()?.held
+  let b = paired(o)?.0.flush()?.held
+  let c = mapped(o)?["it"].flush()?.held
+  let give = giving(o).value
+  let d = give().flush()?.held
+  [a, b, c, d].join(" ")
+}
+print(within(Out { held: "b" }))
+print(within(Out { held: "full" }))
+
+// One with a bound is what it was given too, and not only something with the trait.
+f shown<T: Shown>(v: T): Result<Turn<T>, Bad> = if v.shown() == "<>" {
+  Result::Err(Bad { why: "empty" })
+} else {
+  Result::Ok(Turn { value: v })
+}
+f bound(o: Out): Result<string, Bad> = shown(o)?.value.flush()?.held
+print(bound(Out { held: "c" }))
+print(bound(Out { held: "" }))

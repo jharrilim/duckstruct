@@ -4533,6 +4533,69 @@ mod declared_type_arguments {
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
     assert_eq!(written(&t, "w"), "Option::Some<i32>");
   }
+
+  /// `T` in another type in the result, whatever that is, and whether or not it has a bound.
+  #[test]
+  fn a_type_parameter_keeps_it_inside_another_type() {
+    let given = "struct Turn<T> { value: T }\nstruct Bad { why: string }\nstruct Out { held: string }\n\
+                 trait Shown { f shown(self): string }\nimpl Shown for Out { f shown(self): string = self.held }\n";
+    for (result, value, of) in [
+      ("Turn<T>", "Turn { value: v }", "Turn<Out>"),
+      ("[T]", "[v]", "[Out]"),
+      ("(T, i32)", "(v, 1)", "(Out, i32)"),
+      ("Map<string, T>", "[\"a\": v]", "Map<string, Out>"),
+      (
+        "Turn<[(T, i32)]>",
+        "Turn { value: [(v, 1)] }",
+        "Turn<[(Out, i32)]>",
+      ),
+      (
+        "Option<Option<T>>",
+        "Option::Some(Option::Some(v))",
+        "Option<Option<Out>>",
+      ),
+      ("Turn<f(): T>", "Turn { value: f() = v }", "Turn<f(): Out>"),
+    ] {
+      for param in ["T", "T: Shown"] {
+        let t = check(&format!(
+          "{given}f at<{param}>(v: T): Result<{result}, Bad> = Result::Ok({value})\n\
+           let r = at(Out {{ held: \"a\" }})"
+        ));
+        assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+        assert_eq!(
+          written(&t, "r"),
+          format!("Result::Ok<{of}, Bad>"),
+          "{param}"
+        );
+      }
+    }
+  }
+
+  /// The body of a call only gives an `Err`, which says nothing of `T`: the arguments do.
+  #[test]
+  fn a_type_parameter_is_what_the_arguments_say_where_the_body_does_not() {
+    let t = check(
+      "struct Bad { why: string }\nstruct Out { held: string }\n\
+       f at<T>(v: T, ok: boolean): Result<[T], Bad> = if ok { Result::Ok([v]) } else { Result::Err(Bad { why: \"\" }) }\n\
+       let r = at(Out { held: \"a\" }, false)\nf either(ok: boolean) = at(Out { held: \"a\" }, ok)\nlet s = either(true)",
+    );
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(written(&t, "r"), "Result::Err<[Out], Bad>");
+    assert_eq!(written(&t, "either"), "f(boolean): Result<[Out], Bad>");
+  }
+
+  /// A callback that doesn't say what it gives, but calls a generic function that does.
+  #[test]
+  fn a_callback_gives_what_the_function_it_calls_does() {
+    let t = check(
+      "struct Turn<T> { value: T }\nstruct Bad { why: string }\nstruct Out { held: string }\n\
+       f at<T>(turn: Turn<T>): Result<Turn<T>, Bad> = Result::Ok(turn)\n\
+       f fold<T>(start: T, by: f(T): Result<Turn<T>, Bad>): Result<T, Bad> = by(start)?.value\n\
+       let r = fold(Out { held: \"a\" }, f(s: Out) = at(Turn { value: s }))",
+    );
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(written(&t, "r"), "Result<Out, Bad>");
+  }
 }
 
 /// `break` (docs/design/loops.md): the loop's type is its normal value's or a `break`'s.
