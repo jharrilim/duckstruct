@@ -1,0 +1,8 @@
+Result::Ok("from the main thread")
+Result::Ok("from another")
+9
+elsewhere
+15
+Option::Some("and more")
+Option::None
+Result::Ok(Option::Some("a line"))

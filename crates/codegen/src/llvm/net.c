@@ -291,6 +291,7 @@ typedef struct {
   pthread_cond_t work;
   letter *head, *tail;
   int started;
+  int ending; /* `ds_loop_helper`'s: it's over once it has done what it was given */
 } helper;
 enum { LOOKUPS, FILES, HASHES, READS, DEVICES, HELPERS };
 
@@ -1549,37 +1550,37 @@ static int open_letters(int readable) {
   return any;
 }
 
+static void free_helper(helper *h) {
+  pthread_mutex_destroy(&h->mutex);
+  pthread_cond_destroy(&h->work);
+  free(h);
+}
+
+/* Whether what this helper is doing has been given to another (`ds_loop_move`). */
+static _Thread_local int moved;
+
 static void *help(void *of) {
   helper *h = of;
   for (;;) {
     pthread_mutex_lock(&h->mutex);
-    while (!h->head) pthread_cond_wait(&h->work, &h->mutex);
+    while (!h->head && !h->ending) pthread_cond_wait(&h->work, &h->mutex);
     letter *l = h->head;
+    if (!l) {
+      pthread_mutex_unlock(&h->mutex);
+      free_helper(h);
+      return NULL;
+    }
     h->head = l->next;
     if (!h->head) h->tail = NULL;
     pthread_mutex_unlock(&h->mutex);
+    moved = 0;
     l->run(l);
-    ds_loop_post(l);
+    if (!moved) ds_loop_post(l);
   }
-  return NULL;
 }
 
-/* Has helper `which` do `run(given)`, and then this loop `open(given)`. */
-void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open)(letter *)) {
-  helper *h = &helpers[which];
-  letter *l = given;
-  l->run = run;
+static void give(helper *h, letter *l) {
   l->next = NULL;
-  ds_loop_expect(l, open);
-#ifdef DS_THREADS
-  /* A whole file that's read or written on a thread with nothing else to do is no trouble there, and
-   * so files are read at once on several. */
-  if (which == READS && pending == 1 && !ON_MAIN) {
-    run(l);
-    ds_loop_post(l);
-    return;
-  }
-#endif
   pthread_mutex_lock(&h->mutex);
   if (!h->started) {
     pthread_t thread;
@@ -1595,6 +1596,87 @@ void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open
   h->tail = l;
   pthread_cond_signal(&h->work);
   pthread_mutex_unlock(&h->mutex);
+}
+
+/* A helper for what can block for good, as a read of a named pipe does until something's written to
+ * it: on one of those that everything shares, all the rest would wait for it, and that can be what's
+ * to write. */
+void *ds_loop_helper(void) {
+  helper *h = must(calloc(1, sizeof *h));
+  pthread_mutex_init(&h->mutex, NULL);
+  pthread_cond_init(&h->work, NULL);
+  return h;
+}
+
+/* It's given nothing more: it's over once it has done what it was given. */
+void ds_loop_helper_end(void *of) {
+  helper *h = of;
+  pthread_mutex_lock(&h->mutex);
+  h->ending = 1;
+  int started = h->started;
+  pthread_cond_signal(&h->work);
+  pthread_mutex_unlock(&h->mutex);
+  if (!started) free_helper(h);
+}
+
+/* From what a helper is doing: has helper `to` do `given` (its `run`) instead. */
+void ds_loop_move(void *to, void *given) {
+  give(to, given);
+  moved = 1;
+}
+
+/* Has helper `h`, of `ds_loop_helper`, do `run(given)`, and then this loop `open(given)`. */
+void ds_loop_help_on(void *h, void *given, void (*run)(letter *), void (*open)(letter *)) {
+  letter *l = given;
+  l->run = run;
+  ds_loop_expect(l, open);
+  give(h, l);
+}
+
+/* Whether reading or writing what's at `path` can block for good: a pipe or a device. */
+int ds_path_blocks(const char *path) {
+  struct stat st;
+  return stat(path, &st) == 0 && !S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode);
+}
+
+/* `io.rs`'s job, of `READS`: as far as we need it. */
+typedef struct {
+  letter letter;
+  int64_t kind;
+  const char *path;
+} io_job;
+static void (*read_or_write)(letter *);
+
+static void one_of_reads(letter *l) {
+  if (!ds_path_blocks(((io_job *)l)->path)) {
+    read_or_write(l);
+    return;
+  }
+  l->run = read_or_write;
+  void *own = ds_loop_helper();
+  ds_loop_move(own, l);
+  ds_loop_helper_end(own);
+}
+
+/* Has helper `which` do `run(given)`, and then this loop `open(given)`. */
+void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open)(letter *)) {
+  letter *l = given;
+  l->run = run;
+  if (which == READS) {
+    read_or_write = run;
+    l->run = one_of_reads;
+  }
+  ds_loop_expect(l, open);
+#ifdef DS_THREADS
+  /* A whole file that's read or written on a thread with nothing else to do is no trouble there, and
+   * so files are read at once on several. */
+  if (which == READS && pending == 1 && !ON_MAIN && !ds_path_blocks(((io_job *)l)->path)) {
+    run(l);
+    ds_loop_post(l);
+    return;
+  }
+#endif
+  give(&helpers[which], l);
 }
 
 /* On the helper. */

@@ -11,8 +11,11 @@
  * - What a job gives is `net.c`'s: whether it worked, a number, bytes, and, if it didn't, the
  *   system's name for why (`ENOENT`), which the module's code turns into a `FileError`.
  *
+ * - What can block for good, as reading a named pipe does until something's written to it, has a
+ *   helper thread of its own (`ds_loop_helper`): everything else would wait for it on the one that's
+ *   shared, and that can be what's to write.
  * - An open file (`open`, docs/design/open-files.md) is a handle: a number the program holds,
- *   for a `handle` that only the helper thread uses, so what's done with one happens in the
+ *   for a `handle` that only its helper thread uses, so what's done with one happens in the
  *   order the program asked for it. The helper thread knows no numbers (`handles`): a file is
  *   given one when its `OPEN` is done, which is forgotten when the program closes it, so a closed
  *   one fails at once (`ECLOSED`), and the helper thread closes it after what came before.
@@ -50,6 +53,11 @@ typedef struct letter {
   int64_t awaited;
 } letter;
 void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open)(letter *));
+void *ds_loop_helper(void);
+void ds_loop_helper_end(void *helper);
+void ds_loop_help_on(void *helper, void *given, void (*run)(letter *), void (*open)(letter *));
+void ds_loop_move(void *helper, void *given);
+int ds_path_blocks(const char *path);
 enum { FILES = 1 };
 
 #ifdef DS_THREADS
@@ -105,11 +113,12 @@ enum {
   H_DUP = 113,
 };
 
-/* An open file, the helper thread's alone: its descriptor, whether it was opened to append,
- * and what's been read past the cursor for `read_line`, which the cursor is put back over
+/* An open file, its helper thread's alone: its descriptor, whether it was opened to append,
+ * the helper if it's one of its own (as a pipe or a device can block for good), and what's been read past the cursor for `read_line`, which the cursor is put back over
  * before anything else is done at it. */
 typedef struct handle {
   int fd, append;
+  void *own;
   char *buf;
   int64_t buf_start, buf_len, buf_room;
 } handle;
@@ -121,6 +130,7 @@ typedef struct job {
   int what;
   char *path, *arg, *data;
   int64_t path_len, arg_len, data_len;
+  int alone; /* on a helper of its own */
   handle *h; /* an open file's, or the one an `OPEN` made */
   double a, b;
   /* What it gave. */
@@ -541,6 +551,7 @@ static void open_file(job *j) {
   j->h = must(calloc(1, sizeof *j->h));
   j->h->fd = fd;
   j->h->append = (flags & O_APPEND) != 0;
+  if (!S_ISREG(st.st_mode)) j->h->own = ds_loop_helper();
   j->ok = 1;
 }
 
@@ -570,6 +581,7 @@ static void adopt(job *j) {
   j->h = must(calloc(1, sizeof *j->h));
   j->h->fd = (int)fd;
   j->h->append = flags >= 0 && (flags & O_APPEND) != 0;
+  if (!S_ISREG(st.st_mode)) j->h->own = ds_loop_helper();
   j->ok = 1;
 }
 
@@ -798,6 +810,13 @@ static void run(letter *l) {
     failed(j, EINVAL);
     return;
   }
+  if (!j->alone && (j->what == READ || j->what == WRITE || j->what == OPEN) && ds_path_blocks(j->path)) {
+    j->alone = 1;
+    void *own = ds_loop_helper();
+    ds_loop_move(own, l);
+    ds_loop_helper_end(own);
+    return;
+  }
   switch (j->what) {
   case LIST: list(j); break;
   case INFO:
@@ -844,7 +863,8 @@ static void enqueue(job *j) {
   j->next = jobs;
   if (jobs) jobs->previous = j;
   jobs = j;
-  ds_loop_help(FILES, j, run, finish);
+  if (j->h && j->h->own) ds_loop_help_on(j->h->own, j, run, finish);
+  else ds_loop_help(FILES, j, run, finish);
 }
 
 /* `__fs(what, path, arg, data)`: hands the job to the helper thread. */
@@ -905,7 +925,9 @@ double ds_net_fh_close(double id) {
   job *j = must(calloc(1, sizeof *j));
   j->what = H_CLOSE;
   j->h = h;
+  void *own = h->own;
   enqueue(j);
+  if (own) ds_loop_helper_end(own);
   return 1;
 }
 
@@ -940,6 +962,7 @@ static void finish(letter *l) {
     if (j->task) opened(j);
     else {
       close(j->h->fd);
+      if (j->h->own) ds_loop_helper_end(j->h->own);
       free(j->h);
       if (j->what == TEMP_FILE) unlink(j->path);
     }
