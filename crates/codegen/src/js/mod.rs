@@ -1382,7 +1382,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
       Ty::Channel(_) => PrimitiveReceiverKind::Channel,
       _ => return None,
     };
-    let (js, runtime) = builtins::call(receiver, method, recv, args)?;
+    let (js, runtime) = match receiver_ty {
+      // (JavaScript's own is for strings. Where it isn't known here which they are, `sep` says.)
+      Ty::Array(xs) if method == "join" && matches!(xs.element(), Ty::Bytes(_) | Ty::Generic) => {
+        Some(builtins::join_bytes(recv, args))
+      }
+      _ => builtins::call(receiver, method, recv, args),
+    }?;
     if let Some(id) = runtime {
       self.used_runtime_ids.borrow_mut().insert(id);
     }

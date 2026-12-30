@@ -40,6 +40,7 @@ print(read_bytes("data.bin").await?.to_hex())   // 0001ff
 | Name | Description |
 | --- | --- |
 | [`default_mode`](#default_mode) | Returns the permissions a new file gets when it's made asking for `mode`. |
+| [`entries`](#entries) | Returns what's in each of the folders at `paths`, with what each thing is, listing them all in one go. |
 | [`exists`](#exists) | Returns whether there's anything at `path`. |
 | [`glob`](#glob) | Returns the paths that fit a wildcard pattern, sorted. |
 | [`info`](#info) | Returns what's at `path`. |
@@ -70,6 +71,7 @@ print(read_bytes("data.bin").await?.to_hex())   // 0001ff
 | [`FileError`](#fileerror) | Why a file couldn't be used. |
 | [`FileKind`](#filekind) | What's at a path: a file, a folder, a symbolic link, or something else. |
 | [`Info`](#info-type) | What [`info`](#info) says about a path. |
+| [`Listed`](#listed) | Something in a folder, as [`entries`](#entries) returns it. |
 | [`OpenMode`](#openmode) | How [`open`](#open) opens a file. |
 | [`SeekFrom`](#seekfrom) | Where [`File.seek`](#fileseek) counts from. |
 | [`TempFile`](#tempfile) | A file made for the program alone, by [`temp_file`](#temp_file). |
@@ -97,6 +99,40 @@ print(info("run.sh").await?.mode)   // e.g. 755
 ```
 
 **Stops the program** when `mode` isn't one to four octal digits.
+
+### `entries`
+
+```duckstruct nocheck
+f entries(paths: [string | bytes]): Task<[Result<[Listed], FileError>]>
+```
+
+Returns what's in each of the folders at `paths`, with what each thing is, listing them all in one go.
+
+They're in the order of `paths`, and what's in each folder is in the order of its names' bytes, as
+[`list`](#list) returns them. The system says what a thing is as it lists a folder, so this is far quicker than
+a `list` and then an [`info`](#info) of each name. A long list of folders is shared among several threads.
+
+**Errors:** each folder has its own `Result`, so one that can't be listed doesn't keep the others from it.
+
+```duckstruct
+use file::{ entries, make_folder, write, FileKind }
+
+make_folder("project/src").await?
+write("project/README.md", "# Project").await?
+write("project/src/main.ds", "print(1)").await?
+// Everything under a folder, a level at a time.
+f walk(folders: [string]): Task<number> = {
+  let below = for (i, listed) in entries(folders).await.enumerate() |[]| |found| {
+    let here = match listed { Result::Ok(all) => all, Result::Err(_) => [] }
+    for one in here |found| |found| {
+      let path = folders[i] + "/" + one.name.to_text_lossy()
+      if one.kind == FileKind::Folder { found.push(path) } else { print(path); found }
+    }
+  }
+  if below.length() == 0 { 1 } else { 1 + walk(below).await }
+}
+print(walk(["project"]).await)   // project/README.md, project/src/main.ds, then 2
+```
 
 ### `exists`
 
@@ -177,7 +213,7 @@ Returns what's at each of `paths`, asking about them all in one go.
 
 They're in the order of `paths`, each as [`info`](#info) returns it. While other tasks are
 waiting, each `info` is work handed to [another thread](#threads) and back, which takes some 30 microseconds;
-here that's once for all of them. So 100,000 paths take about 50 milliseconds, rather than 3 seconds.
+here that's once for all of them, and a long list is shared among several threads. So 100,000 paths take about 50 milliseconds, rather than 3 seconds.
 
 ```duckstruct
 use file::{ infos, write }
@@ -841,6 +877,18 @@ What [`info`](#info) and [`infos`](#infos) say about a path. `mode` is written a
 file that has been written since it was last looked at nearly always differs in one of these, so a
 program can keep them to tell which files it needn't read again, as git and make do. How fine the
 times are is up to the file system: some keep whole seconds, or steps of a few milliseconds.
+
+### `Listed`
+
+```duckstruct nocheck
+pub struct Listed {
+  name: bytes,      // without the folder it's in
+  kind: FileKind,   // File, Folder, Link or Other (a device, a socket, ...)
+}
+```
+
+Something in a folder, as [`entries`](#entries) returns it. The name is bytes, as it may not be UTF-8:
+[`to_text_lossy`](../bytes/#to_text_lossy) makes it text. A symbolic link is a `Link`, whatever it links to.
 
 ### `OpenMode`
 

@@ -85,8 +85,7 @@ f main(): Result<number, CompressError> {
      carries an extended timestamp field besides its DOS time, and Unix permissions (644,
      755). It's deterministic: the default time is 1980-01-01. No zip64 is written, so it
      stops past 65535 files or 4 GiB.
-   - **Joining:** bytes have `+` but no join, so `__join` halves its list and adds the
-     halves: each byte is copied about log2(parts) times, not once per part. 2000 files and
+   - **Joining:** the parts are joined once they're all made, with `join`, which copies each byte once. 2000 files and
      a 20 MB one are archived in ~130 ms and read back in ~40 ms.
    - **Methods** are on the opaque `Zip` (`zip.read(name)`), and the archive's bytes stay in
      it, so a file is decompressed only when it's read.

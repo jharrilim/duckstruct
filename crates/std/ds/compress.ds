@@ -328,14 +328,6 @@ f __read(data: bytes, e: ZipEntry, limit: i64): Result<bytes, ZipError> = {
 f __le16(x: i64): bytes = (x as u16).to_le_bytes()
 f __le32(x: i64): bytes = (x as u32).to_le_bytes()
 
-// `parts` one after another, copying each byte about log2(parts) times.
-f __join(parts: [bytes]): bytes = {
-  let n = parts.length()
-  if n == 0 { "".to_bytes() }
-  else if n == 1 { parts[0] }
-  else { __join(parts.slice(0, n / 2)) + __join(parts.slice(n / 2)) }
-}
-
 f __zip_stop(why: string) = __stop("compress::Zip::create: " + why)
 
 // A file ready to write: its headers' fields, and its data as stored.
@@ -367,22 +359,22 @@ f __pack(file: ZipFile): __Packed = {
 }
 
 // The fields a local and a central header share, from "version needed" to the name's length.
-f __shared(p: __Packed): bytes = __join([
+f __shared(p: __Packed): bytes = [
   __le16(20), __le16(2048), __le16(p.method as i64), __le16(p.time), __le16(p.date),
   __le32(p.crc as i64), __le32(p.body.length() as i64), __le32(p.size), __le16(p.name.length() as i64),
-])
+].join(b"")
 
 // An extended timestamp field: its time of change, in seconds since 1970.
-f __timestamp(p: __Packed): bytes = __join([__le16(21589), __le16(5), [1 as u8].to_bytes(), __le32(p.unix)])
+f __timestamp(p: __Packed): bytes = [__le16(21589), __le16(5), [1 as u8].to_bytes(), __le32(p.unix)].join(b"")
 
 f __local(p: __Packed): bytes =
-  __join([__le32(67324752), __shared(p), __le16(9), p.name, __timestamp(p), p.body])
+  [__le32(67324752), __shared(p), __le16(9), p.name, __timestamp(p), p.body].join(b"")
 
-f __central(p: __Packed, offset: i64): bytes = __join([
+f __central(p: __Packed, offset: i64): bytes = [
   // Made by Unix, so that unzip gives it these permissions: 644 for a file, 755 for a folder.
   __le32(33639248), __le16(788), __shared(p), __le16(9), __le16(0), __le16(0), __le16(0),
   __le32(if p.dir { 1106051088i64 } else { 2175008768i64 }), __le32(offset), p.name, __timestamp(p),
-])
+].join(b"")
 
 f __create(files: [ZipFile]): bytes = {
   if files.length() > 65535 { __zip_stop("an archive holds at most 65535 files, not " + files.length()) }
@@ -391,14 +383,14 @@ f __create(files: [ZipFile]): bytes = {
   let offsets = for l in locals |[0i64]| |at| at.push(at[at.length() - 1] + (l.length() as i64))
   let start = offsets[offsets.length() - 1]
   let centrals = for i in 0..packed.length() { __central(packed[i], offsets[i]) }
-  let directory = __join(centrals)
+  let directory = centrals.join(b"")
   if start + (directory.length() as i64) > 4294967295 { __zip_stop("an archive is at most 4 GiB") }
   let n = packed.length() as i64
-  let end = __join([
+  let end = [
     __le32(101010256), __le16(0), __le16(0), __le16(n), __le16(n),
     __le32(directory.length() as i64), __le32(start), __le16(0),
-  ])
-  __join([__join(locals), directory, end])
+  ].join(b"")
+  [locals.join(b""), directory, end].join(b"")
 }
 
 // ---- tar archives (POSIX ustar and pax, and GNU's long names) ----
@@ -646,15 +638,15 @@ f __tar_stop(why: string) = __stop("compress::Tar::create: " + why)
 
 // A 512-byte header.
 f __header(name: bytes, prefix: bytes, mode: i64, size: i64, mtime: i64, flag: string): bytes = {
-  let before = __join([
+  let before = [
     __padded(name, 100), __octal(mode, 8), __octal(0, 8), __octal(0, 8), __octal(size, 12), __octal(mtime, 12),
-  ])
-  let after = __join([
+  ].join(b"")
+  let after = [
     flag.to_bytes(), __zeros(100), "ustar\0".to_bytes(), "00".to_bytes(), __zeros(64), __octal(0, 8), __octal(0, 8),
     __padded(prefix, 155), __zeros(12),
-  ])
+  ].join(b"")
   let sum = for b in before + "        ".to_bytes() + after |0i64| |s| s + (b as i64)
-  __join([before, __octal(sum, 7), " ".to_bytes(), after])
+  [before, __octal(sum, 7), " ".to_bytes(), after].join(b"")
 }
 
 // `data`, then zeros to the end of its last block.
@@ -693,12 +685,12 @@ f __tar_file(file: TarFile): bytes = {
   if at == -2 {
     let record = __pax_record("path", file.name)
     let short = name.slice(0, 99)
-    __join([
+    [
       __header(("PaxHeaders/" + file.name.slice(0, 80)).to_bytes(), "".to_bytes(), 420, record.length() as i64, mtime, "x"),
       __blocks(record),
       __header(short, "".to_bytes(), mode, size, mtime, flag),
       __blocks(file.data),
-    ])
+    ].join(b"")
   } else if at == -1 {
     __header(name, "".to_bytes(), mode, size, mtime, flag) + __blocks(file.data)
   } else {
@@ -706,4 +698,4 @@ f __tar_file(file: TarFile): bytes = {
   }
 }
 
-f __tar_create(files: [TarFile]): bytes = __join([__join(for file in files { __tar_file(file) }), __zeros(1024)])
+f __tar_create(files: [TarFile]): bytes = [(for file in files { __tar_file(file) }).join(b""), __zeros(1024)].join(b"")

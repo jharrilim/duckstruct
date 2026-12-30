@@ -1,0 +1,25 @@
+// `join` on an array of bytes.
+struct Input { words: [string], n: i32 }
+let input = match Input::decode("{\"words\": [\"ab\", \"\", \"é\", \"c\"], \"n\": 1000}") {
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { words: [], n: 0 },
+}
+let parts: [bytes] = for w in input.words { w.to_bytes() }
+let none: [bytes] = parts.slice(0, 0)
+
+print(parts.join(b", ").to_text_lossy())
+print(parts.join(b"").to_text_lossy())
+print(parts.join(b"\0").to_hex())
+print(none.join(b"-").length())
+print(parts.slice(0, 1).join(b"-").to_text_lossy())
+// Bytes that aren't text.
+print([b"\xff", parts[0], b"\x00"].join(b"\xfe").to_hex())
+print((for i in 0..input.n { parts[i % 4] }).join(b"/").split(b"/").length())
+// Known while compiling.
+print([b"a", b"b"].join(b"-").to_text_lossy())
+// Text is joined as before.
+print(input.words.join("-"))
+// Whichever it's given.
+f joined(xs, sep) = xs.join(sep)
+print(joined(parts, b"+").to_text_lossy())
+print(joined(input.words, "+"))

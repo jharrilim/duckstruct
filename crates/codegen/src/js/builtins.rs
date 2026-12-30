@@ -31,6 +31,11 @@ fn bytes_call(name: &str, recv: &str, args: &[String]) -> (String, Option<&'stat
   )
 }
 
+/// `recv.join(sep)` of an array of bytes, as [`call`] gives it.
+pub fn join_bytes(recv: &str, args: &[String]) -> (String, Option<&'static str>) {
+  bytes_call("join", recv, args)
+}
+
 /// `recv.method(args)` for the built-in `method` of a `receiver`, written in JavaScript
 /// (`recv` and `args` already are): the code, and the id of the runtime file it calls into.
 /// `None` if there's no such built-in.
