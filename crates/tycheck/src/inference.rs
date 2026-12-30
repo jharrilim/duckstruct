@@ -2663,7 +2663,7 @@ impl TyCheck {
   }
 
   /// An expression whose value is a function only known at runtime, like an if/else whose
-  /// branches are functions.
+  /// branches are functions, or one taken out of a `Result` or a task.
   fn is_runtime_function_value(expr: &TypedExpr) -> bool {
     matches!(
       expr,
@@ -2673,6 +2673,10 @@ impl TyCheck {
         | TypedExpr::For { ty, .. }
         | TypedExpr::While { ty, .. }
         | TypedExpr::Closing { ty, .. }
+        | TypedExpr::Try { ty, .. }
+        | TypedExpr::Await { ty, .. }
+        | TypedExpr::Sync { ty, .. }
+        | TypedExpr::Unsafe { ty, .. }
         | TypedExpr::ArrayElement { ty, .. }
         | TypedExpr::ArrayElementFromEnd { ty, .. }
         | TypedExpr::Index { ty, .. }

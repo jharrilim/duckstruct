@@ -1,0 +1,5 @@
+[Result::Ok(true), Result::Ok(false), Result::Err(Wrong::Empty)]
+[Result::Ok(true), Result::Ok(false), Result::Err(Wrong::Empty)]
+[Option::Some(3), Option::Some(1), Option::None]
+a- b- 1a-!-
+a+b*
