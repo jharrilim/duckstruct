@@ -33,3 +33,12 @@ match shouted("gone.txt").await {
   Result::Err(error) => print(error.message()),
   _ => print("?"),
 }
+
+// A folder isn't read or written as a file. Nor is what the system says lost, whatever it is.
+use file::{ read_bytes, write_bytes }
+print(show(read(".").await))
+print(show(write(".", "x").await))
+print(read_bytes(".").await)
+print(write_bytes(".", b"x").await)
+print(sync read("."))
+print(show(write("notes.txt/more.txt", "x").await))

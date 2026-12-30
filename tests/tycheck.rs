@@ -1775,6 +1775,27 @@ mod let_annotations {
     let code = "f g(n) { let m: number = n; m }\nlet r = g(1)";
     assert!(errors(code).is_empty(), "{:?}", errors(code));
   }
+
+  #[test]
+  fn an_unknown_value_is_what_its_annotation_says() {
+    let code = |given: &str| {
+      format!(
+        "struct Out {{ held: string }}\n\
+         impl Out {{ f sized(self): number = 1 }}\n\
+         f g(o) {{ let out: Out = o; let n: number = out.sized(); out.wrong }}\nlet r = g({given})"
+      )
+    };
+    // Its fields are known where the function is defined.
+    let errs = errors(&code("Out { held: \"a\" }"));
+    assert_eq!(errs[0], "struct `Out` has no field `wrong`", "{:?}", errs);
+    // What a call gives is still checked.
+    let errs =
+      errors("struct Out { held: string }\nf g(o) { let out: Out = o; out.held }\nlet r = g(1)");
+    assert_eq!(
+      errs[0],
+      "the value of `out` doesn't match its declared type"
+    );
+  }
 }
 
 mod param_annotations {
@@ -4533,6 +4554,69 @@ mod declared_type_arguments {
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
     assert_eq!(written(&t, "w"), "Option::Some<i32>");
   }
+
+  /// `T` in another type in the result, whatever that is, and whether or not it has a bound.
+  #[test]
+  fn a_type_parameter_keeps_it_inside_another_type() {
+    let given = "struct Turn<T> { value: T }\nstruct Bad { why: string }\nstruct Out { held: string }\n\
+                 trait Shown { f shown(self): string }\nimpl Shown for Out { f shown(self): string = self.held }\n";
+    for (result, value, of) in [
+      ("Turn<T>", "Turn { value: v }", "Turn<Out>"),
+      ("[T]", "[v]", "[Out]"),
+      ("(T, i32)", "(v, 1)", "(Out, i32)"),
+      ("Map<string, T>", "[\"a\": v]", "Map<string, Out>"),
+      (
+        "Turn<[(T, i32)]>",
+        "Turn { value: [(v, 1)] }",
+        "Turn<[(Out, i32)]>",
+      ),
+      (
+        "Option<Option<T>>",
+        "Option::Some(Option::Some(v))",
+        "Option<Option<Out>>",
+      ),
+      ("Turn<f(): T>", "Turn { value: f() = v }", "Turn<f(): Out>"),
+    ] {
+      for param in ["T", "T: Shown"] {
+        let t = check(&format!(
+          "{given}f at<{param}>(v: T): Result<{result}, Bad> = Result::Ok({value})\n\
+           let r = at(Out {{ held: \"a\" }})"
+        ));
+        assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+        assert_eq!(
+          written(&t, "r"),
+          format!("Result::Ok<{of}, Bad>"),
+          "{param}"
+        );
+      }
+    }
+  }
+
+  /// The body of a call only gives an `Err`, which says nothing of `T`: the arguments do.
+  #[test]
+  fn a_type_parameter_is_what_the_arguments_say_where_the_body_does_not() {
+    let t = check(
+      "struct Bad { why: string }\nstruct Out { held: string }\n\
+       f at<T>(v: T, ok: boolean): Result<[T], Bad> = if ok { Result::Ok([v]) } else { Result::Err(Bad { why: \"\" }) }\n\
+       let r = at(Out { held: \"a\" }, false)\nf either(ok: boolean) = at(Out { held: \"a\" }, ok)\nlet s = either(true)",
+    );
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(written(&t, "r"), "Result::Err<[Out], Bad>");
+    assert_eq!(written(&t, "either"), "f(boolean): Result<[Out], Bad>");
+  }
+
+  /// A callback that doesn't say what it gives, but calls a generic function that does.
+  #[test]
+  fn a_callback_gives_what_the_function_it_calls_does() {
+    let t = check(
+      "struct Turn<T> { value: T }\nstruct Bad { why: string }\nstruct Out { held: string }\n\
+       f at<T>(turn: Turn<T>): Result<Turn<T>, Bad> = Result::Ok(turn)\n\
+       f fold<T>(start: T, by: f(T): Result<Turn<T>, Bad>): Result<T, Bad> = by(start)?.value\n\
+       let r = fold(Out { held: \"a\" }, f(s: Out) = at(Turn { value: s }))",
+    );
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(written(&t, "r"), "Result<Out, Bad>");
+  }
 }
 
 /// `break` (docs/design/loops.md): the loop's type is its normal value's or a `break`'s.
@@ -6082,6 +6166,34 @@ mod optional_parameters {
       let elements = gives.iter().map(|n| Ty::int(*n as i128)).collect();
       expect_type_for_definition(&t, "a", Ty::array_elements(elements));
     }
+  }
+
+  /// Also of a method that's called in an impl of its type, before it's been checked.
+  #[test]
+  fn a_methods_go_to_the_parameters_they_name_in_its_impl() {
+    let of = |call: &str| {
+      errors(&format!(
+        "struct Note {{ own: string }}\nimpl Note {{\n  f first(self): string = {call}\n  \
+         f lines(self, before: string, after: string = \"\"): string = before + self.own + after\n}}\n\
+         impl Note {{ f last(self, by: string): string = by }}"
+      ))
+    };
+    for call in [
+      "self.lines(before=\"a\")",
+      "self.lines(after=\"b\", before=\"a\")",
+      "Note { own: \"\" }.lines(\"a\", after=\"b\")",
+      "self.last(by=\"a\")",
+    ] {
+      assert_eq!(of(call), Vec::<String>::new(), "{call}");
+    }
+    assert_eq!(
+      of("self.lines(\"a\", behind=\"b\")"),
+      ["method `lines` of `Note` has no parameter `behind`"]
+    );
+    assert_eq!(
+      of("self.lines(after=\"b\")"),
+      ["method `lines` of `Note` isn't given `before`"]
+    );
   }
 
   #[test]

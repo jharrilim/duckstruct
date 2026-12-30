@@ -700,7 +700,7 @@ impl TyCheck {
     let (mut body, _) =
       self.check_called_body(scope, def, &closure_scope, &bindings, &body_hir, module_map);
     self.inlined_bodies = inlined;
-    if let Some(declared) = self.declared_ret_types.get(&def).cloned() {
+    if let Some(declared) = self.declared_open(&def).cloned() {
       body = self.convert_to(body, &declared, TextRange::default());
     }
     // (Those in a module's code that aren't recorded, too, and those reported before.)
@@ -1581,7 +1581,13 @@ impl TyCheck {
     args: Vec<Ty>,
     span: TextRange,
   ) -> TypedDatabaseIdx {
-    let TypedExpr::StructInstance { name, fields, .. } = self.ty_db.expr(&expr).clone() else {
+    let TypedExpr::StructInstance {
+      name,
+      fields,
+      args: own,
+      ..
+    } = self.ty_db.expr(&expr).clone()
+    else {
       return expr;
     };
     let of = name.rsplit_once("::").map_or(&*name, |(of, _)| of);
@@ -1611,6 +1617,8 @@ impl TyCheck {
     if made == fields {
       return expr;
     }
+    // (What isn't said is what it was: the `_` of a `(_, i32)`.)
+    let args = args.iter().zip(&own).map(|(a, own)| a.told(own)).collect();
     self.ty_db.alloc(TypedExpr::StructInstance {
       name,
       fields: made,

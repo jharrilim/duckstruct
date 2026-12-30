@@ -13,8 +13,8 @@ use tycheck::typed_hir::NumTy;
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
-    ArrayTy, BinaryOp, ForeignArg, FunctionDef, Operator, Ty, TypeTest, TypedCaseStep, TypedExpr,
-    TypedStmt, UnaryOp, NEGATE,
+    holds_any_number, ArrayTy, BinaryOp, ForeignArg, FunctionDef, Operator, Ty, TypeTest,
+    TypedCaseStep, TypedExpr, TypedStmt, UnaryOp, NEGATE,
   },
   vectors::{mask_item, vector_item, vector_leaf},
   TyCheck,
@@ -69,6 +69,9 @@ enum Piece<'a> {
 /// How many versions of one function may be lowered within each other (each calling the next
 /// with values of other kinds) before it's taken to have no end of them.
 const MAX_NESTED_VERSIONS: usize = 32;
+
+/// Before the place in an error that has one (`Lowerer::with_place`).
+const PLACED: &str = " (at ";
 
 struct Lowerer<'g, 't> {
   generator: &'g LlvmGenerator<'t>,
@@ -296,7 +299,7 @@ fn lower_with<'g>(
     globals: HashMap::new(),
     functions: Vec::new(),
     text_functions: HashSet::new(),
-    declared_results: tycheck.declared_results().collect(),
+    declared_results: tycheck.declared_open_results().collect(),
     ret_kinds: HashMap::new(),
     in_progress: HashSet::new(),
     nested: HashMap::new(),
@@ -1641,6 +1644,10 @@ impl Lowerer<'_, '_> {
     scope: &Scope,
   ) -> Result<Var, String> {
     let v = self.expr(b, expr, scope)?;
+    // What never arrives has nothing to take out.
+    if self.nevers.contains(&v) {
+      return Ok(v);
+    }
     let members = match b.kind(v) {
       Kind::Union(_) => self.generator.members(b.kind(v)),
       k => vec![k],
@@ -2173,7 +2180,20 @@ impl Lowerer<'_, '_> {
     let outer = b.set_place(self.generator.place_of(idx));
     let v = self.expr_placed(b, idx, scope);
     b.restore_place(outer);
-    v
+    v.map_err(|error| self.with_place(error, idx))
+  }
+
+  /// `error`, met lowering `idx`, with where that is in the program's own code. (The innermost
+  /// place is noted first, and stays.)
+  fn with_place(&self, error: String, idx: &TypedDatabaseIdx) -> String {
+    if !error.starts_with("LLVM backend: ") || error.contains(PLACED) {
+      return error;
+    }
+    let place = self.generator.place_of(idx);
+    match place.and_then(|at| self.generator.own_place(at)) {
+      Some(place) => format!("{error}{PLACED}{place})"),
+      None => error,
+    }
   }
 
   fn expr_placed(
@@ -9783,25 +9803,6 @@ fn least_likely_written(kind: Kind) -> u8 {
     Some(NumTy::I64) => 1,
     Some(NumTy::F64) => 2,
     _ => 3,
-  }
-}
-
-/// Whether `t` holds `number` (any number type) anywhere.
-fn holds_any_number(t: &Ty) -> bool {
-  match t {
-    Ty::Number(n, _) => *n == tycheck::typed_hir::NumTy::Any,
-    Ty::Array(ArrayTy::Elements(elts)) => elts.iter().any(holds_any_number),
-    Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => holds_any_number(t),
-    Ty::Object(Some(fields)) => fields.values().any(holds_any_number),
-    Ty::Instance(_, args, fields) => {
-      args.iter().any(holds_any_number)
-        || fields
-          .as_ref()
-          .is_some_and(|f| f.values().any(holds_any_number))
-    }
-    Ty::Union(members) => members.iter().any(holds_any_number),
-    Ty::Map(k, v) => holds_any_number(k) || holds_any_number(v),
-    _ => false,
   }
 }
 

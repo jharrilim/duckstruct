@@ -1418,8 +1418,8 @@ impl TyCheck {
   }
 
   /// Whether `ty` is a variant of an enum or some of them, or has that in a part of it (a
-  /// tuple's position, an object's field, or an array that's one of those: a whole array is
-  /// `start_held`'s).
+  /// tuple's position, an object's field, a generic struct's type argument, or an array that's
+  /// one of those: a whole array is `start_held`'s).
   fn holds_variant(&self, ty: &Ty) -> bool {
     let part = |t: &Ty| match t {
       Ty::Array(a) => self.holds_variant(&a.element()),
@@ -1429,6 +1429,7 @@ impl TyCheck {
       Ty::Tuple(es) => es.iter().any(part),
       Ty::Object(Some(fields)) => fields.values().any(part),
       Ty::Union(ms) => ms.iter().any(|t| self.holds_variant(t)),
+      Ty::Instance(_, args, _) if self.enum_of_variant(ty).is_none() => args.iter().any(part),
       _ => self.enum_of_variant(ty).is_some(),
     }
   }
@@ -1455,6 +1456,12 @@ impl TyCheck {
           })
           .collect(),
       ))),
+      (Ty::Instance(name, ss, _), Ty::Instance(of, gs, _))
+        if name == of && self.enum_of_variant(state).is_none() && self.holds_variant(state) =>
+      {
+        let args = ss.iter().zip(gs).map(|(s, g)| self.grown(s, g));
+        Some(Ty::Instance(*name, args.collect::<Option<_>>()?, None))
+      }
       (Ty::Array(s), Ty::Array(g)) if self.holds_variant(&s.element()) => {
         Some(Ty::array_of(self.grown(&s.element(), &g.element())?))
       }

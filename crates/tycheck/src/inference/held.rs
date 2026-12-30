@@ -217,6 +217,22 @@ impl TyCheck {
       && !Self::mentions_trait_anywhere(ty)
   }
 
+  /// Whether `ty`, which a `let` is declared to be, is all there is to say of a value that nothing
+  /// else is known of. (Not a number, or a function: a call gives those as they are.)
+  pub(super) fn says_it_all(&self, ty: &Ty) -> bool {
+    let is_one = |m: &Ty| {
+      matches!(
+        m,
+        Ty::Instance(..) | Ty::Array(_) | Ty::Map(..) | Ty::Tuple(_) | Ty::String(_) | Ty::Bytes(_)
+      )
+    };
+    ty.each().iter().all(is_one)
+      && !ty.has_unknown()
+      && !names_param(ty)
+      && !Self::mentions_trait_anywhere(ty)
+      && !crate::typed_hir::holds_any_number(ty)
+  }
+
   /// Whether `ty`, in what's being checked, is an array or a map of something it names.
   fn says_what_it_holds(&self, ty: &Ty) -> bool {
     // (A type parameter with a bound is that trait here, but one type at a call.)

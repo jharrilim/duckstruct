@@ -1,0 +1,52 @@
+// A method's arguments by name in an impl of its own type: beside it, before it, in another block and
+// in a trait's impl. The text isn't known until the program runs.
+struct Input { text: string }
+let own = match Input::decode("{\"text\": \"hi\"}") {
+  Result::Ok(value) => value.text,
+  Result::Err(_) => "",
+}
+
+struct Note { own: string }
+impl Note {
+  f lines(self, before: string = "", after: string = ";"): string = before + self.own + after
+  f section(self): string =
+    self.lines(before="> ") + self.lines(after="", before="- ") + self.lines("* ", after="!")
+  f ahead(self): string = self.last(b="1", a="2")
+  f other(self, note: Note): string = note.lines(after="?") + Note { own: "new" }.lines(before="+")
+  f repeated(self, times: i32, by: string = "."): Note = if times <= 0 {
+    self
+  } else {
+    Note { own: self.own + by }.repeated(by=by, times=times - 1)
+  }
+  f of(note: Note): string = note.lines(before="of ")
+}
+impl Note { f last(self, a: string, b: string): string = a + self.own + b }
+
+trait Shown { f shown(self): string }
+impl Shown for Note { f shown(self): string = self.lines(before="[", after="]") }
+
+struct Pair<T> { first: T, second: T }
+impl Pair {
+  f joined(self, by: string = ", ", end: string = "."): string =
+    "${self.first}${by}${self.second}${end}"
+  f both(self): string = self.joined(end="!") + self.joined(by="/")
+}
+
+enum Mode { Loud, Quiet }
+impl Mode {
+  f named(self, up: boolean = false): string = match self {
+    Mode::Loud => if up { "LOUD" } else { "loud" },
+    Mode::Quiet => "quiet",
+  }
+  f both(self): string = self.named(up=true) + self.named()
+}
+
+let note = Note { own }
+print(note.section())
+print(note.ahead())
+print(note.other(Note { own: own + own }))
+print(note.repeated(times=3, by="+").own)
+print(Note::of(note))
+print(note.shown())
+print(Pair { first: own, second: "b" }.both())
+print(for mode in [Mode::Loud, Mode::Quiet] { mode.both() })

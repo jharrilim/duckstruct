@@ -1,0 +1,64 @@
+// A loop that starts from a generic struct holding one variant of an enum, or some: it may become any.
+struct Input { n: i32 }
+let n = match Input::decode("{\"n\": 1}") { Result::Ok(value) => value.n, Result::Err(_) => 0 }
+struct Turn<T> { value: T, done: boolean = false }
+struct Pair<A, B> { a: A, b: B }
+enum Shape { Dot, Circle { r: i32 } }
+f show(s: Shape): string = match s { Shape::Dot => "dot", Shape::Circle { r } => "circle ${r}" }
+f fold<T>(start: T, by: f(T, i32): Turn<T>): T = (for i in 0..3 |Turn {
+  value: start,
+}| |turn| if turn.done { break turn } else { by(turn.value, i) }).value
+f until<T>(start: T, by: f(T): Turn<T>): T =
+  (while !turn.done |Turn { value: start }| |turn| by(turn.value)).value
+print(show(fold(Shape::Dot, f(_: Shape, i: i32) = Turn {
+  value: if i > n { Shape::Circle { r: i } } else { Shape::Dot },
+  done: i > n,
+})))
+print(show(until(Shape::Dot, f(s: Shape) = Turn {
+  value: if n > 9 { s } else { Shape::Circle { r: n } },
+  done: true,
+})))
+print(
+  (for i in 0..n + 1 |Pair { a: Option::None, b: [Option::None] }| |p| Pair {
+    a: Option::Some("${i}"),
+    b: p.b.push(p.a),
+  }).b,
+)
+print(
+  (for i in 0..n - 1 |Turn { value: Option::None }| |turn| Turn { value: Option::Some(i) }).value,
+)
+print(
+  (for i in 0..n + 1 |Turn { value: (Option::None, 0) }| |turn| Turn {
+    value: (Option::Some(turn.value.1), i),
+  }).value,
+)
+print(
+  (for i in 0..n + 1 |Turn { value: Turn { value: Option::None } }| |turn| Turn {
+    value: Turn { value: Option::Some(i) },
+  }).value.value,
+)
+print(
+  (for i in 0..n + 1 |Turn { value: Result::Err("none") }| |turn| Turn {
+    value: Result::Ok(i),
+  }).value,
+)
+
+// Of a value declared to be an `Option`, given to a generic function.
+f tried<T>(start: T, by: f(T, i32): Result<Turn<T>, string>): Result<T, string> {
+  let last = for i in 0..3 |Turn { value: start }| |turn| if turn.done {
+    break turn
+  } else {
+    by(turn.value, i)?
+  }
+  last.value
+}
+f found(n: i32): Result<Option<i32>, string> {
+  let none: Option<i32> = Option::None
+  tried(none, f(_: Option<i32>, i: i32) {
+    if n > 9 { Result::Err("too many")? }
+    Turn { value: if i > n { Option::Some(i) } else { Option::None }, done: i > n }
+  })?
+}
+print(found(n))
+print(found(n + 5))
+print(found(n + 9))

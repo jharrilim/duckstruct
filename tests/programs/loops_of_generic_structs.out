@@ -1,0 +1,10 @@
+circle 2
+circle 1
+[Option::None, Option::None, Option::Some("0")]
+Option::None
+(Option::Some(0), 1)
+Option::Some(1)
+Result::Ok(1)
+Result::Ok(Option::Some(2))
+Result::Ok(Option::None)
+Result::Err("too many")

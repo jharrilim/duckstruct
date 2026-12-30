@@ -1,0 +1,7 @@
+Option::Some("a")
+Option::Some("aa")
+Option::Some("a")
+Option::Some("a")
+Result::Ok(1)
+Option::Some("a")
+Result::Ok(2)

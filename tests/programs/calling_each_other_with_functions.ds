@@ -1,0 +1,38 @@
+// Two functions that call each other, where what one gives holds a function: its layout is only known
+// once it is worked out, leaving out where the two call each other.
+struct Store { read: f(i32): i32 }
+struct History { store: Store, left: i32, reverse: boolean = false }
+struct Part { history: History, steps: [i32] }
+struct Bad { why: string }
+
+f next(history: History): Result<Part, Bad> = if history.left < 0 {
+  Result::Err(Bad { why: "less than none" })
+} else {
+  let read = history.store.read
+  Result::Ok(Part {
+    history: History { ...history, left: history.left - 1 },
+    steps: [read(history.left)],
+  })
+}
+f more(history: History): Result<Part, Bad> = if history.reverse {
+  let forward = History { ...history, reverse: false }
+  let steps = all(forward)?
+  Part { history: History { ...forward, left: 0 }, steps: steps.reverse() }
+} else {
+  next(history)?
+}
+f all(history: History): Result<[i32], Bad> {
+  let none: [i32] = []
+  let last = while part.history.left > 0 |Part { history, steps: none }| |part| {
+    let on = more(part.history)?
+    Part { history: on.history, steps: part.steps + on.steps }
+  }
+  last.steps
+}
+f store(by: i32): Store = Store { read: f(n: i32): i32 = n * by }
+f steps_of(result: Result<Part, Bad>): Result<[i32], Bad> = result?.steps
+let by = (for n in [1, 2, 3] { n * 2 })[1]
+print(steps_of(more(History { store: store(by), left: 3, reverse: true })))
+print(steps_of(more(History { store: store(by), left: 3 })))
+print(steps_of(more(History { store: store(by), left: -1 })))
+print(all(History { store: store(by), left: 3 }))
