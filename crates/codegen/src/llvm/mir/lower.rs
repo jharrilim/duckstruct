@@ -4269,13 +4269,7 @@ impl Lowerer<'_, '_> {
     else_branch: &TypedDatabaseIdx,
     scope: &Scope,
   ) -> Result<Var, String> {
-    let cond = self.expr(b, condition, scope)?;
-    if b.kind(cond) != Kind::Bool {
-      return Err(format!(
-        "LLVM backend: this position expects a boolean, but {} was produced",
-        b.kind(cond)
-      ));
-    }
+    let cond = self.expect_bool(b, condition, scope)?;
     let then_bb = b.block();
     let else_bb = b.block();
     let join = b.block();
@@ -4578,6 +4572,10 @@ impl Lowerer<'_, '_> {
     scope: &Scope,
   ) -> Result<Var, String> {
     let v = self.expr(b, idx, scope)?;
+    // One that never arrives (`known || fail(...)?`): nothing runs with what stands in for it.
+    if self.nevers.contains(&v) {
+      return Ok(b.emit(Kind::Bool, Op::Bool(false)));
+    }
     match b.kind(v) {
       Kind::Bool => Ok(v),
       other => Err(format!(

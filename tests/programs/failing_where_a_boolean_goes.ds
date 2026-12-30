@@ -1,0 +1,30 @@
+// `fail(...)?`, which always leaves the function, where a boolean goes: natively it has no value
+// at all. What's asked isn't known until the program runs.
+struct Input { n: i32 }
+let n = match Input::decode("{\"n\": 1}") { Result::Ok(value) => value.n, Result::Err(_) => 0 }
+f fail(why: string): Result<boolean, string> = Result::Err(why)
+
+f either(a: i32): Result<boolean, string> = a == n || fail("not ${a}")?
+f both(a: i32): Result<boolean, string> = a == n && fail("is ${a}")?
+f first(a: i32): Result<boolean, string> = fail("first")? || a == n
+f of_match(a: Option<i32>): Result<boolean, string> = match a {
+  Option::Some(a) => a == n || fail("other")?,
+  Option::None => fail("none")?,
+}
+f condition(a: i32): Result<string, string> = if a != n && fail("asked")? { "yes" } else { "no" }
+f alone(a: i32): Result<string, string> = if fail("alone")? { "yes ${a}" } else { "no" }
+f loops(a: i32): Result<i32, string> = while i < 3 && (i < a || fail("at ${i}")?) |0| |i| i + 1
+f kept(a: i32): Result<[i32], string> = for i in 0..3 where i < a || fail("where ${i}")? { i }
+f negated(a: i32): Result<boolean, string> = !(a == n || fail("negated")?)
+for a in [n, n + 4] {
+  print(either(a))
+  print(both(a))
+  print(first(a))
+  print(of_match(Option::Some(a)))
+  print(condition(a))
+  print(alone(a))
+  print(loops(a))
+  print(kept(a))
+  print(negated(a))
+}
+print(of_match(Option::None))
