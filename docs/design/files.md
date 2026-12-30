@@ -73,17 +73,34 @@ All are async. All but `exists` give `Result<_, FileError>`. Those that only do 
     program to take it from octal digits, `default_mode("777")` gives what's left. On Linux it's read
     from `/proc/self/status`, as `umask()` can only be read by setting another, which files made on
     another thread at that moment would get.
+14. **What takes no time is done at once,** on the thread that asks, when nothing else is waiting there. Handing a
+    call to the helper thread and back takes 24 µs, and most calls take less than one: the hand over
+    keeps other tasks going, and there are none. Before and after, each on Linux:
+
+    | | Before | After |
+    |---|--:|--:|
+    | `read_bytes` of 6 bytes | 24.5 µs | 1.6 µs |
+    | `exists` | 25 µs | 0.5 µs |
+    | `read_bytes` of a file that isn't there | 50 µs | 0.45 µs |
+    | `File.read_at` of 100 bytes | 27 µs | 0.45 µs |
+    | `read_bytes` of 6 bytes, 20,000 asked for at once | 4.5 µs | 1.7 µs |
+
+    What's more than 64 KiB, and what the system takes its time over (`remove_all`, `sync`), still goes to the
+    helper, as a task that's ready to go on would wait for it.
+15. **What can block for good has a helper of its own.** Opening or reading a named pipe waits until something's
+    written to it. On the helper everything shares, the write came after it, and the program stopped for good.
 
 ## How it works
 
-`read` and `write` without a mode are as before: LLVM implements them itself, on the file helper
-thread of `io.rs`. The rest are compiled from the module's source, over one leaf:
+`read` and `write` without a mode, of more than 64 KiB, are as before: LLVM implements them itself, on the file
+helper thread of `io.rs`, without a copy that `files.c` would make. The rest are compiled from the module's
+source, over one leaf:
 
 ```duckstruct nocheck
 __fs(what: number, path: bytes, arg: bytes, data: bytes)   // net's { ok, n, data, text }
 ```
 
-`files.c` does each call on a helper thread of its own, as the system's calls on files block
+`files.c` does each call at once if it's `quick` and nothing else is waiting (`ds_loop_alone`), and otherwise on a helper thread of its own, as the system's calls on files block
 and can't be waited for with `poll()`. When one is done, it goes to the inbox of the
 loop that asked (`ds_loop_help` in `net.c`), and its result to `net.c`, which finishes the task. A `within` that gives up on one makes it fail at once; the
 call itself can't be stopped, and is forgotten when it's done.
@@ -94,8 +111,13 @@ call itself can't be stopped, and is forgotten when it's done.
   `infos` gives that for each of the paths, which it takes with a NUL between each two.
 - An error is the system's name for it (`ENOENT`), which the module turns into a `FileError`.
 
-A program that uses these is linked with `net.c` and `files.c` (`DS_FILES`). One that only reads
-and writes isn't.
+- Reading a small file is one job (`READ_SMALL`), which asks what's there first. So a file that isn't there
+  takes one call of the system's, rather than the four that guessing at why it couldn't be read took. It says so
+  if the file isn't small, or isn't a file, and `io.rs` reads it then.
+- What's done at once with an open file comes after what the helper was given before: only if the helper has
+  nothing to do is it done here, and the helper starts nothing until it is (`ds_loop_claim`).
+
+A program that uses these is linked with `net.c` and `files.c` (`DS_FILES`).
 
 ## Later
 

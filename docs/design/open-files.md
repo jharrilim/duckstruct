@@ -87,7 +87,8 @@ __fh_close(file)               // 1, or 0 if it was closed already
 - The numbers are the program's, under a lock (`handles` in `files.c`). One is given when an
   `OPEN` job is done and forgotten at `close()`, and numbers aren't given twice, so a job for a
   closed one fails at once (`ECLOSED`, which the module makes `Closed`).
-- A job carries its file's `handle`, which only the helper thread touches: the descriptor, and
+- A job carries its file's `handle`, which only the helper thread touches, or whoever has the helper
+  (`ds_loop_claim`, in [files.md](files.md)). A pipe or a device has a helper of its own. It holds the descriptor, and
   what `read_line` read ahead. `close()` doesn't wait: it forgets the number and hands a close
   job to the helper thread, after what came before. If the program ends first, the system
   closes it.

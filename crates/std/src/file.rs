@@ -71,6 +71,15 @@ fn fh_ty() -> Ty {
   }
 }
 
+/// `__file_blocking()`: whether this is called by `sync`, where `__read` and the like do their work at
+/// once, and no other task goes on meanwhile.
+fn blocking_ty() -> Ty {
+  Ty::Function {
+    params: vec![],
+    ret: Some(Box::new(Ty::Boolean(None))),
+  }
+}
+
 /// `__fh_close(file)`: 1, or 0 if it was closed already.
 fn fh_close_ty() -> Ty {
   Ty::Function {
@@ -95,6 +104,11 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       name: "__io_write",
       backends: BackendSet::ALL,
       signature: io_write_ty,
+    },
+    ExternalDescriptor {
+      name: "__file_blocking",
+      backends: BackendSet::ALL,
+      signature: blocking_ty,
     },
     ExternalDescriptor {
       name: "__fs",

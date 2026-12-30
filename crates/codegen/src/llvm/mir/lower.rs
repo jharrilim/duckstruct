@@ -5000,6 +5000,9 @@ impl Lowerer<'_, '_> {
           return Ok(b.emit(kind, Op::Net(NetOp::Sleep, vec![now])));
         }
         // `task`'s `channel`: a new channel.
+        ("__file_blocking", []) if is_external => {
+          return Ok(b.emit(Kind::Bool, Op::Bool(self.blocking)))
+        }
         ("__task_channel", []) if is_external => return self.make_channel(b, ty),
         // A channel of a group's errors, of the type `body`'s first parameter says.
         ("__task_errors", [body]) if is_external => {

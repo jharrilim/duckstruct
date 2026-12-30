@@ -11,6 +11,9 @@
  * - What a job gives is `net.c`'s: whether it worked, a number, bytes, and, if it didn't, the
  *   system's name for why (`ENOENT`), which the module's code turns into a `FileError`.
  *
+ * - When nothing else is waiting, there's nobody to keep going, and a call that takes no longer than
+ *   handing it over and back is done at once, on the thread that asks (`quick`). What can block for
+ *   good never is, as a task that hasn't started yet may be what ends it.
  * - What can block for good, as reading a named pipe does until something's written to it, has a
  *   helper thread of its own (`ds_loop_helper`): everything else would wait for it on the one that's
  *   shared, and that can be what's to write.
@@ -44,6 +47,8 @@
 void ds_net_hold(void);
 void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_t len,
                           const char *text);
+/* The same, but the bytes are malloc'd, and `net.c`'s from here on. */
+void ds_net_end_giving(void *task, int ok, double n, char *data, int64_t len, const char *text);
 
 /* `net.c`'s: what goes to a loop's inbox, and is given to a helper thread. */
 typedef struct letter {
@@ -58,6 +63,9 @@ void ds_loop_helper_end(void *helper);
 void ds_loop_help_on(void *helper, void *given, void (*run)(letter *), void (*open)(letter *));
 void ds_loop_move(void *helper, void *given);
 int ds_path_blocks(const char *path);
+int ds_loop_alone(void);
+int ds_loop_claim(int64_t which);
+void ds_loop_unclaim(int64_t which);
 enum { FILES = 1 };
 
 #ifdef DS_THREADS
@@ -95,6 +103,8 @@ enum {
   READ_LINK = 16,
   /* `arg`, a mode, less the umask. */
   DEFAULT_MODE = 17,
+  /* All of a file of up to `SMALL` bytes. `n` is 1, and nothing's read, for what isn't one. */
+  READ_SMALL = 18,
   /* What's done with an open file: `__fh`'s first argument, from 100 here. */
   H_READ = 100,
   H_READ_LINE = 101,
@@ -112,6 +122,9 @@ enum {
   /* `n` a copy of the file's descriptor, at its cursor: `File.fd`. */
   H_DUP = 113,
 };
+
+/* How many bytes are read or written in about as long as handing that over takes. */
+enum { SMALL = 65536 };
 
 /* An open file, its helper thread's alone: its descriptor, whether it was opened to append,
  * the helper if it's one of its own (as a pipe or a device can block for good), and what's been read past the cursor for `read_line`, which the cursor is put back over
@@ -460,6 +473,53 @@ static void read_all(job *j) {
   j->ok = 1;
   j->out = out;
   j->out_len = (int64_t)at;
+}
+
+/* The file at the path, if it's small. That there's none is known from asking what's there, and the
+ * file says how long it is, so one call each opens, reads and closes it. */
+static void read_small(job *j) {
+  struct stat st;
+  if (stat(j->path, &st) < 0) {
+    failed(j, errno);
+    return;
+  }
+  j->ok = 1;
+  j->n = 1;
+  if (!S_ISREG(st.st_mode) || st.st_size > SMALL) return;
+  /* One that says it's empty may be of the system's, which has something in it anyway, and could even
+   * wait for more (`/proc/kmsg`). */
+  int empty = st.st_size == 0;
+  size_t room = empty ? 4096 : (size_t)st.st_size + 1, at = 0;
+  int fd = open(j->path, O_RDONLY | O_CLOEXEC | (empty ? O_NONBLOCK : 0));
+  if (fd < 0) {
+    failed(j, errno);
+    return;
+  }
+  char *out = must(malloc(room));
+  for (;;) {
+    ssize_t n = read(fd, out + at, room - at);
+    if (n < 0 && errno == EINTR) continue;
+    if (n < 0 && errno != EAGAIN) {
+      failed(j, errno);
+      break;
+    }
+    if (n > 0) at += (size_t)n;
+    /* Less than there's room for is the end, but not of the system's. */
+    if (n == 0 || (n > 0 && !empty && at < room)) {
+      j->n = 0;
+      break;
+    }
+    /* It's to be waited for, or has become longer than small. */
+    if (n < 0 || at > SMALL) break;
+    if (at == room) out = must(realloc(out, room *= 2));
+  }
+  close(fd);
+  if (j->ok && j->n == 0) {
+    j->out = out;
+    j->out_len = (int64_t)at;
+  } else {
+    free(out);
+  }
 }
 
 /* Where the link at the path points. */
@@ -843,6 +903,7 @@ static void run(letter *l) {
   case OPEN: open_file(j); break;
   case ADOPT: adopt(j); break;
   case READ: read_all(j); break;
+  case READ_SMALL: read_small(j); break;
   case LINK:
     if (symlink(j->arg, j->path) < 0) failed(j, errno);
     else j->ok = 1;
@@ -858,6 +919,43 @@ static void run(letter *l) {
 }
 
 static void finish(letter *l);
+static void over(job *j);
+
+/* Whether the job takes about as long as handing it over, and can't block for good. */
+static int quick(job *j) {
+  switch (j->what) {
+  case LIST:
+  case MAKE:
+  case MAKE_ALL:
+  case REMOVE:
+  case RENAME:
+  case MODE:
+  case TEMP_FILE:
+  case TEMP_FOLDER:
+  case ADOPT:
+  case LINK:
+  case READ_LINK:
+  case DEFAULT_MODE:
+  case READ_SMALL: return 1;
+  case INFO:
+  case LINK_INFO: return j->path_len <= SMALL;
+  case OPEN: return !ds_path_blocks(j->path);
+  case WRITE: return j->data_len <= SMALL && !ds_path_blocks(j->path);
+  case H_READ_LINE:
+  case H_SEEK:
+  case H_SIZE:
+  case H_TRUNCATE:
+  case H_TRY_LOCK:
+  case H_UNLOCK:
+  case H_CLOSE:
+  case H_DUP: return 1;
+  case H_READ: return j->a <= SMALL;
+  case H_READ_AT: return j->b <= SMALL;
+  case H_WRITE:
+  case H_WRITE_AT: return j->data_len <= SMALL;
+  default: return 0;
+  }
+}
 
 static void enqueue(job *j) {
   j->next = jobs;
@@ -876,7 +974,12 @@ void ds_net_fs(void *task, double what, const void *path, const void *arg, const
   j->path = copy_block(path, &j->path_len);
   j->arg = copy_block(arg, &j->arg_len);
   j->data = copy_block(data, &j->data_len);
-  enqueue(j);
+  if (ds_loop_alone() && quick(j)) {
+    run(&j->letter);
+    over(j);
+  } else {
+    enqueue(j);
+  }
 }
 
 /* The open files, by the numbers the program holds (from 1): NULL once closed. Numbers aren't
@@ -910,8 +1013,15 @@ void ds_net_fh(void *task, double what, double id, double a, double b, const voi
   j->a = a;
   j->b = b;
   j->data = copy_block(data, &j->data_len);
-  enqueue(j);
+  /* (With its helper, which only a file of its own kind has another of, nobody else has it.) */
+  int here = !h->own && ds_loop_alone() && quick(j) && ds_loop_claim(FILES);
+  if (!here) enqueue(j);
   pthread_mutex_unlock(&handles_mutex);
+  if (here) {
+    run(&j->letter);
+    ds_loop_unclaim(FILES);
+    over(j);
+  }
 }
 
 /* `__fh_close(file)`: 1, and it's closed once what was asked before is done; or 0 if it was
@@ -926,6 +1036,12 @@ double ds_net_fh_close(double id) {
   j->what = H_CLOSE;
   j->h = h;
   void *own = h->own;
+  if (!own && ds_loop_claim(FILES)) {
+    run(&j->letter);
+    ds_loop_unclaim(FILES);
+    over(j);
+    return 1;
+  }
   enqueue(j);
   if (own) ds_loop_helper_end(own);
   return 1;
@@ -957,6 +1073,11 @@ static void finish(letter *l) {
   if (j->previous) j->previous->next = j->next;
   else jobs = j->next;
   if (j->next) j->next->previous = j->previous;
+  over(j);
+}
+
+/* Its result, for its task. */
+static void over(job *j) {
   if ((j->what == OPEN || j->what == TEMP_FILE || j->what == ADOPT) && j->ok) {
     /* Given up on: nobody has its number to close it, or the temporary file's to remove it. */
     if (j->task) opened(j);
@@ -970,7 +1091,8 @@ static void finish(letter *l) {
   if (j->what == TEMP_FOLDER && j->ok && !j->task) rmdir(j->path);
   if (j->task) {
     const char *text = j->ok ? "" : j->code;
-    ds_net_end_with_data(j->task, j->ok, j->n, j->out, j->out_len, text);
+    ds_net_end_giving(j->task, j->ok, j->n, j->out, j->out_len, text);
+    j->out = NULL;
   }
   free_job(j);
 }

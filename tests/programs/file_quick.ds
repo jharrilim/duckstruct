@@ -1,0 +1,78 @@
+// skip-js: `file` needs a native build
+// memory-varies: the last part does as much as there's time for
+// Small files and what else takes no time, which are done at once when nothing else is waiting, and
+// by a helper thread when something is: with the same results either way, in the order they're asked
+// for, and with time for a `within` and for other tasks.
+use file::{ exists, open, read, read_bytes, write, write_bytes, OpenMode }
+use thread::{ thread, Stop }
+use time::{ sleep, within }
+
+struct Input { small: i32 }
+let small = match Input::decode("{\"small\": 65536}") { Result::Ok(v) => v.small, Result::Err(e) => 0 }
+
+f size(r: Result<bytes, FileError>): string = match r {
+  Result::Ok(data) => "${data.length()}",
+  Result::Err(error) => error.message(),
+}
+
+// Around the size up to which a file is small: both ways of writing, both of reading.
+f sizes(): Task<Result<[string], FileError>> =
+  for n in [0, 1, small - 1, small, small + 1, 3 * small] {
+    let text = "a".repeat(n)
+    let written = (await write("sized", text))?
+    let same = (await read("sized"))? == text
+    let again = (await write_bytes("sized", text.to_bytes()))?
+    "${written} ${again} ${same} ${size(await read_bytes("sized"))}"
+  }
+
+print("alone")
+print(await sizes())
+print("with something waiting")
+let slow = sleep(200)
+print(await sizes())
+await slow
+print("on another thread")
+print(await thread(f(_s: Stop): Task<Result<[string], FileError>> = sizes().await))
+
+print("what isn't a small file")
+print(size(await read_bytes("missing")))
+print(size(await read_bytes("sized/in")))
+print(size(await read_bytes(".")))
+print(size(await read_bytes("/dev/null")))
+print(await write_bytes("bad", b"\x61\xff"))
+print(await read("bad"))
+print(await write("missing/file", "text"))
+// (The system says this one's empty.)
+print(match await read("/proc/self/status") {
+  Result::Ok(text) => text.contains("Pid:"),
+  Result::Err(_) => !(await exists("/proc")),
+})
+
+print("many at once")
+let _ = await write("one", "1")
+let all = await for _ in 0..500 { read("one") }
+print((for r in all { match r { Result::Ok(text) => text, Result::Err(_) => "?" } }).join("").length())
+
+// An open file's calls, not waited for: each comes after the one before, whoever does it.
+print("in order")
+f ordered(): Task<Result<string, FileError>> = {
+  let to = (await open("log", mode = OpenMode::Write))?
+  let parts = for i in 0..200 { to.write_text("${i % 10}") }
+  let large = to.write_text("b".repeat(small * 2))
+  let last = to.write_text("end")
+  let _ = to.close()
+  let _ = await parts
+  let _ = (await large)?
+  let _ = (await last)?
+  let text = (await read("log"))?
+  "${text.slice(0, 200) == "0123456789".repeat(20)} ${text.length()} ${text.slice(text.length() - 3)}"
+}
+print(await ordered())
+
+// One thing after another for as long as it's let: others get their turn.
+print("others go on")
+f busy(): Task<number> = while k >= 0 |0| |k| {
+  let _ = await exists("one")
+  k + 1
+}
+print(match await within(50, busy()) { Result::Ok(_) => "ended", Result::Err(_) => "stopped" })

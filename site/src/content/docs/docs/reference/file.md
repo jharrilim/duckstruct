@@ -175,9 +175,9 @@ f infos(paths: [string | bytes], follow_links: boolean = true): Task<[Result<Inf
 
 Returns what's at each of `paths`, asking about them all in one go.
 
-They're in the order of `paths`, each as [`info`](#info) returns it. Each `info` is work handed to
-another thread and back, which takes some 30 microseconds; here that's once for all of them. So 100,000
-paths take about 50 milliseconds, rather than 3 seconds.
+They're in the order of `paths`, each as [`info`](#info) returns it. While other tasks are
+waiting, each `info` is work handed to [another thread](#threads) and back, which takes some 30 microseconds;
+here that's once for all of them. So 100,000 paths take about 50 milliseconds, rather than 3 seconds.
 
 ```duckstruct
 use file::{ infos, write }
@@ -993,7 +993,9 @@ give up.
 
 ### Threads
 
-The work happens on helper threads, so other tasks run meanwhile.
+The work happens on helper threads, so other tasks run meanwhile. When no other task is waiting, what's
+quickly done (reading or writing up to 64 KiB, or asking about a path) happens at once instead, which saves
+the time it takes to hand it over: some 25 microseconds.
 
 ## See also
 

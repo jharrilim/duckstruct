@@ -19,33 +19,70 @@ pub f read_bytes(path: string | bytes): Task<Result<bytes, FileError>> = match p
   string text => if __is_path(text) { __read_bytes_named(text) } else { __read_bytes_raw(path) },
   bytes raw => __read_bytes_raw(path),
 }
-// The built-in ones, which are quicker, only guess at why they failed: a file in what isn't a folder, or
+// The built-in ones, which are quicker for a large file, as they copy it once less, only guess at why they failed: a file in what isn't a folder, or
 // in one that can't be gone into, isn't there to them, and what's wrong with a folder they don't say.
 // Then it's asked for again, by one that has it from the system.
 f __is_guess<T>(r: Result<T, FileError>): boolean =
   match r { Result::Err(error) => !(error is FileError::NotText), Result::Ok(_) => false }
-f __read_named(path: string): Task<Result<string, FileError>> = {
+//
+// Most files are small, and are read or written in less time than it takes to hand that to another
+// thread: `__fs` does that at once if nothing else is waiting. (Not for `sync`, which lets no other task
+// go on, as waiting for `__fs` does.)
+let __SMALL = 65536
+f __read_small(path: string): Task<Option<Result<bytes, FileError>>> = {
+  let r = await __fs(18, path.to_bytes(), b"", b"")
+  if !r.ok { Option::Some(Result::Err(__file_error(r.text, path))) }
+  else if r.n == 1 { Option::None }
+  else { Option::Some(Result::Ok(r.data)) }
+}
+f __read_named(path: string): Task<Result<string, FileError>> =
+  if __file_blocking() { __read_large(path).await }
+  else {
+    match __read_small(path).await {
+      Option::Some(r) => match r {
+        Result::Ok(data) => __as_text(data, path),
+        Result::Err(error) => Result::Err(error),
+      },
+      Option::None => __read_large(path).await,
+    }
+  }
+f __read_bytes_named(path: string): Task<Result<bytes, FileError>> =
+  if __file_blocking() { __read_bytes_large(path).await }
+  else {
+    match __read_small(path).await {
+      Option::Some(r) => r,
+      Option::None => __read_bytes_large(path).await,
+    }
+  }
+f __as_text(data: bytes, path: string | bytes): Result<string, FileError> = {
+  let at = data.__text_error_at()
+  if at >= 0 { Result::Err(FileError::NotText { path: __named(path), at }) } else { Result::Ok(data.to_text_lossy()) }
+}
+f __write_named(path: string, content: string): Task<Result<number, FileError>> =
+  if __file_blocking() || content.length() > __SMALL { __write_large(path, content).await }
+  else { __write_with_mode(path, content.to_bytes(), "").await }
+f __write_bytes_named(path: string, data: bytes): Task<Result<number, FileError>> =
+  if __file_blocking() || data.length() > __SMALL { __write_bytes_large(path, data).await }
+  else { __write_with_mode(path, data, "").await }
+f __read_large(path: string): Task<Result<string, FileError>> = {
   let r = __read(path).await
   if __is_guess(r) { __read_raw(path).await } else { r }
 }
-f __read_bytes_named(path: string): Task<Result<bytes, FileError>> = {
+f __read_bytes_large(path: string): Task<Result<bytes, FileError>> = {
   let r = __read_bytes(path).await
   if __is_guess(r) { __read_bytes_raw(path).await } else { r }
 }
-f __write_named(path: string, content: string): Task<Result<number, FileError>> = {
+f __write_large(path: string, content: string): Task<Result<number, FileError>> = {
   let r = __write(path, content).await
   if __is_guess(r) { __write_with_mode(path, content.to_bytes(), "").await } else { r }
 }
-f __write_bytes_named(path: string, data: bytes): Task<Result<number, FileError>> = {
+f __write_bytes_large(path: string, data: bytes): Task<Result<number, FileError>> = {
   let r = __write_bytes(path, data).await
   if __is_guess(r) { __write_with_mode(path, data, "").await } else { r }
 }
 f __read_raw(path: string | bytes): Task<Result<string, FileError>> = {
   let r = await __fs(14, __raw(path), b"", b"")
-  let at = r.data.__text_error_at()
-  if !r.ok { Result::Err(__file_error(r.text, __named(path))) }
-  else if at >= 0 { Result::Err(FileError::NotText { path: __named(path), at }) }
-  else { Result::Ok(r.data.to_text_lossy()) }
+  if r.ok { __as_text(r.data, path) } else { Result::Err(__file_error(r.text, __named(path))) }
 }
 f __read_bytes_raw(path: string | bytes): Task<Result<bytes, FileError>> = {
   let r = await __fs(14, __raw(path), b"", b"")

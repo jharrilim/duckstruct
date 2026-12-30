@@ -1,0 +1,21 @@
+alone
+Result::Ok(["0 0 true 0", "1 1 true 1", "65535 65535 true 65535", "65536 65536 true 65536", "65537 65537 true 65537", "196608 196608 true 196608"])
+with something waiting
+Result::Ok(["0 0 true 0", "1 1 true 1", "65535 65535 true 65535", "65536 65536 true 65536", "65537 65537 true 65537", "196608 196608 true 196608"])
+on another thread
+Result::Ok(["0 0 true 0", "1 1 true 1", "65535 65535 true 65535", "65536 65536 true 65536", "65537 65537 true 65537", "196608 196608 true 196608"])
+what isn't a small file
+file not found: missing
+not a folder: sized/in
+is a folder: .
+0
+Result::Ok(2)
+Result::Err(FileError::NotText { path: "bad", at: 1 })
+Result::Err(FileError::NotFound { path: "missing/file" })
+true
+many at once
+500
+in order
+Result::Ok("true 131275 end")
+others go on
+stopped
