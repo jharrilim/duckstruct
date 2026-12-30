@@ -841,8 +841,17 @@ impl TyCheck {
     if matches!(result, Ty::Error | Ty::Generic) {
       return true;
     }
-    let expected = Self::substitute(&written, &self.call_bindings(formals, args));
+    let mut bindings = self.call_bindings(formals, args);
+    let expected = Self::substitute(&written, &bindings);
     if self.conforms(result, &expected, module_map) {
+      return true;
+    }
+    // (Given a variant of an enum, a type parameter is that enum: any of them may be what it gives.)
+    for ty in bindings.values_mut() {
+      *ty = self.whole_enums(ty);
+    }
+    let whole = Self::substitute(&written, &bindings);
+    if self.conforms(result, &whole, module_map) {
       return true;
     }
     let what = name

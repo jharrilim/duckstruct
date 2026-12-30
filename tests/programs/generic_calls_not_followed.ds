@@ -89,3 +89,19 @@ f in_turn(): Task<Result<string, string>> {
   done.flush()?
 }
 print(in_turn().await)
+
+// Given a variant of an enum, `T` is the enum: what one that calls itself gives may be any of them.
+enum Side { Left { by: i32 }, Right }
+f turns<T>(v: T, by: f(T): T, times: i32): [T] = if times <= 0 {
+  [v]
+} else {
+  turns(by(v), by, times - 1) + [v]
+}
+print(turns(
+  Side::Right,
+  f(s: Side): Side = match s {
+    Side::Right => Side::Left { by: n },
+    Side::Left { by: _ } => Side::Right,
+  },
+  3,
+))
