@@ -148,45 +148,10 @@ impl TyCheck {
         let else_calls = self.unguessed_calls;
         let settled = self.settle_arms(vec![then_branch, else_branch], span);
         let (then_branch, else_branch) = (settled[0], settled[1]);
-        let then_ty = self.ty_db.expr(&then_branch).ty();
-        let else_ty = self.ty_db.expr(&else_branch).ty();
-        // A branch that isn't known for calling the function it's in, with no guess yet for
-        // what that gives (`if n == 0 { "done" } else { walk(n - 1) }`): left out, as a
-        // `match` leaves such a case out, so the function's body gives a first guess, which
-        // it's then checked again with (see `infer_function`).
-        let left_out = |ty: &Ty, called: bool, other: &Ty| {
-          called
-            && !self.keep_unguessed_branches
-            && matches!(ty, Ty::Generic)
-            && !matches!(other, Ty::Generic | Ty::Error)
-        };
-        // Otherwise, branches of different types make a union (`if c { 1 } else { "a" }` is
-        // `number | string`), and a branch whose type isn't known (a parameter) makes the
-        // result unknown: it may be anything, so taking the other branch's type would
-        // claim more than is known, and a type test on the result would be decided
-        // wrongly. (A function type with unknown parts still joins with another, through
-        // `union_of`.)
-        //
-        // In the body as it's checked for one call, a branch that's only the function again,
-        // given the same types, adds nothing to what the others give.
-        let ty = if self.gives_what_its_function_does(&then_branch) {
-          else_ty.clone()
-        } else if self.gives_what_its_function_does(&else_branch) {
-          then_ty.clone()
-        } else if left_out(&then_ty, then_calls > calls, &else_ty) {
-          self.left_out_branches += 1;
-          else_ty.clone()
-        } else if left_out(&else_ty, else_calls > then_calls, &then_ty) {
-          self.left_out_branches += 1;
-          then_ty.clone()
-        } else if self.is_reported_mix(&then_branch) || self.is_reported_mix(&else_branch) {
-          Ty::Error
-        } else if matches!(then_ty, Ty::Generic) || matches!(else_ty, Ty::Generic) {
-          Ty::Generic
-        } else {
-          // (`s` or `s.add("a")`, a set of numbers or of strings too, is the latter.)
-          held::the_wider(&then_ty, &else_ty).unwrap_or_else(|| then_ty.union_of(&else_ty))
-        };
+        let ty = self.branches_ty(&[
+          (then_branch, then_calls > calls),
+          (else_branch, else_calls > then_calls),
+        ]);
         // A flexible number in a branch is the number type the two make (`if c { x } else
         // { 0 }`, `x` an `f64`).
         let then_span = self.hir_db.get_expr(then_branch_hir).span();

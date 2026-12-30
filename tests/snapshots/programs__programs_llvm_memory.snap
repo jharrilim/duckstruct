@@ -148,6 +148,7 @@ function_values_by_argument: live=0 allocations=3 bytes=94
 function_values_from_expressions: live=0 allocations=6 bytes=187
 function_values_of_each_number: live=0 allocations=114 bytes=4887
 functions_defined_again: live=0 allocations=61 bytes=2445
+functions_taken_out: live=0 allocations=71 bytes=3685
 generic_calls_not_followed: live=0 allocations=90 bytes=4034
 generic_enum_arguments: live=0 allocations=50 bytes=1839
 generic_functions: live=0 allocations=1 bytes=27
@@ -251,6 +252,7 @@ match_array_after_types: live=0 allocations=16 bytes=656
 match_literals: live=0 allocations=6 bytes=190
 match_or: live=0 allocations=46 bytes=2240
 match_patterns: live=0 allocations=10 bytes=315
+match_with_unknown_case: live=0 allocations=286 bytes=10069
 math_exact: live=0 allocations=243 bytes=12162
 math_exp_ln: live=0 allocations=4 bytes=736
 math_float_types: live=0 allocations=46 bytes=34280
@@ -263,6 +265,7 @@ math_pow: live=0 allocations=17 bytes=995
 math_trig: live=0 allocations=19 bytes=869
 merged_loops: live=0 allocations=171 bytes=6264
 merged_loops_async: live=0 allocations=77 bytes=3538
+method_calls_itself: live=0 allocations=308 bytes=12347
 method_defaults_at_runtime: live=0 allocations=50 bytes=1974
 method_named_like_a_variable: live=0 allocations=9 bytes=740
 method_on_unknown_result: live=0 allocations=0 bytes=0

@@ -258,6 +258,16 @@ impl TyCheck {
           span: ast.span(),
         });
       }
+      let has_try = self.hir_db.try_body(&body).is_some();
+      self.methods_checked.push(MethodChecked {
+        name: method.name.clone(),
+        types: targets.clone(),
+        depth: self.try_scopes.len() + 1,
+        // (One with an `await` in a function made in it is taken for async, which says less.)
+        is_async: ast.awaits(),
+        has_try,
+        calls_itself: false,
+      });
       let fn_idx = self.infer_function(
         scope,
         &Some(method.name.clone()),
@@ -271,6 +281,7 @@ impl TyCheck {
         &ast,
         module_map,
       );
+      self.methods_checked.pop();
       if let (None, TypedExpr::FunctionDef(def)) = (&ret, self.ty_db.expr(&fn_idx)) {
         let typed = def.body;
         if self.is_endless_method(&method.name, &targets, &body, &typed)
@@ -442,8 +453,46 @@ impl TyCheck {
       (gives, self.ty_db.expr_mut(&call))
     {
       *ty = gives;
+    } else {
+      self.note_own_call(call);
     }
     call
+  }
+
+  /// Notes that `call`, of a method that's picked when the program runs, is of the one whose body it's
+  /// in, if it is: what that gives is what the method's other branches do.
+  pub(super) fn note_own_call(&mut self, call: TypedDatabaseIdx) {
+    let TypedExpr::DynamicMethodCall {
+      receiver,
+      method,
+      ty: Ty::Generic,
+      ..
+    } = self.ty_db.expr(&call)
+    else {
+      return;
+    };
+    let Some(checked) = self.methods_checked.last() else {
+      return;
+    };
+    // (One with a `?` gives a `Result` of what its branches do.)
+    if checked.name != *method || checked.depth != self.try_scopes.len() || checked.has_try {
+      return;
+    }
+    let of_impl = match self.ty_db.expr(receiver) {
+      // (A generic struct's `self` has no type yet.)
+      TypedExpr::FunctionParameter { name, ty } if name == "self" && !is_instance(ty) => true,
+      receiver => receiver.ty().each().iter().all(|member| match member {
+        Ty::Instance(name, ..) => checked.types.iter().any(|t| **t == **name),
+        _ => false,
+      }),
+    };
+    if of_impl {
+      let is_async = checked.is_async;
+      self.own_calls.insert(call, is_async);
+      if let Some(checked) = self.methods_checked.last_mut() {
+        checked.calls_itself = true;
+      }
+    }
   }
 
   /// What `method` of `object` is declared to give by an impl being checked: for each type that `object` may

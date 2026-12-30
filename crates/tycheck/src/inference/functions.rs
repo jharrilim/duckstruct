@@ -422,6 +422,15 @@ impl TyCheck {
     if endless && self.endless_results.insert(*body) {
       self.report_endless_result(name.as_deref(), body, &body_idx, ast, false);
     }
+    // A method that calls itself: its other branches give what the calls do, which were left out.
+    let method = self.methods_checked.last();
+    let is_own = method.is_some_and(|m| m.calls_itself && m.depth == self.try_scopes.len() + 1);
+    if is_own && ret.is_none() && !matches!(body_ty, Ty::Generic | Ty::Error | Ty::Never) {
+      recursive_result = Some(match self.ty_db.contains_await(&body_idx) {
+        true => Ty::Task(Box::new(body_ty.clone())),
+        false => body_ty.clone(),
+      });
+    }
     if let (Some(own), Some((guess, outer_called))) = (&own, outer) {
       called_inside |= own.take_called_inside();
       own.declare(guess);

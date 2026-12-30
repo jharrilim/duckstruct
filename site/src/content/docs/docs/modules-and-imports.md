@@ -55,6 +55,9 @@ decode, and `base64::encode` and `url::encode` can't be mixed up. The whole path
 too (`geometry::units::inches`), and so does a path into a module that a `use` with a list
 loaded. A local variable can share a module's name: after `::`, the name is the module's.
 
+Each file needs a `use` of its own for the modules it names: one in another file of the program doesn't
+count.
+
 A path into a standard library module the file doesn't `use` is an error that says so:
 
 ```text

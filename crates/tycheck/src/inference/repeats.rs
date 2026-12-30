@@ -288,7 +288,10 @@ impl TyCheck {
   pub(super) fn gives_what_its_function_does(&self, expr: &TypedDatabaseIdx) -> bool {
     match self.ty_db.expr(expr) {
       TypedExpr::FunctionCall { .. } => self.same_again.contains(expr),
-      TypedExpr::Await { expr, .. } => self.gives_what_its_function_does(expr),
+      TypedExpr::DynamicMethodCall { .. } => self.own_calls.get(expr) == Some(&false),
+      TypedExpr::Await { expr, .. } => {
+        self.own_calls.get(expr) == Some(&true) || self.gives_what_its_function_does(expr)
+      }
       TypedExpr::Block { stmts, .. } => match stmts.last() {
         Some(TypedStmt::Expr(value)) => self.gives_what_its_function_does(value),
         _ => false,
