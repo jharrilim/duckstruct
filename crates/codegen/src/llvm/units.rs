@@ -44,7 +44,7 @@ use inkwell::targets::FileType;
 use inkwell::values::{AsValueRef, BasicValue, FunctionValue};
 
 use super::backtrace;
-use super::module::{host_target_machine, pipeline, CALLED_FROM_OUTSIDE};
+use super::module::{host_target_machine, pipeline, still_valid, CALLED_FROM_OUTSIDE};
 use super::names::{short, stable_hash};
 use super::pieces::{self, in_the_rest, names_after, stays, Item, Piece, Text};
 use crate::OptLevel;
@@ -345,6 +345,7 @@ fn compile(unit: &Unit, level: OptLevel, path: &Path) -> Result<(), String> {
   module
     .run_passes(pipeline(level), &machine, PassBuilderOptions::create())
     .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))?;
+  still_valid(&module)?;
   let names: HashMap<&str, &str> = unit
     .names
     .iter()

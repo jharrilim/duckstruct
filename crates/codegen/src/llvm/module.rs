@@ -296,7 +296,20 @@ pub(crate) fn optimize(
   }
   module
     .run_passes(&passes, &machine, PassBuilderOptions::create())
-    .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))
+    .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))?;
+  still_valid(module)
+}
+
+/// Checks with LLVM's verifier, in a debug build of the compiler, that what LLVM's passes made of `module`
+/// is valid. What isn't is their mistake, but the program is the one to crash, or LLVM as it makes code of
+/// it, or neither does.
+pub(crate) fn still_valid(module: &Module) -> Result<(), String> {
+  if !cfg!(debug_assertions) {
+    return Ok(());
+  }
+  module
+    .verify()
+    .map_err(|e| format!("LLVM made invalid IR: {}", e.to_string_lossy()))
 }
 
 /// Whether `module` uses the outside function `name`: once it's optimized, whether the
