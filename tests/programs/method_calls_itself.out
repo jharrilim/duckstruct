@@ -1,0 +1,5 @@
+E::A { l: E::G { l: E::H { of: E::N { n: 3 } }, r: E::N { n: 1 } }, r: E::I { of: E::C { l: E::N { n: 2 }, r: E::V { name: "x" } } } }
+E::B { l: E::J { of: E::D { l: E::V { name: "x" }, r: E::N { n: -2 } } }, r: E::N { n: -3 } }
+E::A { l: E::N { n: 3 }, r: E::I { of: E::C { l: E::N { n: 2 }, r: E::V { name: "x" } } } }
+["none", "some 3", "some 3"]
+["none", "none", "some 3"]

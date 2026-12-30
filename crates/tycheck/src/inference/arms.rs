@@ -201,6 +201,36 @@ impl TyCheck {
     tys.reduce(|a, b| a.union_of(&b)).unwrap_or(Ty::Never)
   }
 
+  /// Whether some of `branches` aren't known, and the others are all numbers written without a type.
+  pub(super) fn is_beside_literals(&self, branches: &[(TypedDatabaseIdx, bool)]) -> bool {
+    let tys = branches.iter().map(|(b, _)| self.ty_db.expr(b).ty());
+    let (unknown, known): (Vec<Ty>, Vec<Ty>) = tys.partition(|ty| matches!(ty, Ty::Generic));
+    let is_literal = |ty: &Ty| ty.num_ty().is_some_and(|t| t.is_flexible());
+    !unknown.is_empty() && !known.is_empty() && known.iter().all(is_literal)
+  }
+
+  /// Whether `branch` is a `?` on what's known to have failed, of a type that doesn't say what it would
+  /// have given.
+  fn only_fails(&self, branch: &TypedDatabaseIdx) -> bool {
+    match self.ty_db.expr(branch) {
+      TypedExpr::Try {
+        expr,
+        fails,
+        ty: Ty::Generic,
+        ..
+      } => {
+        let tried = self.ty_db.expr(expr).ty();
+        let mut each = tried.each().iter();
+        each.all(|ty| matches!(ty, Ty::Instance(name, ..) if **name == **fails))
+      }
+      TypedExpr::Block { stmts, .. } => match stmts.last() {
+        Some(TypedStmt::Expr(value)) => self.only_fails(value),
+        _ => false,
+      },
+      _ => false,
+    }
+  }
+
   /// What the branches of an `if` or a `match` give between them. Each is with whether it calls the
   /// function it's in where there's no guess yet for what that gives.
   ///
@@ -212,8 +242,9 @@ impl TyCheck {
   pub(super) fn branches_ty(&mut self, branches: &[(TypedDatabaseIdx, bool)]) -> Ty {
     // In the body as it's checked for one call, a branch that's only the function again, given the
     // same types, adds nothing to what the others give.
+    // Neither does one that can only fail (`Result::Err(why)?`): it never gives a value.
     let mut kept: Vec<_> = branches.to_vec();
-    kept.retain(|(branch, _)| !self.gives_what_its_function_does(branch));
+    kept.retain(|(b, _)| !self.gives_what_its_function_does(b) && !self.only_fails(b));
     if kept.is_empty() {
       kept.extend(branches.last().copied());
     }

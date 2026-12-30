@@ -1,0 +1,57 @@
+// A trait's method that gives what it does for a part of the value: its other branches say what that is,
+// in an `if` as in a `match`. (Native code for the first of these never got done.)
+use time::{ sleep }
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 3}") {
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0 },
+}
+enum E {
+  N { n: i32 }, V { name: string },
+  A { l: E, r: E }, B { l: E, r: E }, C { l: E, r: E }, D { l: E, r: E }, F { l: E, r: E }, K { l: E, r: E },
+  G { l: E, r: E }, H { of: E }, I { of: E }, J { of: E },
+}
+trait Walk { f flip(self); f first(self); f later(self); }
+impl Walk for E {
+  f flip(self) = if self is E::G { self.l.flip() } else if self is E::H { self.of.flip() } else {
+    match self {
+      E::N { n } => E::N { n: -n },
+      E::V { name } => E::V { name: name },
+      E::A { l, r } => E::B { l: r.flip(), r: l.flip() },
+      E::B { l, r } => E::A { l: r.flip(), r: l.flip() },
+      E::C { l, r } => E::D { l: r.flip(), r: l.flip() },
+      E::D { l, r } => E::C { l: r.flip(), r: l.flip() },
+      E::F { l, r } => E::K { l: r.flip(), r: l.flip() },
+      E::K { l, r } => E::F { l: r.flip(), r: l.flip() },
+      E::I { of } => E::J { of: of.flip() },
+      E::J { of } => E::I { of: of.flip() },
+    }
+  }
+  f first(self) = match self {
+    E::N { n } => Option::Some(n),
+    E::V { name } => Option::None,
+    E::H { of } => of.first(),
+    E::I { of } => of.first(),
+    E::A { l, r } => if l is E::V { r.first() } else { l.first() },
+    _ => Option::None,
+  }
+  f later(self) {
+    sleep(1).await
+    match self {
+      E::N { n } => Option::Some(n),
+      E::H { of } => of.later().await,
+      E::A { l, r } => l.later().await,
+      _ => Option::None,
+    }
+  }
+}
+f num(n: i32): E = E::N { n: n }
+let e: E = E::A { l: E::G { l: E::H { of: num(input.n) }, r: num(1) }, r: E::I { of: E::C { l: num(2), r: E::V { name: "x" } } } }
+print(e)
+print(e.flip())
+print(e.flip().flip())
+f shown(o) = match o { Option::Some(n) => "some ${n}", Option::None => "none" }
+let v: E = E::A { l: E::V { name: "y" }, r: E::H { of: num(input.n) } }
+let h: E = E::A { l: E::H { of: num(input.n) }, r: num(0) }
+print([shown(e.first()), shown(v.first()), shown(h.first())])
+print([shown(e.later().await), shown(v.later().await), shown(h.later().await)])

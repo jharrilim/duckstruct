@@ -481,7 +481,11 @@ impl TyCheck {
       case.body = *body;
     }
     let branches: Vec<_> = settled.into_iter().zip(calls_unguessed).collect();
-    let ty = self.branches_ty(&branches);
+    // (One that isn't known beside only literal numbers is any number: see `Ty::join`.)
+    let ty = match self.is_beside_literals(&branches) {
+      true => Ty::number(),
+      false => self.branches_ty(&branches),
+    };
     // A flexible number a case gives is the type the cases make, and a literal case is
     // the subject's number type.
     let subject_ty = self.ty_db.expr(&subject).ty();
