@@ -132,7 +132,8 @@ on both backends, and is worked out when compiling.
   geometry::units`), and `use module::{ item as other }` renames one. The linker binds
   each name to the qualified one as before: a whole module's name to its module path, and
   a renamed item's new name to the item. A path into a standard library module the file
-  doesn't `use` is `module::not_used`.
+  doesn't `use` is `module::not_used`. One into another module says nothing without a `use` of it in the
+  same file, though another file of the program has one.
 - **Large programs.** Programs are checked whole, so a big project's check time grows
   with everything it uses. Per-call checking already costs this within one file, but
   it's worth measuring once the standard library is larger.

@@ -284,6 +284,7 @@ fn link_as(
       imports: &module.imports,
       imported: FxHashSet::default(),
       modules: FxHashMap::default(),
+      used: FxHashSet::default(),
       scopes: Vec::new(),
       at: Some(module.name.clone()),
       problems: &mut problems,
@@ -321,6 +322,7 @@ fn link_as(
     imports,
     imported: FxHashSet::default(),
     modules: FxHashMap::default(),
+    used: FxHashSet::default(),
     scopes: Vec::new(),
     at: None,
     problems: &mut problems,
@@ -625,6 +627,7 @@ fn add_generated(
     imports: &Imports::default(),
     imported: FxHashSet::default(),
     modules: FxHashMap::default(),
+    used: FxHashSet::default(),
     scopes: Vec::new(),
     at: Some(module.to_string()),
     problems: &mut ignored,
@@ -793,6 +796,7 @@ pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
     imports: &Imports::default(),
     imported: FxHashSet::default(),
     modules: FxHashMap::default(),
+    used: FxHashSet::default(),
     scopes: Vec::new(),
     at: None,
     problems: &mut Vec::new(),
@@ -809,6 +813,7 @@ impl Database {
       imports: &Imports::default(),
       imported: FxHashSet::default(),
       modules: FxHashMap::default(),
+      used: FxHashSet::default(),
       scopes: Vec::new(),
       at: None,
       problems: &mut Vec::new(),
@@ -855,6 +860,9 @@ struct Renamer<'a> {
   /// What each module it `use`s whole is called here (`use geometry::units` is `units`),
   /// and its path as written.
   modules: FxHashMap<String, String>,
+  /// The path of each module it has a `use` of, as written. A path into another says nothing, though
+  /// another file may use that.
+  used: FxHashSet<String>,
   /// Local names, innermost last: they shadow `names`.
   scopes: Vec<FxHashSet<String>>,
   /// The module being renamed (`None`: the program), for problems.
@@ -862,11 +870,12 @@ struct Renamer<'a> {
   problems: &'a mut Vec<LinkProblem>,
 }
 
-impl Renamer<'_> {
+impl<'a> Renamer<'a> {
   /// Binds the names `uses` import, reporting those that can't be.
   fn import(&mut self, uses: &[Use]) {
     for u in uses {
       let module = u.path.join("::");
+      self.used.insert(module.clone());
       let exports = self.exports;
       // A module that wasn't linked (one only the old loader knows) has nothing here.
       let Some(given) = exports.get(self.linked_name(&module)) else {
@@ -945,7 +954,16 @@ impl Renamer<'_> {
 
   /// Whether `name` is a module this code can reach items of with `name::item`.
   fn is_module(&self, name: &str) -> bool {
-    self.exports.contains_key(self.linked_name(name))
+    self.exports_of(name).is_some()
+  }
+
+  /// What the module that a path written in this code names has, if there's a `use` of it.
+  fn exports_of(&self, written: &str) -> Option<&'a Exports> {
+    let is_used = self.modules.contains_key(written) || self.used.contains(written);
+    self
+      .exports
+      .get(self.linked_name(written))
+      .filter(|_| is_used)
   }
 
   fn bound(&self, name: &str) -> bool {
@@ -982,10 +1000,16 @@ impl Renamer<'_> {
     if self.bound(first) && !(path.len() > 1 && self.is_module(first)) {
       return;
     }
-    let exports = self.exports;
+    // What a regex literal calls, which needs no `use` (see `Database::lower_regex`).
+    let is_literal =
+      matches!(&path[..], [module, item] if module == "regex" && item == "__literal");
     for k in (1..path.len()).rev() {
       let module = path[..k].join("::");
-      if let Some(given) = exports.get(self.linked_name(&module)) {
+      let given = match is_literal {
+        true => self.exports.get(&module),
+        false => self.exports_of(&module),
+      };
+      if let Some(given) = given {
         // Told by its path, also when it's called by its last name (`units`).
         let shown = self.modules.get(&module).cloned().unwrap_or(module);
         if let Some(q) = self.export(given, &shown, &path[k].clone(), span) {

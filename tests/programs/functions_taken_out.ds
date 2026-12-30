@@ -1,0 +1,29 @@
+// A function that `?`, `await` or `sync` gives is called as any other, and given to what calls it.
+use time::{ sleep }
+struct Input { words: [string] }
+let words = match Input::decode("{\"words\": [\"a\", \"b\", \"1a\"]}") {
+  Result::Ok(value) => value.words,
+  Result::Err(_) => [],
+}
+enum Wrong { Empty }
+
+f matching(text: string): Result<f(string): boolean, Wrong> =
+  if text == "" { Result::Err(Wrong::Empty) } else { Result::Ok(f(one: string): boolean = one.contains(text)) }
+f any(text: string, all: [string]): Result<boolean, Wrong> {
+  let matches = matching(text)?
+  all.any(matches) && matches("1") == (text == "1")
+}
+f at_once(text: string, one: string): Result<boolean, Wrong> = matching(text)?(one)
+print([any("1", words), any("z", words), any("", words)])
+print([at_once("a", words[2]), at_once("b", words[2]), at_once("", words[2])])
+
+f longer(than: i32): Option<f(string): boolean> =
+  if than > 5 { Option::None } else { Option::Some(f(s: string): boolean = s.length() > than) }
+f count(than: i32): Option<number> { let is_longer = longer(than)?; words.count(is_longer) }
+print([count(0), count(1), count(9)])
+
+f later(by: string) { sleep(1).await; f(s: string): string = s + by }
+f joined(by: string) { let add = later(by).await; (for w in words { add(w) }).join(" ") + later(by).await("!") }
+print(joined("-").await)
+let add = sync later("+")
+print(add(words[0]) + (sync later("*"))(words[1]))
