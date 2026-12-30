@@ -6168,6 +6168,34 @@ mod optional_parameters {
     }
   }
 
+  /// Also of a method that's called in an impl of its type, before it's been checked.
+  #[test]
+  fn a_methods_go_to_the_parameters_they_name_in_its_impl() {
+    let of = |call: &str| {
+      errors(&format!(
+        "struct Note {{ own: string }}\nimpl Note {{\n  f first(self): string = {call}\n  \
+         f lines(self, before: string, after: string = \"\"): string = before + self.own + after\n}}\n\
+         impl Note {{ f last(self, by: string): string = by }}"
+      ))
+    };
+    for call in [
+      "self.lines(before=\"a\")",
+      "self.lines(after=\"b\", before=\"a\")",
+      "Note { own: \"\" }.lines(\"a\", after=\"b\")",
+      "self.last(by=\"a\")",
+    ] {
+      assert_eq!(of(call), Vec::<String>::new(), "{call}");
+    }
+    assert_eq!(
+      of("self.lines(\"a\", behind=\"b\")"),
+      ["method `lines` of `Note` has no parameter `behind`"]
+    );
+    assert_eq!(
+      of("self.lines(after=\"b\")"),
+      ["method `lines` of `Note` isn't given `before`"]
+    );
+  }
+
   #[test]
   fn arguments_that_dont_fit_the_parameters() {
     assert_eq!(foo("foo()"), ["`foo` isn't given `x`"]);
