@@ -1,0 +1,22 @@
+// `is` in a loop's head, right before its starting value: a union ends where that starts.
+enum E { A, B, C }
+struct Input { n: i32 }
+let n = match Input::decode("{\"n\": 0}") { Result::Ok(value) => value.n, Result::Err(_) => 0 }
+f pick(n: i32): E = if n == 0 { E::A } else if n == 1 { E::B } else { E::C }
+let none = 0
+f sums(x: E): [i32] = [
+  for i in 0..4 where x is E::A |0| |sum| sum + i,
+  for i in 0..4 where x is E::A | E::B |none| |sum| sum + i,
+  for i in 0..4 where x is E::A | E::B |(1 | 2)| |sum, at| sum + at,
+  for i in 0..4 where x is E::A && i > 1 |0| |sum| sum + i,
+  match for i in 1..4 where x is E::A | E::B || |sum| sum + i {
+    Option::Some(sum) => sum,
+    Option::None => -1,
+  },
+]
+for i in 0..3 { print(sums(pick(n + i))) }
+print(while pick(m) is E::A | E::B |0| |m| m + 1)
+print(for i in 0..4 where pick(i) is E::A | E::B |[]| |all| all.push(i))
+// With no starting value, or another loop's.
+print(for i in 0..4 where pick(i) is E::B | E::C { i })
+print(for i in 0..2 where pick(i) is E::A | E::B for j in 0..3 |i| |sum| sum + j)

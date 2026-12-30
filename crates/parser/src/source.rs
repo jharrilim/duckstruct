@@ -44,6 +44,33 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(n, "opaque", TokenKind::Struct)
   }
 
+  /// Whether the `|` here opens a loop's starting value, `|init| |state|`: the next one outside
+  /// brackets closes it, right before another.
+  pub(crate) fn at_loop_start_value(&self) -> bool {
+    let tokens = self.tokens.iter().skip(self.cursor).map(|t| t.kind);
+    let mut kinds = tokens.filter(|kind| !kind.is_trivia());
+    if kinds.next() != Some(TokenKind::Pipe) {
+      return false;
+    }
+    let mut depth = 0;
+    while let Some(kind) = kinds.next() {
+      match kind {
+        TokenKind::LeftParenthesis | TokenKind::LeftBracket | TokenKind::LeftBrace => depth += 1,
+        TokenKind::RightParenthesis | TokenKind::RightBracket | TokenKind::RightBrace => {
+          if depth == 0 {
+            return false;
+          }
+          depth -= 1;
+        }
+        TokenKind::Pipe if depth == 0 => return kinds.next() == Some(TokenKind::Pipe),
+        // (The next statement's.)
+        TokenKind::Let | TokenKind::Semicolon if depth == 0 => return false,
+        _ => {}
+      }
+    }
+    false
+  }
+
   /// Whether an `extern` block starts here: the name `extern` and, on the same line, a
   /// string (its calling convention). Anywhere else `extern` is a name.
   pub(crate) fn at_extern(&self) -> bool {

@@ -65,7 +65,7 @@ pub(super) fn expr_binding_power(
       InfixOp::Is => {
         let m = lhs.precede(p);
         p.bump();
-        parsers::type_expr(p);
+        parsers::tested_type(p);
         lhs = m.complete(p, SyntaxKind::IsExpression);
       }
       InfixOp::As => {
