@@ -1384,7 +1384,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
     };
     let (js, runtime) = match receiver_ty {
       // (JavaScript's own is for strings. Where it isn't known here which they are, `sep` says.)
-      Ty::Array(xs) if method == "join" && matches!(xs.element(), Ty::Bytes(_) | Ty::Generic) => {
+      Ty::Array(xs)
+        if method == "join" && matches!(xs.element(), Ty::Bytes(_) | Ty::Generic | Ty::Never) =>
+      {
         Some(builtins::join_bytes(recv, args))
       }
       _ => builtins::call(receiver, method, recv, args),
