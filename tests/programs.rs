@@ -430,6 +430,7 @@ const BUILT_OTHER_WAYS: &[&str] = &[
   "dataframe",
   "enums_recursive",
   "ffi_callbacks",
+  "functions_kept_waiting",
   "generics",
   "json_decode",
   "sqlite_basic",

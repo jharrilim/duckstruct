@@ -496,7 +496,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             whole.into()
           }
         };
-        values.insert(*p, whole);
+        values.insert(*p, or_nothing(whole));
       }
     }
 
@@ -562,7 +562,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           }
         }
         if let (Some(dest), Some(v)) = (inst.dest, v) {
-          values.insert(dest, v);
+          values.insert(dest, or_nothing(v));
         }
       }
       // Ops such as string comparison don't add blocks, but stay safe if one does.
@@ -2837,6 +2837,17 @@ fn c_math<'ctx>(
     }
     f
   })
+}
+
+/// `v`, or the one value of its type if it holds nothing: a constant, which nothing has to keep. An
+/// unoptimized coroutine's frame doesn't: LLVM's pass gives the value of another in its place, of another
+/// type, once the coroutine goes on (so in LLVM 22).
+fn or_nothing(v: BasicValueEnum<'_>) -> BasicValueEnum<'_> {
+  let ty = v.get_type();
+  match holds_nothing(ty) {
+    true => ty.const_zero(),
+    false => v,
+  }
 }
 
 /// Whether a value of `ty` holds nothing: an empty struct (a function with nothing captured,
