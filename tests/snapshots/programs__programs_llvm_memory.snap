@@ -148,6 +148,7 @@ function_values_by_argument: live=0 allocations=3 bytes=94
 function_values_from_expressions: live=0 allocations=6 bytes=187
 function_values_of_each_number: live=0 allocations=114 bytes=4887
 functions_defined_again: live=0 allocations=61 bytes=2445
+functions_kept_waiting: live=0 allocations=66 bytes=3161
 generic_calls_not_followed: live=0 allocations=90 bytes=4034
 generic_enum_arguments: live=0 allocations=50 bytes=1839
 generic_functions: live=0 allocations=1 bytes=27
