@@ -3690,7 +3690,8 @@ impl TyCheck {
         if over_budget || (depth > 0 && (!all_args_known || depth >= MAX_CONSTANT_INLINE_DEPTH)) {
           let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
           let ty = self
-            .declared_call_ty(lhs)
+            .declared_for(lhs, &formals, &written_args)
+            .or_else(|| self.declared_call_ty(lhs))
             .or_else(|| self.recursive_results.get(lhs).cloned())
             .unwrap_or(Ty::Generic);
           let again = matches!(ty, Ty::Generic) && self.is_given_the_same(lhs, args);

@@ -892,6 +892,27 @@ impl TyCheck {
     result.told(&Self::substitute(written, &bindings))
   }
 
+  /// What a call of `def`, a generic function whose body isn't followed for it, gives: what it's
+  /// declared to, with what its type parameters stand for at this call. `None` if that isn't
+  /// in terms of them.
+  pub(super) fn declared_for(
+    &self,
+    def: &TypedDatabaseIdx,
+    formals: &[TypedDatabaseIdx],
+    args: &[TypedDatabaseIdx],
+  ) -> Option<Ty> {
+    let (written, _) = self.generic_ret_types.get(def)?;
+    let mut bindings = self.call_bindings(formals, args);
+    for ty in bindings.values_mut() {
+      *ty = self.whole_enums(ty);
+    }
+    let gives = Self::substitute(written, &bindings);
+    Some(match self.is_async(def) {
+      true => Ty::Task(Box::new(gives)),
+      false => gives,
+    })
+  }
+
   /// What a call of `def`, a generic function that's declared to give a task of a type parameter, gives
   /// where its body doesn't say what the task is of, as `thread`'s is a built-in: what the parameter
   /// stands for at this call. (A task of a task is one of what that gives.)

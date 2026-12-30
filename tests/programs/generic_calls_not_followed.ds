@@ -1,0 +1,91 @@
+// Calls of generic functions once so many bodies have been checked for one statement that no more
+// are followed: what their type parameters are is still known.
+struct Turn<T> { value: T, done: boolean = false }
+struct Out { held: string }
+trait Shown { f shown(self): string }
+impl Shown for Out { f shown(self): string = "<" + self.held + ">" }
+impl Out { f flush(self): Result<string, string> = Result::Ok(self.held) }
+struct Input { n: i32 }
+let n = match Input::decode("{\"n\": 1}") { Result::Ok(value) => value.n, Result::Err(_) => 0 }
+f turned<T>(value: T, bad: boolean): Result<Turn<T>, string> = if bad {
+  Result::Err("bad")
+} else {
+  Result::Ok(Turn { value })
+}
+f bound<T: Shown>(value: T, bad: boolean): Result<Turn<T>, string> = if bad {
+  Result::Err(value.shown())
+} else {
+  Result::Ok(Turn { value })
+}
+f listed<T>(value: T): Option<[T]> = Option::Some([value, value])
+f undeclared(value) = Turn { value }
+f fold<T>(start: T, by: f(T, i32): Result<Turn<T>, string>): Result<T, string> {
+  let last = for i in 0..2 |Turn { value: start }| |turn| if turn.done {
+    break turn
+  } else {
+    by(turn.value, i)?
+  }
+  last.value
+}
+f opt(): Result<Option<i32>, string> = fold(
+  Option::None,
+  f(_: Option<i32>, i: i32) =
+    Result::Ok(Turn { value: if i >= n { Option::Some(i) } else { Option::None } }),
+)
+f f0(x: i32): i32 = x & 1
+f f1(x: i32): i32 = f0(x & 1) + f0(x | 1)
+f f2(x: i32): i32 = f1(x & 2) + f1(x | 2)
+f f3(x: i32): i32 = f2(x & 3) + f2(x | 3)
+f f4(x: i32): i32 = f3(x & 4) + f3(x | 4)
+f f5(x: i32): i32 = f4(x & 5) + f4(x | 5)
+f f6(x: i32): i32 = f5(x & 6) + f5(x | 6)
+f f7(x: i32): i32 = f6(x & 7) + f6(x | 7)
+f f8(x: i32): i32 = f7(x & 8) + f7(x | 8)
+f f9(x: i32): i32 = f8(x & 9) + f8(x | 9)
+f f10(x: i32): i32 = f9(x & 10) + f9(x | 10)
+f f11(x: i32): i32 = f10(x & 11) + f10(x | 11)
+f f12(x: i32): i32 = f11(x & 12) + f11(x | 12)
+f f13(x: i32): i32 = f12(x & 13) + f12(x | 13)
+f f14(x: i32): i32 = f13(x & 14) + f13(x | 14)
+f run(n: i32): Result<string, string> {
+  let other = f14(n)
+  let a = turned(Out { held: "a" }, n > 5)?.value.flush()?
+  let b = bound(Out { held: "b" }, n > 5)?.value.flush()?
+  let c = match listed(Out { held: "c" }) {
+    Option::Some(all) => all[1].flush()?,
+    Option::None => "",
+  }
+  let d = undeclared(Out { held: "d" }).value.flush()?
+  let e = fold(
+    Out { held: "e" },
+    f(s: Out, i: i32) = turned(Out { held: s.held + "${i}" }, false),
+  )?.flush()?
+  let g = turned(n, false)?.value + 1
+  let h = opt()?
+  let k = turned(7, false)?.value + n
+  [
+    a,
+    b,
+    c,
+    d,
+    e,
+    "${g}",
+    match h { Option::Some(i) => "${i}", Option::None => "none" },
+    "${k}",
+  ].join(" ")
+}
+print(run(n))
+
+// Nor is one followed in its own body, where it calls itself.
+f at_once<T>(turn: Turn<T>): Task<Result<Turn<T>, string>> = while false |Result::Ok(turn)| |_|
+  at_once(turn).await
+f fold_in_turn<T>(start: T, by: f(T, i32): Task<Result<Turn<T>, string>>): Task<Result<T, string>> {
+  let last = for i in 0..2 |Turn { value: start }| |turn| by(turn.value, i).await?
+  last.value
+}
+f in_turn(): Task<Result<string, string>> {
+  let done =
+    fold_in_turn(Out { held: "x" }, f(s: Out, i: i32) = at_once(Turn { value: s }).await).await?
+  done.flush()?
+}
+print(in_turn().await)
