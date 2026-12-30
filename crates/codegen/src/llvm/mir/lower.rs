@@ -1641,6 +1641,10 @@ impl Lowerer<'_, '_> {
     scope: &Scope,
   ) -> Result<Var, String> {
     let v = self.expr(b, expr, scope)?;
+    // What never arrives has nothing to take out.
+    if self.nevers.contains(&v) {
+      return Ok(v);
+    }
     let members = match b.kind(v) {
       Kind::Union(_) => self.generator.members(b.kind(v)),
       k => vec![k],
