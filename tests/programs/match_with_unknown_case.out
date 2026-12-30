@@ -1,0 +1,6 @@
+["some 3", "some 3", "some 3", "circle 3"]
+Result::Ok(true)
+["error: no", "error: no", "error: no", "error: no"]
+Result::Err("no")
+["none", "none", "some 5", "dot"]
+Result::Ok(false)

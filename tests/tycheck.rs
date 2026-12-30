@@ -4553,6 +4553,23 @@ mod nested_coverage {
       vec!["unreachable `match` case"]
     );
   }
+
+  /// What a `match` gives isn't known where one of its cases isn't, as for an `if`: so no case of
+  /// another `match` on it never matches.
+  #[test]
+  fn a_case_whose_type_is_not_known_makes_the_whole_so() {
+    let some = "if one > 0 { Option::Some(one) } else { bad(\"no\")? }";
+    for cases in [
+      format!("Option::Some(one) => {some}, Option::None => Option::None"),
+      format!("Option::None => Option::None, Option::Some(one) => {some}"),
+    ] {
+      let t = check(&format!(
+        "f bad<T>(why: string): Result<T, string> = Result::Err(why)\nf go(at: Option<number>): Result<string, string> {{\n  let from = match at {{ {cases} }}\n  match from {{ Option::Some(n) => \"some\", Option::None => \"none\" }}\n}}"
+      ));
+      let items = t.diagnostics.items();
+      assert!(items.is_empty(), "{:?}", items);
+    }
+  }
 }
 
 mod field_methods {

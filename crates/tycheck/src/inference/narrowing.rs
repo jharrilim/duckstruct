@@ -111,7 +111,8 @@ impl TyCheck {
     // The case that left nothing for later cases, for pointing at it.
     let mut covered_by = None;
     let mut typed_cases = Vec::new();
-    let mut ty: Option<Ty> = None;
+    // Whether each case's body calls the function it's in, with no guess yet for what that gives.
+    let mut calls_unguessed = Vec::new();
     for case in cases {
       let span = case.span;
       // A guard already reported (misplaced, annotated) isn't warned about as well.
@@ -422,13 +423,10 @@ impl TyCheck {
       } else if guard_holds && checks_hold {
         space = Self::space_within(&space, fails.as_ref());
       }
+      let calls = self.unguessed_calls;
       let body = self.infer_expr(scope, &case.body, module_map);
       scope.pop_frame();
-      let body_ty = self.ty_db.expr(&body).ty();
-      ty = Some(match ty {
-        None => body_ty,
-        Some(t) => t.union_of(&body_ty),
-      });
+      calls_unguessed.push(self.unguessed_calls > calls);
       typed_cases.push(TypedMatchCase {
         tests,
         binding: case.binding.clone(),
@@ -468,7 +466,7 @@ impl TyCheck {
       }
       fallback = unknown;
     }
-    let Some(ty) = ty else {
+    if typed_cases.is_empty() {
       self.diagnostics.push_labeled(
         "type::non_exhaustive",
         "`match` has no case that can match".to_string(),
@@ -476,18 +474,14 @@ impl TyCheck {
         "no case here can match the value".to_string(),
       );
       return self.ty_db.alloc(TypedExpr::Error);
-    };
+    }
     let bodies: Vec<_> = typed_cases.iter().map(|case| case.body).collect();
-    let settled = self.settle_arms(bodies.clone(), match_span);
-    let ty = match settled == bodies {
-      true => ty,
-      false => {
-        for (case, body) in typed_cases.iter_mut().zip(&settled) {
-          case.body = *body;
-        }
-        self.arms_ty(&settled)
-      }
-    };
+    let settled = self.settle_arms(bodies, match_span);
+    for (case, body) in typed_cases.iter_mut().zip(&settled) {
+      case.body = *body;
+    }
+    let branches: Vec<_> = settled.into_iter().zip(calls_unguessed).collect();
+    let ty = self.branches_ty(&branches);
     // A flexible number a case gives is the type the cases make, and a literal case is
     // the subject's number type.
     let subject_ty = self.ty_db.expr(&subject).ty();
