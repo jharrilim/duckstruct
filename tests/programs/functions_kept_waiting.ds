@@ -1,0 +1,37 @@
+// A function that captures nothing is a value of no bytes. It's kept over an `await` as any other is, read
+// out of what holds it before that, and put in something else after.
+use time::{ sleep }
+struct Input { n: i32 }
+let n = match Input::decode("{\"n\": 4}") { Result::Ok(value) => value.n, Result::Err(_) => 0 }
+
+struct Asks { name: string, fits: f(i32): boolean }
+struct Told { fits: f(i32): boolean, of: i32, name: string }
+f told(t: Told): Task<string> {
+  let fits = t.fits
+  sleep(1).await
+  "${t.name} ${fits(t.of)}"
+}
+f ask(asks: Asks, k: i32): Task<string> {
+  let fits = asks.fits
+  let name = asks.name
+  sleep(1).await
+  let first = told(Told { fits: fits, of: k, name: name }).await
+  let again = [fits, fits]
+  sleep(1).await
+  let then = { fits: again[1], more: k }
+  sleep(1).await
+  "${first} ${fits(k - 2)} ${(then.fits)(then.more)}"
+}
+print(ask(Asks { name: "above 3:", fits: f(x: i32): boolean = x > 3 }, n).await)
+
+// One of two, picked as the program runs, neither of which captures anything.
+f big(x: i32): boolean = x > 3
+f picks(k: i32): Task<[boolean]> {
+  let fits = if k > 100 { big } else { f(x: i32): boolean = x < 3 }
+  let only = if k > 100 { big } else { big }
+  sleep(1).await
+  let kept = { fits: fits, only: only }
+  sleep(1).await
+  [(kept.fits)(k), (kept.only)(k), only(1)]
+}
+print(picks(n).await)

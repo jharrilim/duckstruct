@@ -10,6 +10,7 @@ mod carried;
 mod compared;
 mod control;
 mod coverage;
+mod endless;
 pub(crate) mod function_values;
 mod functions;
 mod held;
@@ -284,6 +285,8 @@ pub struct TyCheck {
   /// Functions that call themselves with a new type each time (`grows([x])`), so that their
   /// versions have no end (see `number_version`), and those of them that were reported.
   endless: FxHashMap<TypedDatabaseIdx, bool>,
+  /// The bodies of the functions reported for giving what they give in something more (`endless.rs`).
+  endless_results: FxHashSet<DatabaseIdx>,
   /// What methods called on arrays may be given, in bodies checked again (see `held.rs`).
   held: held::Held,
   /// What each variable refers to: what its name means where it's written. Where a call's
@@ -677,6 +680,7 @@ impl TyCheck {
       same_again: FxHashSet::default(),
       own_calls: FxHashMap::default(),
       endless: FxHashMap::default(),
+      endless_results: FxHashSet::default(),
       held: held::Held::default(),
       imported_refs: FxHashSet::default(),
       written_arguments: FxHashMap::default(),
