@@ -70,6 +70,9 @@ enum Piece<'a> {
 /// with values of other kinds) before it's taken to have no end of them.
 const MAX_NESTED_VERSIONS: usize = 32;
 
+/// Before the place in an error that has one (`Lowerer::with_place`).
+const PLACED: &str = " (at ";
+
 struct Lowerer<'g, 't> {
   generator: &'g LlvmGenerator<'t>,
   /// The globals' kinds: those `global_kinds` has, and for the rest what their types say.
@@ -2177,7 +2180,20 @@ impl Lowerer<'_, '_> {
     let outer = b.set_place(self.generator.place_of(idx));
     let v = self.expr_placed(b, idx, scope);
     b.restore_place(outer);
-    v
+    v.map_err(|error| self.with_place(error, idx))
+  }
+
+  /// `error`, met lowering `idx`, with where that is in the program's own code. (The innermost
+  /// place is noted first, and stays.)
+  fn with_place(&self, error: String, idx: &TypedDatabaseIdx) -> String {
+    if !error.starts_with("LLVM backend: ") || error.contains(PLACED) {
+      return error;
+    }
+    let place = self.generator.place_of(idx);
+    match place.and_then(|at| self.generator.own_place(at)) {
+      Some(place) => format!("{error}{PLACED}{place})"),
+      None => error,
+    }
   }
 
   fn expr_placed(
