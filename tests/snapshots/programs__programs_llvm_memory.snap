@@ -251,6 +251,7 @@ match_array_after_types: live=0 allocations=16 bytes=656
 match_literals: live=0 allocations=6 bytes=190
 match_or: live=0 allocations=46 bytes=2240
 match_patterns: live=0 allocations=10 bytes=315
+match_with_unknown_case: live=0 allocations=286 bytes=10069
 math_exact: live=0 allocations=243 bytes=12162
 math_exp_ln: live=0 allocations=4 bytes=736
 math_float_types: live=0 allocations=46 bytes=34280
@@ -263,6 +264,7 @@ math_pow: live=0 allocations=17 bytes=995
 math_trig: live=0 allocations=19 bytes=869
 merged_loops: live=0 allocations=171 bytes=6264
 merged_loops_async: live=0 allocations=77 bytes=3538
+method_calls_itself: live=0 allocations=308 bytes=12347
 method_defaults_at_runtime: live=0 allocations=50 bytes=1974
 method_named_like_a_variable: live=0 allocations=9 bytes=740
 method_on_unknown_result: live=0 allocations=0 bytes=0

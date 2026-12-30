@@ -917,6 +917,12 @@ impl PathExpr {
 #[derive(Debug, Clone)]
 pub struct Function(pub(crate) SyntaxNode);
 impl Function {
+  /// Whether there's an `await` in it, or in a function made in it.
+  pub fn awaits(&self) -> bool {
+    let mut parts = self.0.descendants();
+    parts.any(|part| part.kind() == SyntaxKind::AwaitExpression)
+  }
+
   /// Where it's written, in terms that stay the same when other parts of its file change:
   /// a named function by its name, after where that's written (`/hello`, or
   /// `impl Show for Point/show` for a method); any other by where it's written and how many

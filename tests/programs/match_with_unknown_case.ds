@@ -1,0 +1,52 @@
+// A `match` with a case whose type isn't known (`bad("no")?`, where nothing says what `bad` would have
+// given) may give anything, as an `if` with such a branch may: not only what its other cases do.
+struct Input { ns: [i64] }
+let ns = match Input::decode("{\"ns\": [3, 0]}") {
+  Result::Ok(value) => value.ns,
+  Result::Err(_) => [],
+}
+f bad<T>(why: string): Result<T, string> = Result::Err(why)
+f written(r) = match r { Result::Ok(t) => t, Result::Err(why) => "error: " + why }
+
+f inside(at: Option<i64>): Result<string, string> {
+  let from = match at {
+    Option::Some(one) => if one > 0 { Option::Some(one) } else { bad("no")? },
+    Option::None => Option::None,
+  }
+  match from { Option::Some(n) => "some ${n}", Option::None => "none" }
+}
+f first(at: Option<i64>): Result<string, string> {
+  let from = match at {
+    Option::None => Option::None,
+    Option::Some(one) => if one <= 0 { bad("no")? } else { Option::Some(one) },
+  }
+  match from { Option::Some(n) => "some ${n}", Option::None => "none" }
+}
+f tested(at: Option<i64>): Result<boolean, string> {
+  let from = match at {
+    Option::Some(one) => if one > 0 { Option::Some(one) } else { bad("no")? },
+    Option::None => Option::None,
+  }
+  from is Option::Some
+}
+// With a number to be the type of the one beside it.
+f number(at: Option<i64>): Result<string, string> {
+  let from = match at {
+    Option::Some(one) => if one > 0 { Option::Some(one) } else { bad("no")? },
+    Option::None => Option::Some(5),
+  }
+  match from { Option::Some(n) => "some ${n}", Option::None => "none" }
+}
+enum Shape { Dot, Circle { r: i64 }, Square { w: i64 } }
+f shape(at: Option<i64>): Result<string, string> {
+  let from = [match at {
+    Option::Some(one) => match one > 0 { true => if one > 5 { Shape::Square { w: one } } else { Shape::Circle { r: one } }, false => bad("no")? },
+    Option::None => Shape::Dot,
+  }]
+  match from[0] { Shape::Dot => "dot", Shape::Circle { r } => "circle ${r}", Shape::Square { w } => "square ${w}" }
+}
+
+for at in [Option::Some(ns[0]), Option::Some(ns[1]), Option::None] {
+  print([written(inside(at)), written(first(at)), written(number(at)), written(shape(at))])
+  print(tested(at))
+}
