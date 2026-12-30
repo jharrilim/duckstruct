@@ -302,6 +302,9 @@ pub struct TyCheck {
   /// call's argument types. Forgotten when that block is left (see `forget_ahead`), as
   /// a block checked again (in a call with other arguments) may give other types.
   ahead_defs: FxHashMap<(DatabaseIdx, usize), TypedDatabaseIdx>,
+  /// Those of them with mistakes, as they're checked there: what a name they use means may only be
+  /// known once they're reached.
+  ahead_wrong: FxHashSet<(DatabaseIdx, usize)>,
   ahead_calls: FxHashMap<(DatabaseIdx, usize, String), Ty>,
   /// What was put in `ahead_defs` and `ahead_calls`, in order: a function whose body is
   /// checked again (see `infer_function`) forgets what checking it before found ahead, as
@@ -662,6 +665,7 @@ impl TyCheck {
       missed_operator: std::cell::Cell::new(false),
       refers: FxHashMap::default(),
       ahead_defs: FxHashMap::default(),
+      ahead_wrong: FxHashSet::default(),
       ahead_calls: FxHashMap::default(),
       calls_through_variables: FxHashMap::default(),
       settled_literals: FxHashMap::default(),
@@ -2424,8 +2428,8 @@ impl TyCheck {
   /// The type of a call to `function`, which the block `depth` deep defines further down,
   /// made from a function body above it: what the call gives when the definition, checked
   /// ahead in that block as it stands here, is called with `args`. Only the type: what it's worked
-  /// out to be isn't known, as the call happens later, and the definition's own mistakes
-  /// are reported when it's reached. `_` while that function is already being checked
+  /// out to be isn't known, as the call happens later. What's wrong with the call is reported, but
+  /// the definition's own mistakes are when it's reached. `_` while that function is already being checked
   /// ahead (two that call each other).
   fn call_ahead(
     &mut self,
@@ -2476,6 +2480,7 @@ impl TyCheck {
       Some(def) => Some(*def),
       None => {
         let mut block = scope.up_to(depth);
+        let errors = self.diagnostics.errors_found;
         // The values defined between here and it, which it may use, as they
         // will be when it's reached.
         for earlier in &pending.before {
@@ -2493,9 +2498,14 @@ impl TyCheck {
           self.ahead_defs.insert((value, depth), def);
           self.ahead_log.push((value, depth, None));
         }
+        match self.diagnostics.errors_found > errors {
+          true => self.ahead_wrong.insert((value, depth)),
+          false => self.ahead_wrong.remove(&(value, depth)),
+        };
         def
       }
     };
+    self.diagnostics.bundle.items.truncate(reported);
     let ty = match def {
       Some(def) => {
         let mut at_call = scope.clone();
@@ -2504,9 +2514,22 @@ impl TyCheck {
       }
       None => Ty::Generic,
     };
-    self.diagnostics.bundle.items.truncate(reported);
+    // (Not its warnings, of what this call doesn't reach. Nor what's in a body that has mistakes
+    // for any call, as those are the definition's.)
+    let body_counts = !self.ahead_wrong.contains(&(value, depth));
+    let mut at = 0;
+    self.diagnostics.bundle.items.retain(|d| {
+      at += 1;
+      at <= reported || (d.is_error() && (body_counts || ast.span().contains_range(d.span)))
+    });
+    let is_wrong = self.diagnostics.bundle.items.len() > reported;
     self.local_shadows = shadows;
     self.checking_ahead.pop();
+    // (Another call like it is as wrong, where it is.)
+    if is_wrong {
+      self.note_ahead(&start);
+      return ty;
+    }
     self
       .ahead_log
       .push((call_key.0, call_key.1, Some(call_key.2.clone())));

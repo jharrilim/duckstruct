@@ -555,6 +555,12 @@ pub(crate) fn type_expr(p: &mut Parser) -> Option<CompletedMarker> {
   union_type(p, |_| true)
 }
 
+/// The type after `is`: in a loop's head, a union ends at the `|` of the loop's starting value
+/// (`while x is E::A | E::B |0| |n| ...`).
+pub(crate) fn tested_type(p: &mut Parser) -> Option<CompletedMarker> {
+  union_type(p, |p| !(p.pipes_end() && p.source.at_loop_start_value()))
+}
+
 /// A type, going on after each `|` that `goes_on`.
 fn union_type(p: &mut Parser, goes_on: impl Fn(&Parser) -> bool) -> Option<CompletedMarker> {
   let first = type_atom(p)?;

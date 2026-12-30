@@ -1,0 +1,29 @@
+// A function defined again at the top level shadows the one before from there on, as a `let` does, and
+// as one in a block does. What's between the two keeps the first, with its own defaults.
+struct Input { n: i32 }
+let n = match Input::decode("{\"n\": 3}") { Result::Ok(value) => value.n, Result::Err(_) => 0 }
+
+f go(a: i32, by: i32 = 1): i32 = a + by
+f twice(a: i32): i32 = go(a) * 2
+print(go(n))
+f go(a: i32, by: i32 = 100, times: i32 = 2): i32 = (a + by) * times
+f thrice(a: i32): i32 = go(a) * 3
+print([go(n), go(n, times=1), twice(n), thrice(n)])
+
+// One that calls itself, each time.
+f down(a: i32): i32 = if a <= 0 { 0 } else { down(a - 1) + 1 }
+f of_first(a: i32): i32 = down(a)
+f down(a: i32): i32 = if a <= 0 { 0 } else { down(a - 1) + 10 }
+print([of_first(n), down(n)])
+
+// Of other types.
+f shown(a: i32): string = "number ${a}"
+f of_number(a: i32): string = shown(a)
+f shown(a: string): string = "text " + a
+print([of_number(n), shown("a")])
+
+// A `let` between them, which each can be told from.
+f held(a: i32): i32 = a
+let held = held(n) + 1
+f held(a: i32): i32 = a + 1000
+print(held(n))

@@ -2737,6 +2737,7 @@ impl Lowerer<'_, '_> {
           b.name(v, var);
           return Ok(v);
         }
+        self.is_made(var)?;
         let local = self.local_functions.get(var).copied();
         let own = || tycheck.ty_db.own_definition(var).map(|stmt| *stmt.value());
         if let Some(def) = local.or_else(own) {
@@ -4268,13 +4269,7 @@ impl Lowerer<'_, '_> {
     else_branch: &TypedDatabaseIdx,
     scope: &Scope,
   ) -> Result<Var, String> {
-    let cond = self.expr(b, condition, scope)?;
-    if b.kind(cond) != Kind::Bool {
-      return Err(format!(
-        "LLVM backend: this position expects a boolean, but {} was produced",
-        b.kind(cond)
-      ));
-    }
+    let cond = self.expect_bool(b, condition, scope)?;
     let then_bb = b.block();
     let else_bb = b.block();
     let join = b.block();
@@ -4577,6 +4572,10 @@ impl Lowerer<'_, '_> {
     scope: &Scope,
   ) -> Result<Var, String> {
     let v = self.expr(b, idx, scope)?;
+    // One that never arrives (`known || fail(...)?`): nothing runs with what stands in for it.
+    if self.nevers.contains(&v) {
+      return Ok(b.emit(Kind::Bool, Op::Bool(false)));
+    }
     match b.kind(v) {
       Kind::Bool => Ok(v),
       other => Err(format!(
@@ -5099,37 +5098,13 @@ impl Lowerer<'_, '_> {
         }
       }
     }
-    // A block's function not made yet: it uses one defined after this call, or one that
-    // waits for it in turn (functions waiting have all been defined).
     let called = match callee {
       TypedExpr::VariableRef { var, .. } => Some(var),
       TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => Some(n),
       _ => None,
     };
-    if let Some((name, missing)) = called
-      .filter(|n| !scope.contains_key(*n))
-      .and_then(|n| self.still_waits_for(n).map(|m| (n, m)))
-    {
-      let listed = missing
-        .iter()
-        .map(|m| format!("`{}`", m))
-        .collect::<Vec<_>>()
-        .join(", ");
-      return Err(
-        if missing.iter().all(|m| self.still_waits_for(m).is_some()) {
-          // (Functions waiting for each other are a group, made together: these wait for
-          // something further down.)
-          format!(
-          "LLVM backend: `{}` can't be called here: it uses {}, which uses what's defined after this call",
-          name, listed
-        )
-        } else {
-          format!(
-            "LLVM backend: `{}` can't be called here: it uses {}, defined after this call",
-            name, listed
-          )
-        },
-      );
+    if let Some(name) = called.filter(|n| !scope.contains_key(*n)) {
+      self.is_made(name)?;
     }
     let named = match callee {
       TypedExpr::VariableRef { var, .. }
@@ -5175,6 +5150,27 @@ impl Lowerer<'_, '_> {
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
     let (func, ret, assumed) = self.version(name, fn_def, None, &kinds, ty)?;
     Ok(self.emit_call(b, func, arg_vars, ret, assumed))
+  }
+
+  /// An error if the block's function `name` isn't made yet, where it's used: it uses one defined
+  /// after that, or one that waits for it in turn (functions waiting have all been defined).
+  fn is_made(&self, name: &str) -> Result<(), String> {
+    let Some(missing) = self.still_waits_for(name) else {
+      return Ok(());
+    };
+    let listed: Vec<String> = missing.iter().map(|m| format!("`{}`", m)).collect();
+    // (Functions waiting for each other are a group, made together: these wait for something
+    // further down.)
+    let which = match missing.iter().all(|m| self.still_waits_for(m).is_some()) {
+      true => "which uses what's defined after this call",
+      false => "defined after this call",
+    };
+    Err(format!(
+      "LLVM backend: `{}` can't be called here: it uses {}, {}",
+      name,
+      listed.join(", "),
+      which
+    ))
   }
 
   /// `arg_vars`, with the numbers that are to be of one type parameter (`f as_in<T>(all: [T], x: T)`)

@@ -3554,6 +3554,64 @@ mod later_functions {
       .collect()
   }
 
+  /// What's wrong with a call of one is said without anything calling the function it's in.
+  #[test]
+  fn a_call_of_one_is_checked() {
+    let way = "struct Way { quiet: boolean }\n";
+    for later in [
+      "f go(n: i32, way: Way): i32 = n",
+      "let go = f(n: i32, way: Way): i32 = n",
+    ] {
+      for (call, error) in [
+        (
+          "go(n, { quiet: true })",
+          "this argument doesn't fit `go`'s `way` parameter",
+        ),
+        (
+          "go(\"a\", Way { quiet: true })",
+          "this argument doesn't fit `go`'s `n` parameter",
+        ),
+        ("go(n)", "takes 2 arguments but 1 was given"),
+      ] {
+        let found = errors(&format!(
+          "{way}f run(n: i32): i32 {{ {call} + 1 }}\n{later}"
+        ));
+        assert!(
+          found.len() == 1 && found[0].contains(error),
+          "{}: {}",
+          later,
+          call
+        );
+        // Each of several like it, and in a block.
+        let two = format!(
+          "{way}f run(n: i32) {{\n f a(n: i32) = {call}\n f b(n: i32) = {call}\n {later}\n}}"
+        );
+        let found = errors(&two);
+        assert!(
+          found.len() == 2 && found.iter().all(|e| e.contains(error)),
+          "{}: {}",
+          later,
+          call
+        );
+      }
+      let right = format!("{way}f run(n: i32): i32 = go(n, Way {{ quiet: true }})\n{later}");
+      assert_eq!(errors(&right), Vec::<String>::new());
+    }
+  }
+
+  /// The definition's own mistakes are said once, where they are.
+  #[test]
+  fn what_is_wrong_in_one_is_not_the_calls() {
+    let found = errors("f run(n: i32) = go(n)\nf go(n: i32): string = n");
+    assert_eq!(found, ["`go` returns the wrong type"]);
+    // With a mistake for this call, and not for any.
+    let found = errors("f run(n: i32) = go(\"a\")\nf go(n) = n - 1");
+    assert_eq!(found.len(), 1, "{:?}", found);
+    // What it does is known where it's reached: it uses what's defined between it and the call.
+    let found = errors("f top(n: i32): i32 = n\nf run(n: i32) = go(n)\nf top(n: i32, m: i32): i32 = n + m\nf go(n: i32) = top(n, 1)");
+    assert_eq!(found, Vec::<String>::new());
+  }
+
   #[test]
   fn bodies_can_call_functions_defined_later_in_either_form() {
     assert_eq!(

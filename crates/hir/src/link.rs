@@ -659,6 +659,7 @@ struct Use {
 /// than `use`s it says to (in order).
 fn lower_items(db: &mut Database, root: ast::Root, keep: Option<&[bool]>) -> (Vec<Stmt>, Vec<Use>) {
   db.check_foreign_names(&root);
+  db.forget_type_functions();
   let mut stmts = Vec::new();
   let mut uses = Vec::new();
   // When they're what's run, after everything they can use.
