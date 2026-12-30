@@ -359,6 +359,7 @@ impl TyCheck {
     let unguessed_errors = errors(self);
     let mut recursive_result = None;
     let mut called_inside = false;
+    let mut endless = false;
     if let (Some(own), None) = (&own, ret.as_ref()) {
       let call_ty = |checker: &Self, idx: &TypedDatabaseIdx, ty: &Ty| {
         if checker.ty_db.contains_await(idx) {
@@ -369,11 +370,24 @@ impl TyCheck {
       };
       let mut tries = 0;
       let mut unguessed = false;
+      let mut deeper = 0;
       while own.take_called_inside() && !matches!(body_ty, Ty::Generic | Ty::Error) {
         called_inside = true;
         let gives = call_ty(self, &body_idx, &body_ty);
         let guess = own.declared();
-        if guess.as_ref().is_some_and(|g| g.type_eq(&gives)) && errors(self) <= unguessed_errors {
+        // Deeper than what the call was taken to give: what it gives isn't settled, though the two are
+        // of one struct or enum. If it always is, there's no end to it.
+        let is_deeper = guess.as_ref().is_some_and(|g| gives.depth() > g.depth());
+        deeper = if is_deeper { deeper + 1 } else { 0 };
+        if deeper == MAX_RECURSIVE_GUESSES && errors(self) <= unguessed_errors {
+          endless = true;
+          unguessed = true;
+          break;
+        }
+        if !is_deeper
+          && guess.as_ref().is_some_and(|g| g.type_eq(&gives))
+          && errors(self) <= unguessed_errors
+        {
           recursive_result = Some(gives);
           break;
         }
@@ -384,6 +398,7 @@ impl TyCheck {
         tries += 1;
         // (Two tasks are joined as one of either value, as `union_of` doesn't join them.)
         own.declare(Some(match (guess, gives) {
+          (_, gives) if is_deeper => gives,
           (Some(Ty::Task(g)), Ty::Task(t)) => Ty::Task(Box::new(g.union_of(&t))),
           (Some(g), gives) => g.union_of(&gives),
           (None, gives) => gives,
@@ -403,6 +418,9 @@ impl TyCheck {
         (body_idx, body_ty) = self.infer_body_with(&in_body, scope, body, module_map);
         self.keep_unguessed_branches = keep;
       }
+    }
+    if endless && self.endless_results.insert(*body) {
+      self.report_endless_result(name.as_deref(), body, &body_idx, ast, false);
     }
     if let (Some(own), Some((guess, outer_called))) = (&own, outer) {
       called_inside |= own.take_called_inside();

@@ -7885,3 +7885,77 @@ mod self_type {
     assert_eq!(errors(code), Vec::<String>::new());
   }
 }
+
+/// A function that returns what it returns itself in something more each time: how deep that goes is up
+/// to the program when it runs, so its type has no end.
+mod endless_results {
+  use super::*;
+
+  const OK: &str = "f ok(n: i32): Result<i32, string> = if n > 0 { Result::Ok(n) } else { Result::Err(\"low\") }\n\
+                    f wait(n: i32): Task<i32> { sleep(1).await; n }\n";
+
+  /// The errors in `code`: each one's message, and its help.
+  fn errors(code: &str) -> Vec<(String, String)> {
+    let code = format!("f sleep(n: number): Task<_> = sleep(n)\n{}{}", OK, code);
+    let root = Root::cast(parse(&code).syntax()).unwrap();
+    let mut tycheck = crate::checker(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    let items = tycheck.diagnostics.items();
+    let errors = items.iter().filter(|d| d.is_error());
+    errors
+      .map(|d| (d.message().to_string(), d.help.join(" ")))
+      .collect()
+  }
+
+  #[test]
+  fn what_wraps_itself_is_an_error() {
+    let method = "enum E { A { n: i32 }, B { of: E } }\ntrait T { f w(self) }\nimpl T for E { f w(self) = match self { E::A { n } => [n], E::B { of } => [of.w()] } }";
+    for code in [
+      "f w(n: i32) = if n > 2 { [w(n - 1)] } else { [n] }",
+      "f w(n: i32) = if n > 2 { (n, w(n - 1)) } else { (n, 0) }",
+      "f w(n: i32) = if n > 2 { Option::Some(w(n - 1)) } else { Option::None }",
+      "f w(n: i32) = if n > 2 { { of: Option::Some(w(n - 1)) } } else { { of: Option::None } }",
+      "struct Node<T> { of: T }\nf w(n: i32) = if n > 2 { Node { of: w(n - 1) } } else { Node { of: n } }",
+      "f w(n: i32) = if n > 2 { [v(n - 1)] } else { [n] }\nf v(n: i32) = if n > 2 { [w(n - 1)] } else { [n] }",
+      method,
+    ] {
+      let found = errors(code);
+      assert_eq!(found.len(), 1, "{}: {:?}", code, found);
+      assert_eq!(found[0].0, "what `w` returns has a type with no end");
+      assert!(found[0].1.contains("an enum that holds itself"), "{:?}", found);
+    }
+  }
+
+  #[test]
+  fn what_wraps_it_unwritten_is_said() {
+    let found = errors("f g(n: i32) { let a = ok(n)?; if n > 2 { g(n - 1) } else { a } }");
+    assert_eq!(found.len(), 1, "{:?}", found);
+    assert!(found[0].1.contains("end with `g(...)?`"), "{:?}", found);
+    let found = errors("f g(n: i32) { let a = wait(n).await; if n > 2 { g(n - 1) } else { a } }");
+    assert_eq!(found.len(), 1, "{:?}", found);
+    assert!(
+      found[0].1.contains("end with `g(...).await`"),
+      "{:?}",
+      found
+    );
+  }
+
+  #[test]
+  fn nesting_with_an_end_is_not() {
+    for code in [
+      // As deep as it's written.
+      "f a(n: i32) { let x = ok(n)?; x + 1 }\nf b(n: i32) { let x = ok(n)?; a(x) }\nf c(n: i32) { let x = ok(n)?; b(x) }",
+      "f count(n: i32) = if n > 2 { count(n - 1) } else { n }\nf fixed(n: i32) = [[count(n)]]",
+      // What the help says to write.
+      "enum Nest { End { value: i32 }, More { of: Nest } }\nf w(n: i32) = if n > 2 { Nest::More { of: w(n - 1) } } else { Nest::End { value: n } }",
+      "f g(n: i32): Result<i32, string> { let a = ok(n)?; if n > 2 { g(n - 1)? } else { a } }",
+      "f g(n: i32) { let a = wait(n).await; if n > 2 { g(n - 1).await } else { a } }",
+      // Only something of what the call gives.
+      "f w(n: i32) = if n > 2 { [[w(n - 1).length()]] } else { [[1]] }",
+      "f w(n: i32) = if n > 2 { Option::Some(match w(n - 1) { Option::Some(k) => k + 1, Option::None => 0 }) } else { Option::None }",
+    ] {
+      let found = errors(code);
+      assert!(found.is_empty(), "{}: {:?}", code, found);
+    }
+  }
+}
