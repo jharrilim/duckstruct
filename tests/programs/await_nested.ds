@@ -1,0 +1,29 @@
+// `await` on an array or an object waits for every task in it, however deep: in arrays and objects
+// inside it, but not in a struct or a tuple, which stay as they are.
+use time::{ sleep }
+
+struct Input { ns: [i32] }
+let ns = match Input::decode("{\"ns\": [1, 2, 3]}") {
+  Result::Ok(value) => value.ns,
+  Result::Err(_) => [],
+}
+f later(n: i32): Task<i32> { sleep(1).await; n * 10 }
+
+f all(rows: [[Task<i32>]]) { let done = rows.await; done[0][1] + done[1][0] }
+let rows = [[later(ns[0]), later(ns[1])], [later(ns[2])], []]
+print(rows.await)
+print(all(rows).await)
+
+let deep = for n in ns { { n: n, t: [later(n)], in: { t: later(n + 1) } } }
+print(deep.await)
+print({ rows: rows, one: later(ns[0]) }.await)
+
+f any(x) = x.await
+print(any(rows).await)
+print(any({ a: [later(ns[0])] }).await)
+print(any(later(ns[0])).await)
+
+struct Job { t: Task<i32> }
+let jobs = { job: Job { t: later(ns[1]) }, t: later(ns[0]) }.await
+print(jobs)
+print(jobs.job.t.await + jobs.t)

@@ -184,8 +184,19 @@ impl JsGenerator<'_> {
         let (name, args) = named(ty)?;
         match (hir::own_name(name), args) {
           ("Task", [of]) => {
-            let of = self.to_host(of, None)?;
-            return Some(format!("(v) => v.then({})", of));
+            // (What a promise can't keep as it is: see `kept` in `js/values.js`.)
+            let is_kept = named(of).is_some_and(|(name, _)| {
+              hir::own_name(name) == "Task" || matches!(self.host_item(name), Some(HostItem::Any))
+            });
+            return match (self.to_host(of, None), is_kept) {
+              (None, false) => None,
+              (Some(of), false) => Some(format!("(v) => v.then({})", of)),
+              (of, true) => Some(format!(
+                "(v) => v.then((v) => ({})({}.given(v)))",
+                of.unwrap_or_else(|| "(v) => v".to_string()),
+                self.values_runtime()
+              )),
+            };
           }
           ("Map" | hir::MAP, [_, of]) => {
             let of = then(self.to_host(of, None));

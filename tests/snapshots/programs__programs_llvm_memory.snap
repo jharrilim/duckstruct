@@ -27,6 +27,7 @@ audio_files: live=0 allocations=54596 bytes=10721607
 audio_microphone: live=0 allocations=420 bytes=2112568
 audio_wav: live=0 allocations=551 bytes=69389
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1533
+await_nested: live=0 allocations=249 bytes=11001
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6591
 base64: live=0 allocations=136317 bytes=7574474
@@ -343,7 +344,7 @@ push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0
 pushing_different_functions: live=0 allocations=38 bytes=1886
 question_mark_recursion: live=0 allocations=210 bytes=11602
-race: live=0 allocations=477 bytes=19342
+race: live=0 allocations=481 bytes=19502
 random: live=0 allocations=30337 bytes=9998175
 ranges: live=0 allocations=8 bytes=4471
 rational_numbers: live=0 allocations=2002 bytes=71694
@@ -367,7 +368,7 @@ reserved_names: live=0 allocations=29 bytes=1390
 rest_anywhere: live=0 allocations=29 bytes=1027
 rest_patterns: live=0 allocations=31 bytes=1013
 results_in_arrays: live=0 allocations=88 bytes=3146
-results_in_arrays_async: live=0 allocations=404 bytes=17385
+results_in_arrays_async: live=0 allocations=411 bytes=17729
 returned_closures: live=0 allocations=1 bytes=27
 room_ahead: live=0 allocations=1580 bytes=54504
 rows: live=0 allocations=759 bytes=112303026
@@ -420,13 +421,15 @@ struct_update_modules: live=0 allocations=40 bytes=1692
 structs: live=0 allocations=0 bytes=0
 structs_before_definition: live=0 allocations=40 bytes=2208
 sums: live=0 allocations=20 bytes=1426
-sync_given_tasks: live=0 allocations=136 bytes=5552
-sync_running_task_native: live=0 allocations=12 bytes=500
+sync_given_tasks: live=0 allocations=167 bytes=6800
+sync_running_task_native: live=0 allocations=14 bytes=580
+sync_unawaited: live=0 allocations=224 bytes=9564
 tables: live=0 allocations=1358 bytes=399863
 taken_elements: live=0 allocations=3577 bytes=141898
 task_cancel: live=0 allocations=109 bytes=4281
 task_group: live=0 allocations=973 bytes=45714
 task_types: live=0 allocations=54 bytes=3033
+tasks_of_tasks: live=0 allocations=766 bytes=31039
 tensor: live=0 allocations=59266 bytes=2995343
 tensor_largest: live=0 allocations=341 bytes=542810
 term_keys: live=0 allocations=789 bytes=38788
@@ -446,7 +449,7 @@ trait_dispatch_result: live=0 allocations=2 bytes=128
 trait_method_names: live=0 allocations=5 bytes=174
 trait_methods_in_blocks: live=0 allocations=205 bytes=6836
 trait_methods_in_blocks_sync: live=0 allocations=14 bytes=481
-trait_methods_of_each_number: live=0 allocations=100 bytes=4478
+trait_methods_of_each_number: live=0 allocations=108 bytes=4798
 trait_methods_sync: live=0 allocations=17 bytes=632
 trait_types: live=0 allocations=1 bytes=96
 traits: live=0 allocations=11 bytes=812
@@ -492,7 +495,7 @@ window_hidden: live=0 allocations=524 bytes=36584
 window_types_only: live=0 allocations=3 bytes=105
 with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=87 bytes=3945
-within: live=0 allocations=597 bytes=24088
+within: live=0 allocations=599 bytes=24168
 within_http: live=0 allocations=1402 bytes=74939
 xml: live=0 allocations=1013756 bytes=74912883
 yaml: live=0 allocations=13910 bytes=643178
