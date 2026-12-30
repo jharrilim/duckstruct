@@ -236,6 +236,7 @@ loops_by_count: live=0 allocations=307 bytes=12694
 loops_calling_functions: live=0 allocations=71 bytes=18391
 loops_from_declared_types: live=0 allocations=264 bytes=9892
 loops_of_generic_structs: live=0 allocations=70 bytes=2898
+loops_of_objects_with_enums: live=0 allocations=424 bytes=14711
 loops_without_checks: live=0 allocations=198 bytes=112515
 map_integer_keys: live=0 allocations=63 bytes=520324
 map_kinds: live=0 allocations=181 bytes=12998

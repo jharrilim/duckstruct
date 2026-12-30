@@ -1,0 +1,109 @@
+// A loop whose state is an object with one variant of an enum in it: where one branch of the body gives
+// another and the other branch gives the state as it was, it may be either.
+struct Input { ids: [i32] }
+let ids = match Input::decode("{\"ids\": [1, 2, 3]}") {
+  Result::Ok(value) => value.ids,
+  Result::Err(_) => [],
+}
+enum Shape { Dot, Circle { r: i32 } }
+struct Turn<T> { value: T }
+f shown(o: Option<i32>): string = match o {
+  Option::Some(id) => "some ${id}",
+  Option::None => "none",
+}
+f pause(n: i32 | Task<i32>) = n.await
+
+f declared(ids: [i32], wanted: i32): string {
+  let nobody: Option<i32> = Option::None
+  let all = for id in ids |{ same: nobody }| |s| if id == wanted {
+    { ...s, same: Option::Some(id) }
+  } else {
+    s
+  }
+  match all.same { Option::Some(id) => "some ${id}", Option::None => "none" }
+}
+f matched(ids: [i32], wanted: i32): string {
+  let all = for id in ids |{ same: Option::None, n: 0 }| |s| match s.same {
+    Option::Some(_) => s,
+    Option::None => if id == wanted {
+      { ...s, same: Option::Some(id) }
+    } else {
+      { ...s, n: s.n + 1 }
+    },
+  }
+  shown(all.same) + ", ${all.n} before"
+}
+f looped(wanted: i32): string {
+  let all = while s.n < 3 |{ same: Option::None, n: 0 }| |s| if s.n == wanted {
+    { same: Option::Some(s.n), n: 9 }
+  } else {
+    { ...s, n: s.n + 1 }
+  }
+  shown(all.same)
+}
+f waited(ids: [i32], wanted: i32): Task<string> {
+  let all = for id in ids |{ same: Option::None, n: 0, text: "" }| |s| {
+    pause(1).await
+    if id == wanted { { ...s, same: Option::Some(id) } } else { { ...s, text: s.text + "." } }
+  }
+  match all.same { Option::Some(id) => "some ${id}${all.text}", Option::None => "none${all.text}" }
+}
+f within(ids: [i32], wanted: i32): string {
+  let all = for id in ids |(0, { at: { same: Option::None } })| |s| if id == wanted {
+    (id, { at: { same: Option::Some(id) } })
+  } else {
+    s
+  }
+  shown(all.1.at.same)
+}
+f in_struct(ids: [i32], wanted: i32): string {
+  let all = for id in ids |Turn { value: { same: Option::None } }| |s| if id == wanted {
+    Turn { value: { same: Option::Some(id) } }
+  } else {
+    s
+  }
+  shown(all.value.same)
+}
+f of_shape(ids: [i32], wanted: i32): string {
+  let all = for id in ids |{ it: Shape::Dot }| |s| if id == wanted {
+    { it: Shape::Circle { r: id } }
+  } else {
+    s
+  }
+  match all.it { Shape::Circle { r } => "circle ${r}", Shape::Dot => "dot" }
+}
+f of_result(ids: [i32], wanted: i32): string {
+  let all = for id in ids |{ it: Result::Err("no") }| |s| if id == wanted {
+    { it: Result::Ok(id) }
+  } else {
+    s
+  }
+  match all.it { Result::Ok(id) => "ok ${id}", Result::Err(why) => why }
+}
+// What it holds may be one of several types.
+f of_either(ids: [i32], wanted: i32): string {
+  let all = for id in ids |{ it: Option::None }| |s| if id == wanted {
+    { it: Option::Some("a") }
+  } else if id == 1 {
+    { it: Option::Some(id) }
+  } else {
+    s
+  }
+  match all.it { Option::Some(it) => "some ${it}", Option::None => "none" }
+}
+// Not in a loop.
+f chosen(yes: boolean): string {
+  let one = if yes { { same: Option::Some(1), n: 1 } } else { { same: Option::None, n: 2 } }
+  shown(one.same) + " ${one.n}"
+}
+for wanted in [ids[1], 7] {
+  print([declared(ids, wanted), matched(ids, wanted), looped(wanted), waited(ids, wanted).await])
+  print([
+    within(ids, wanted),
+    in_struct(ids, wanted),
+    of_shape(ids, wanted),
+    of_result(ids, wanted),
+    of_either(ids, wanted),
+  ])
+  print(chosen(wanted == 2))
+}

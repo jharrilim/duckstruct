@@ -639,7 +639,10 @@ impl Ty {
         }
         let fields = a
           .iter()
-          .map(|(k, t)| t.join(&b[k]).map(|j| (k.clone(), j)))
+          .map(|(k, t)| {
+            let joined = t.join(&b[k]).or_else(|| t.either_variant(&b[k]));
+            joined.map(|j| (k.clone(), j))
+          })
           .collect::<Option<FxIndexMap<_, _>>>();
         match fields {
           Some(fields) => Some(Ty::Object(Some(fields))),
@@ -660,6 +663,40 @@ impl Ty {
       _ if self.type_eq(other) => Some(self.deconst()),
       _ => None,
     }
+  }
+
+  /// What a value is that's this or `other`, each some of one enum's variants (`Option::None` and
+  /// `Option::Some<i32>`): either, with all that both hold for its type arguments, which its variants
+  /// share. `None` if they aren't, or hold numbers that don't mix.
+  fn either_variant(&self, other: &Ty) -> Option<Ty> {
+    let of = |name: &Name| name.split_once("::").map(|(of, _)| of.to_string());
+    let mut variants: Vec<Name> = Vec::new();
+    let mut held: Vec<Ty> = Vec::new();
+    for ty in self.each().iter().chain(other.each()) {
+      let Ty::Instance(name, args, _) = ty else {
+        return None;
+      };
+      if of(name).is_none() || variants.first().is_some_and(|first| of(first) != of(name)) {
+        return None;
+      }
+      if !variants.contains(name) {
+        variants.push(*name);
+      }
+      held.resize(held.len().max(args.len()), Ty::Generic);
+      for (held, arg) in held.iter_mut().zip(args) {
+        *held = match (&*held, arg) {
+          (Ty::Generic, _) => arg.deconst(),
+          (_, Ty::Generic) => continue,
+          (Ty::Number(..), Ty::Number(..)) => held.join(arg)?,
+          _ => held.union_of(arg),
+        };
+      }
+    }
+    Some(Ty::union(
+      variants
+        .into_iter()
+        .map(|name| Ty::Instance(name, held.clone(), None)),
+    ))
   }
 
   pub fn deconst(&self) -> Ty {

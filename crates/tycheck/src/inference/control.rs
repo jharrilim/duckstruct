@@ -1447,6 +1447,8 @@ impl TyCheck {
           .map(|(s, g)| self.grown(s, g))
           .collect::<Option<_>>()?,
       )),
+      // Of fields that aren't what they were (`{ v: 1 }` or `{ v: "a" }`), so nothing's known of any.
+      (Ty::Object(Some(_)), Ty::Object(None)) => None,
       // (A field that isn't what it was is left as it is: `parts_fit` tells.)
       (Ty::Object(Some(ss)), Ty::Object(Some(gs))) => Some(Ty::Object(Some(
         ss.iter()
@@ -1560,6 +1562,8 @@ impl TyCheck {
             .iter()
             .all(|(k, s)| gs.get(k).is_some_and(|g| Self::field_fits(s, g)))
       }
+      // (One whose fields aren't known, as its branches give other types for one.)
+      (Ty::Object(Some(_)), Ty::Object(None)) => false,
       (Ty::Tuple(ss), Ty::Tuple(gs)) => ss.iter().zip(gs).all(|(s, g)| Self::parts_fit(s, g)),
       (Ty::Array(s), Ty::Array(g)) => Self::parts_fit(&s.element(), &g.element()),
       _ => true,

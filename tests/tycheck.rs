@@ -2496,6 +2496,29 @@ mod fold_types {
                       struct Dog { name: string }\n\
                       f turn(c: Cat, n: number) = if n == 2 { Dog { name: \"rex\" } } else { c }\n";
 
+  /// Nothing is known of an object's fields where a body's branches give one of them other types: that
+  /// isn't what the loop starts from, also with a variant of an enum in it.
+  #[test]
+  fn a_field_of_other_types_is_an_error_beside_a_variant() {
+    let option = "enum Maybe { Nothing, Just(number) }\n";
+    for (body, wrong) in [
+      ("{ same: Maybe::Just(id), v: \"a\" }", true),
+      ("{ same: Maybe::Just(id), v: 2 }", false),
+    ] {
+      for code in [
+        format!("for id in ids |{{ same: Maybe::Nothing, v: 1 }}| |s| if id == 2 {{ {body} }} else {{ s }}"),
+        format!("while id > 9 |{{ same: Maybe::Nothing, v: 1 }}| |s| if id == 2 {{ {body} }} else {{ s }}"),
+      ] {
+        let t = tycheck(&format!("{option}f g(ids: [number], id: number) = {code}"));
+        let found: Vec<String> = t.diagnostics.errors().map(|d| d.message().to_string()).collect();
+        assert_eq!(found.len(), usize::from(wrong), "{} {:?}", code, found);
+        if wrong {
+          assert!(found[0].contains("body and starting value have different types"), "{:?}", found);
+        }
+      }
+    }
+  }
+
   #[test]
   fn a_fold_from_a_variant_keeps_every_type_argument_its_steps_give() {
     // Starting from `Result::Ok` of a `Cat`, a step gives `Result::Ok` of a `Cat` or
