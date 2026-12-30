@@ -37,7 +37,9 @@ static Group *groups;
 static int64_t depth, group_room;
 static bool collecting = true, running;
 // How many tests have been reached, and how many `with let`s the code is in.
-static int64_t count, within;
+static int64_t count;
+// (Each thread's: a test's threads can use `with let` too, though only the main one adds tests.)
+static _Thread_local int64_t within;
 
 static void *must(void *p) {
   if (!p) {

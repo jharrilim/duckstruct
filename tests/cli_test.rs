@@ -437,3 +437,26 @@ fn benchmarks_need_llvm() {
   assert!(said.contains("needs a `ds` built with LLVM"), "{}", said);
   assert_eq!(out.status.code(), Some(1));
 }
+
+/// `with let` counts where a test may be added, which is the main thread's: a thread's own aren't.
+#[cfg(feature = "llvm")]
+#[test]
+fn a_tests_threads_can_use_with() {
+  let dir = tempfile::tempdir().unwrap();
+  let code = "use thread::{ thread }\nuse file\n\
+              f size(path: string): Task<Result<number, FileError>> = with let from = file::open(path).await? { from.size().await? }\n\
+              test \"a thread's\" {\n  let sizes = for _ in 0..4 { thread(f(_) = size(\"t.ds\").await) }\n  \
+              for one in sizes.await { assert(one? > 10) }\n}\n\
+              test \"one after\" { assert(size(\"t.ds\").await? > 10) }\n";
+  std::fs::write(dir.path().join("t.ds"), code).unwrap();
+  let out = Command::new(env!("CARGO_BIN_EXE_ds"))
+    .args(["test", "t.ds", "--target", "llvm"])
+    .current_dir(dir.path())
+    .env("NO_COLOR", "1")
+    .env("DUCKSTRUCT_CACHE", dir.path().join("cache"))
+    .output()
+    .unwrap();
+  let said = String::from_utf8_lossy(&out.stdout);
+  let errors = String::from_utf8_lossy(&out.stderr);
+  assert!(said.contains("2 passed"), "{}{}", said, errors);
+}

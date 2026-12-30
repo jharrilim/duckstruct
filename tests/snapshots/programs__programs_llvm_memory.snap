@@ -431,6 +431,7 @@ tensor_largest: live=0 allocations=341 bytes=542810
 term_keys: live=0 allocations=789 bytes=38788
 thread_basics: live=0 allocations=135 bytes=5896
 thread_copies_and_sets: live=0 allocations=66 bytes=3280
+thread_generic_calls_not_followed: live=0 allocations=79 bytes=3658
 thread_types: live=0 allocations=71 bytes=2790
 time_dates: live=0 allocations=3116 bytes=104017
 to_string: live=0 allocations=423 bytes=14627

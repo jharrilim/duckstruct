@@ -565,12 +565,9 @@ impl NetOp {
   /// this one, if it's of that.
   pub(crate) fn main_threads(self) -> Option<&'static str> {
     match self {
-      NetOp::Turn
-      | NetOp::Turned
-      | NetOp::Within
-      | NetOp::Sample
-      | NetOp::Paired
-      | NetOp::AwaitTurn => Some("`testing`"),
+      NetOp::Turn | NetOp::Turned | NetOp::Sample | NetOp::Paired | NetOp::AwaitTurn => {
+        Some("`testing`")
+      }
       NetOp::Spawn | NetOp::Problem | NetOp::Stream | NetOp::Ended | NetOp::Stop | NetOp::End => {
         Some("other programs")
       }
