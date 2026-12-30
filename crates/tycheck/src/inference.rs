@@ -85,6 +85,21 @@ enum Refers {
 
 /// See [`TyCheck::host_names`].
 pub type HostNames = fn(&str) -> Vec<(&'static str, &'static str)>;
+/// A method whose body is being checked, where it's written.
+#[derive(Debug)]
+struct MethodChecked {
+  name: String,
+  /// The types its impl is for.
+  types: Vec<String>,
+  /// How many functions' bodies its own is in, with itself.
+  depth: usize,
+  is_async: bool,
+  /// Whether it uses `?`.
+  has_try: bool,
+  /// Whether it calls itself, on any value of those types.
+  calls_itself: bool,
+}
+
 /// An impl being checked: its trait, the types it's for, and its methods, with how many parameters each
 /// has and what it's declared to give. They may be called in it, on any value of the type, before what
 /// they give is known.
@@ -165,6 +180,8 @@ pub struct TyCheck {
   own_texts: Vec<(TypedDatabaseIdx, String)>,
   /// The impls being checked (see `ImplMaking`).
   impls_making: Vec<ImplMaking>,
+  /// The methods of those impls whose own bodies are being checked, innermost last.
+  methods_checked: Vec<MethodChecked>,
   /// The methods that impls anywhere in the program give each type (and each variant of an enum): the
   /// trait, the method, and how many parameters it has. A method may call one of an impl that's
   /// further down.
@@ -261,6 +278,9 @@ pub struct TyCheck {
   /// Calls, of the function whose body they're in, that give what it does, whatever that
   /// is: it's given values of the same types again (see `gives_what_its_function_does`).
   same_again: FxHashSet<TypedDatabaseIdx>,
+  /// Calls of the method whose body they're in, where it's written, each with whether that's async: then
+  /// awaiting one gives what the method's body does.
+  own_calls: FxHashMap<TypedDatabaseIdx, bool>,
   /// Functions that call themselves with a new type each time (`grows([x])`), so that their
   /// versions have no end (see `number_version`), and those of them that were reported.
   endless: FxHashMap<TypedDatabaseIdx, bool>,
@@ -605,6 +625,7 @@ impl TyCheck {
       text_impls,
       own_texts: Vec::new(),
       impls_making: Vec::new(),
+      methods_checked: Vec::new(),
       impls_ahead,
       own_impls,
       trait_impl_methods: FxHashMap::default(),
@@ -654,6 +675,7 @@ impl TyCheck {
       inlining: Vec::new(),
       inlining_given: Vec::new(),
       same_again: FxHashSet::default(),
+      own_calls: FxHashMap::default(),
       endless: FxHashMap::default(),
       held: held::Held::default(),
       imported_refs: FxHashSet::default(),
@@ -2663,7 +2685,7 @@ impl TyCheck {
   }
 
   /// An expression whose value is a function only known at runtime, like an if/else whose
-  /// branches are functions.
+  /// branches are functions, or one taken out of a `Result` or a task.
   fn is_runtime_function_value(expr: &TypedExpr) -> bool {
     matches!(
       expr,
@@ -2673,6 +2695,10 @@ impl TyCheck {
         | TypedExpr::For { ty, .. }
         | TypedExpr::While { ty, .. }
         | TypedExpr::Closing { ty, .. }
+        | TypedExpr::Try { ty, .. }
+        | TypedExpr::Await { ty, .. }
+        | TypedExpr::Sync { ty, .. }
+        | TypedExpr::Unsafe { ty, .. }
         | TypedExpr::ArrayElement { ty, .. }
         | TypedExpr::ArrayElementFromEnd { ty, .. }
         | TypedExpr::Index { ty, .. }

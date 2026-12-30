@@ -5183,6 +5183,10 @@ impl Lowerer<'_, '_> {
       | TypedExpr::For { .. }
       | TypedExpr::While { .. }
       | TypedExpr::Closing { .. }
+      | TypedExpr::Try { .. }
+      | TypedExpr::Await { .. }
+      | TypedExpr::Sync { .. }
+      | TypedExpr::Unsafe { .. }
       | TypedExpr::ArrayElement { .. }
       | TypedExpr::ArrayElementFromEnd { .. }
       | TypedExpr::Index { .. }

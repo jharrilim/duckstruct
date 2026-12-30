@@ -322,6 +322,7 @@ impl TyCheck {
         })
     });
     self.has_type(&call, gives.unwrap_or(Ty::Generic));
+    self.note_own_call(call);
     call
   }
 
