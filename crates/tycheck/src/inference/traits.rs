@@ -361,6 +361,33 @@ impl TyCheck {
     })
   }
 
+  /// Whether `method` of `object`, in an impl that's being checked, may be the one that an impl of
+  /// `trait_name` gives it, beside it or further down.
+  pub(super) fn may_be_made(
+    &self,
+    object: TypedDatabaseIdx,
+    trait_name: &str,
+    method: &str,
+  ) -> bool {
+    let Some((_, making, _)) = self.impls_making.last() else {
+      return false;
+    };
+    let gives = |name: &str| {
+      let mut ahead = self.impls_ahead.get(name).into_iter().flatten();
+      ahead.any(|(of, m, takes)| of == trait_name && m == method && *takes > 0)
+    };
+    match self.ty_db.expr(&object) {
+      // (A `self` that has no type yet is one of the innermost impl's.)
+      TypedExpr::FunctionParameter { name, ty } if name == "self" && !is_instance(ty) => {
+        making.iter().all(|name| gives(name))
+      }
+      object => object.ty().each().iter().all(|member| match member {
+        Ty::Instance(name, ..) => gives(name),
+        _ => false,
+      }),
+    }
+  }
+
   /// The methods of the impls for the type `name` that are being checked, each with its trait.
   pub(super) fn methods_being_made<'a>(
     &'a self,
@@ -812,4 +839,9 @@ impl TyCheck {
     }
     Some((first.2, first.3))
   }
+}
+
+/// Whether `ty` is a struct, or any of an enum's variants.
+fn is_instance(ty: &Ty) -> bool {
+  ty.each().iter().all(|m| matches!(m, Ty::Instance(..)))
 }

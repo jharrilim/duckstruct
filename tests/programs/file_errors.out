@@ -7,3 +7,9 @@ ok: 0
 ok: HÉLLO
 no such file: gone.txt
 file not found: gone.txt
+a folder: .
+a folder: .
+Result::Err(FileError::IsFolder { path: "." })
+Result::Err(FileError::IsFolder { path: "." })
+Result::Err(FileError::IsFolder { path: "." })
+not a folder: notes.txt/more.txt

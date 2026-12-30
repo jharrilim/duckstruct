@@ -437,7 +437,8 @@ impl TyCheck {
         if !named && defaults.iter().all(Option::is_none) {
           return None;
         }
-        let what = format!("method `{}` of `{}`", method, trait_name);
+        let of = hir::own_trait_type(trait_name).unwrap_or(trait_name);
+        let what = format!("method `{}` of `{}`", method, of);
         Some((
           trait_name.clone(),
           CallSignature::new(what, params, defaults),
@@ -468,8 +469,13 @@ impl TyCheck {
       let target = self.resolve_method(scope, object, method, count, module_map);
       // A trait method the call can't use (its trait is hidden, say): the call, with its
       // defaults filled in, says why, as it does without leaving any out.
+      // Or it's one of an impl that's being checked, or further down (`self.lines(before="> ")`),
+      // which is called without its definition.
+      let is_ahead = matches!(target, MethodTarget::Dynamic | MethodTarget::Learned)
+        && self.may_be_made(object, &trait_name, method);
       if self.trait_called(&target) == Some(&trait_name)
         || matches!(target, MethodTarget::Refused(_))
+        || is_ahead
       {
         possible.push(signature);
       }

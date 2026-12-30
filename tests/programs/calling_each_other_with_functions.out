@@ -1,0 +1,4 @@
+Result::Ok([4, 8, 12])
+Result::Ok([12])
+Result::Err(Bad { why: "less than none" })
+Result::Ok([12, 8, 4])

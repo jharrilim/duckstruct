@@ -12,12 +12,33 @@ f __named(path: string | bytes): string = match path { string text => text, byte
 f __is_path(path: string): boolean = !path.contains("\0")
 
 pub f read(path: string | bytes): Task<Result<string, FileError>> = match path {
-  string text => if __is_path(text) { __read(text) } else { __read_raw(path) },
+  string text => if __is_path(text) { __read_named(text) } else { __read_raw(path) },
   bytes raw => __read_raw(path),
 }
 pub f read_bytes(path: string | bytes): Task<Result<bytes, FileError>> = match path {
-  string text => if __is_path(text) { __read_bytes(text) } else { __read_bytes_raw(path) },
+  string text => if __is_path(text) { __read_bytes_named(text) } else { __read_bytes_raw(path) },
   bytes raw => __read_bytes_raw(path),
+}
+// The built-in ones, which are quicker, only guess at why they failed: a file in what isn't a folder, or
+// in one that can't be gone into, isn't there to them, and what's wrong with a folder they don't say.
+// Then it's asked for again, by one that has it from the system.
+f __is_guess<T>(r: Result<T, FileError>): boolean =
+  match r { Result::Err(error) => !(error is FileError::NotText), Result::Ok(_) => false }
+f __read_named(path: string): Task<Result<string, FileError>> = {
+  let r = __read(path).await
+  if __is_guess(r) { __read_raw(path).await } else { r }
+}
+f __read_bytes_named(path: string): Task<Result<bytes, FileError>> = {
+  let r = __read_bytes(path).await
+  if __is_guess(r) { __read_bytes_raw(path).await } else { r }
+}
+f __write_named(path: string, content: string): Task<Result<number, FileError>> = {
+  let r = __write(path, content).await
+  if __is_guess(r) { __write_with_mode(path, content.to_bytes(), "").await } else { r }
+}
+f __write_bytes_named(path: string, data: bytes): Task<Result<number, FileError>> = {
+  let r = __write_bytes(path, data).await
+  if __is_guess(r) { __write_with_mode(path, data, "").await } else { r }
 }
 f __read_raw(path: string | bytes): Task<Result<string, FileError>> = {
   let r = await __fs(14, __raw(path), b"", b"")
@@ -47,13 +68,13 @@ f __read_bytes(path: string): Task<Result<bytes, FileError>> = {
 // anything is written: so a secret is never there for others to read.
 pub f write(path: string | bytes, content: string, mode: string = ""): Task<Result<number, FileError>> = match path {
   string text =>
-    if mode.length() == 0 && __is_path(text) { __write(text, content) }
+    if mode.length() == 0 && __is_path(text) { __write_named(text, content) }
     else { __write_with_mode(path, content.to_bytes(), mode) },
   bytes raw => __write_with_mode(path, content.to_bytes(), mode),
 }
 pub f write_bytes(path: string | bytes, data: bytes, mode: string = ""): Task<Result<number, FileError>> = match path {
   string text =>
-    if mode.length() == 0 && __is_path(text) { __write_bytes(text, data) }
+    if mode.length() == 0 && __is_path(text) { __write_bytes_named(text, data) }
     else { __write_with_mode(path, data, mode) },
   bytes raw => __write_with_mode(path, data, mode),
 }

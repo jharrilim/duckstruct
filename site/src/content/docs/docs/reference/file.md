@@ -778,10 +778,9 @@ enum FileError {
 Why a file couldn't be used. When one can't be, the `Result` is an `Err` holding a
 `FileError`.
 
-`code` is the system's name for what went wrong, such as `EXDEV` or `ENOSPC`, or `""` when it
-isn't known (from `read` and `write` without a mode). A `File` written to when it was opened
-only to read, or read when it was opened only to write, is `Failed` with `EBADF`; and an
-offset or length that isn't a whole number, or a cursor moved before the start, `EINVAL`. An
+`code` is the system's name for what went wrong, such as `EXDEV` or `ENOSPC`. A `File`
+written to when it was opened only to read, or read when it was opened only to write, is
+`Failed` with `EBADF`; and an offset or length that isn't a whole number, or a cursor moved before the start, `EINVAL`. An
 error from [`rename`](#rename) is about `from`, except `NotEmpty`, `Exists` and `IsFolder`,
 which are about `to`.
 

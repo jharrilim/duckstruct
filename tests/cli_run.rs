@@ -470,3 +470,19 @@ fn a_project_compiles_for_either_target() {
     assert!(!dir.path().join("output/js").exists());
   }
 }
+
+/// What the backend can't build says where it is, in the program's own code.
+#[cfg(feature = "llvm")]
+#[test]
+fn what_cannot_be_built_says_where_it_is() {
+  let main = "let by = (for n in [1, 2] { n * 2 })[1]\nlet step = f(x: number): number = x\n\
+              let all = for n in [1, by] |step| |g, n| f(x: number): number = g(x) + n\nprint(all(1))\n";
+  let dir = project("llvm", main);
+  let out = run(dir.path(), &["run"]);
+  let error = text(&out.stderr);
+  assert!(
+    error.contains("isn't supported yet") && error.contains("(at src/main.ds:3:11)"),
+    "{}",
+    error
+  );
+}

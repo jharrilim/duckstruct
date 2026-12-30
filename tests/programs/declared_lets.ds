@@ -1,0 +1,36 @@
+// A `let` declared to be a type is that type, also where nothing says what its value is: an
+// unannotated parameter.
+struct Out { held: string }
+impl Out { f flush(self): Option<Out> = Option::Some(self) }
+f go(y) {
+  let done: Out = y
+  let on = done.flush()?
+  on.held
+}
+f fields(y) {
+  let h = y.held
+  let done: Out = y
+  let on = done.flush()?
+  h + on.held
+}
+f nested(y) = go(y)
+f opt(y) {
+  let o: Option<Out> = y
+  o?.held
+}
+f res(y) {
+  let o: Result<i64, string> = y
+  o?
+}
+f arr(y) {
+  let o: [Out] = y
+  o[0].flush()?.held
+}
+let out = Out { held: "a" }
+print(go(out))
+print(fields(out))
+print(nested(out))
+print(opt(Option::Some(out)))
+print(res(Result::Ok(1)))
+print(arr([out]))
+print(res(Result::Ok(2i64)))

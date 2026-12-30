@@ -589,6 +589,8 @@ impl TyCheck {
       self.note_name(*body, token.text_range(), idx);
     }
     if let Some(ret) = generic_ret {
+      let open = Self::substitute(&ret.0, &FxIndexMap::default());
+      self.open_ret_types.insert(idx, open);
       self.generic_ret_types.insert(idx, ret);
     }
     if let Some(span) = unsure_ret {
@@ -625,12 +627,26 @@ impl TyCheck {
       })
   }
 
-  /// A call's result `actual` (the body's, checked with the call's arguments) with each
-  /// struct instance's type arguments taken from the function's `declared` result: the
-  /// variants stay what the body narrowed them to (`g(1)` may give only `Result::Ok`), but
-  /// their arguments are the declared ones (`Result::Err<number, E>`, not `E::A`, nor `_`
-  /// for an error type an `Ok` doesn't know). An argument written with a type parameter
-  /// keeps what this call worked out.
+  /// The same as each call goes by, for [`TyCheck::with_declared_args`]: see `declared_open`.
+  pub fn declared_open_results(&self) -> impl Iterator<Item = (TypedDatabaseIdx, &Ty)> {
+    self
+      .declared_ret_types
+      .keys()
+      .filter_map(|def| match self.ty_db.expr(def) {
+        TypedExpr::FunctionDef(FunctionDef { body, .. }) => Some((*body, self.declared_open(def)?)),
+        _ => None,
+      })
+  }
+
+  /// What the function `def` is declared to return, for [`TyCheck::with_declared_args`]: with
+  /// each of its type parameters unknown, also one with a bound, as it's another type at each call.
+  pub(super) fn declared_open(&self, def: &TypedDatabaseIdx) -> Option<&Ty> {
+    self
+      .open_ret_types
+      .get(def)
+      .or_else(|| self.declared_ret_types.get(def))
+  }
+
   /// `actual` with what it couldn't tell (a recursive call's result, `[]`'s elements) taken
   /// from the `declared` type it conforms to. `None` if it had nothing to fill in.
   pub(super) fn filled_from(actual: &Ty, declared: &Ty) -> Option<Ty> {
@@ -649,6 +665,12 @@ impl TyCheck {
     }
   }
 
+  /// A call's result `actual` (the body's, checked with the call's arguments) with each
+  /// struct instance's type arguments taken from the function's `declared` result: the
+  /// variants stay what the body narrowed them to (`g(1)` may give only `Result::Ok`), but
+  /// their arguments are the declared ones (`Result::Err<number, E>`, not `E::A`, nor `_`
+  /// for an error type an `Ok` doesn't know). What `declared` doesn't say, as it's a type
+  /// parameter's (the `_` of a `Result<[_], E>`), is what this call worked out.
   pub fn with_declared_args(actual: &Ty, declared: &Ty) -> Ty {
     // An async function's declared result is its task's value.
     match (actual, declared) {
@@ -674,8 +696,17 @@ impl TyCheck {
         .iter()
         .enumerate()
         .map(|(i, d)| {
+          let worked_out = args.get(i).unwrap_or(&Ty::Generic);
           if Self::mentions_param(d) || matches!(d, Ty::Generic | Ty::Error) {
-            args.get(i).cloned().unwrap_or(Ty::Generic)
+            worked_out.clone()
+          } else if d.has_unknown() {
+            // (An `Err` says nothing of what's in the `Ok` beside it.)
+            let told = d.told(worked_out);
+            if told.has_unknown() {
+              told.told_by_all(actual.type_arguments(name, i))
+            } else {
+              told
+            }
           } else {
             d.clone()
           }
@@ -761,7 +792,7 @@ impl TyCheck {
         other => Box::new(other),
       }
     });
-    let ret = match (ret, self.declared_ret_types.get(arg)) {
+    let ret = match (ret, self.declared_open(arg)) {
       (Some(ret), Some(declared)) => Some(Box::new(Self::with_declared_args(&ret, declared))),
       (ret, _) => ret,
     };
@@ -810,8 +841,17 @@ impl TyCheck {
     if matches!(result, Ty::Error | Ty::Generic) {
       return true;
     }
-    let expected = Self::substitute(&written, &self.call_bindings(formals, args));
+    let mut bindings = self.call_bindings(formals, args);
+    let expected = Self::substitute(&written, &bindings);
     if self.conforms(result, &expected, module_map) {
+      return true;
+    }
+    // (Given a variant of an enum, a type parameter is that enum: any of them may be what it gives.)
+    for ty in bindings.values_mut() {
+      *ty = self.whole_enums(ty);
+    }
+    let whole = Self::substitute(&written, &bindings);
+    if self.conforms(result, &whole, module_map) {
       return true;
     }
     let what = name
@@ -834,6 +874,52 @@ impl TyCheck {
       ),
     );
     false
+  }
+
+  /// What a call of `def` gives, `result`, with what its body didn't say (what's in the `Ok` of a
+  /// `Result<T, E>`, where it gave an `Err`) from what its type parameters stand for at this call.
+  pub(super) fn told_by_arguments(
+    &self,
+    def: &TypedDatabaseIdx,
+    formals: &[TypedDatabaseIdx],
+    args: &[TypedDatabaseIdx],
+    result: Ty,
+  ) -> Ty {
+    let of_enum = matches!(result.each(), [Ty::Instance(..), ..]);
+    let Some((written, _)) = self.generic_ret_types.get(def) else {
+      return result;
+    };
+    if !of_enum || !result.has_unknown() {
+      return result;
+    }
+    let mut bindings = self.call_bindings(formals, args);
+    // (A number that's written has no type yet.)
+    bindings.retain(|_, ty| !super::numbers::holds_flexible(ty));
+    for ty in bindings.values_mut() {
+      *ty = self.whole_enum(ty).deconst();
+    }
+    result.told(&Self::substitute(written, &bindings))
+  }
+
+  /// What a call of `def`, a generic function whose body isn't followed for it, gives: what it's
+  /// declared to, with what its type parameters stand for at this call. `None` if that isn't
+  /// in terms of them.
+  pub(super) fn declared_for(
+    &self,
+    def: &TypedDatabaseIdx,
+    formals: &[TypedDatabaseIdx],
+    args: &[TypedDatabaseIdx],
+  ) -> Option<Ty> {
+    let (written, _) = self.generic_ret_types.get(def)?;
+    let mut bindings = self.call_bindings(formals, args);
+    for ty in bindings.values_mut() {
+      *ty = self.whole_enums(ty);
+    }
+    let gives = Self::substitute(written, &bindings);
+    Some(match self.is_async(def) {
+      true => Ty::Task(Box::new(gives)),
+      false => gives,
+    })
   }
 
   /// What a call of `def`, a generic function that's declared to give a task of a type parameter, gives
