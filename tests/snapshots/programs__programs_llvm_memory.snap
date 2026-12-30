@@ -184,7 +184,7 @@ http_repeated_headers: live=0 allocations=1436 bytes=73385
 http_request_bodies: live=0 allocations=2996 bytes=4946298
 http_responses: live=0 allocations=283 bytes=14182
 http_streaming: live=0 allocations=4559 bytes=216338
-http_timeouts: live=0 allocations=2505 bytes=160136146
+http_timeouts: live=0 allocations=2940 bytes=160159297
 i64_positions: live=0 allocations=173 bytes=5680
 if_without_else: live=0 allocations=15 bytes=956
 image: live=0 allocations=5662 bytes=934589
