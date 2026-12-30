@@ -1,0 +1,41 @@
+// skip-js: `thread` needs a native build
+// What `thread` gives is a task of what the work's task gives, also once so many bodies have been
+// checked for one statement that no more are followed. A function that waits gives a task of a task.
+use thread::{ thread }
+use time
+struct Share { n: i32 }
+f f0(x: i32): i32 = x & 1
+f f1(x: i32): i32 = f0(x & 1) + f0(x | 1)
+f f2(x: i32): i32 = f1(x & 2) + f1(x | 2)
+f f3(x: i32): i32 = f2(x & 3) + f2(x | 3)
+f f4(x: i32): i32 = f3(x & 4) + f3(x | 4)
+f f5(x: i32): i32 = f4(x & 5) + f4(x | 5)
+f f6(x: i32): i32 = f5(x & 6) + f5(x | 6)
+f f7(x: i32): i32 = f6(x & 7) + f6(x | 7)
+f f8(x: i32): i32 = f7(x & 8) + f7(x | 8)
+f f9(x: i32): i32 = f8(x & 9) + f8(x | 9)
+f f10(x: i32): i32 = f9(x & 10) + f9(x | 10)
+f f11(x: i32): i32 = f10(x & 11) + f10(x | 11)
+f f12(x: i32): i32 = f11(x & 12) + f11(x | 12)
+f f13(x: i32): i32 = f12(x & 13) + f12(x | 13)
+f f14(x: i32): i32 = f13(x & 14) + f13(x | 14)
+f work(n: i32): Task<Result<Share, string>> {
+  time::sleep(1).await
+  if n > 9 { Result::Err("big")? }
+  Share { n }
+}
+f later<T>(w: f(): T): Task<T> { time::sleep(1).await; w() }
+f through<T>(w: f(): T): Task<T> = later(w)
+f threaded<T>(w: f(): T): Task<T> = thread(f(_) = w())
+struct Input { n: i32 }
+let n = match Input::decode("{\"n\": 3}") { Result::Ok(value) => value.n, Result::Err(_) => 0 }
+f run(n: i32): Task<Result<i32, string>> {
+  let other = f14(n)
+  let a = later(f() = work(n)).await.await?.n
+  let b = through(f() = work(n)).await.await?.n
+  let c = threaded(f() = work(n)).await?.n
+  let d = later(f() = n).await
+  let e = thread(f(_) = n).await
+  a + b + c + d + e
+}
+print(run(n).await)

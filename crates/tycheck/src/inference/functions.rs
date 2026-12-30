@@ -854,6 +854,10 @@ impl TyCheck {
     if self.conforms(result, &whole, module_map) {
       return true;
     }
+    // (`f apart<T>(work: f(): T): Task<T> = thread(...)`, given work that gives a task.)
+    if self.runs_built_in(def, 0) && self.conforms(result, &Self::one_task(whole), module_map) {
+      return true;
+    }
     let what = name
       .map(|n| format!("`{}`", n))
       .unwrap_or_else(|| "this function".to_string());
@@ -901,6 +905,53 @@ impl TyCheck {
     result.told(&Self::substitute(written, &bindings))
   }
 
+  /// `ty`, a task of a task as one of what that gives: what a built-in that runs a function makes
+  /// of one that gives a task.
+  fn one_task(ty: Ty) -> Ty {
+    match ty {
+      Ty::Task(mut of) => {
+        while let Ty::Task(inner) = *of {
+          of = inner;
+        }
+        Ty::Task(of)
+      }
+      ty => ty,
+    }
+  }
+
+  /// Whether `def` gives what a built-in does (`thread`, whose own code waits for nothing), or
+  /// another function that does. One that waits gives a task of what its body does, though
+  /// that's a task too.
+  fn runs_built_in(&self, def: &TypedDatabaseIdx, depth: usize) -> bool {
+    let TypedExpr::FunctionDef(FunctionDef { body, .. }) = self.ty_db.expr(def) else {
+      return false;
+    };
+    if depth > 16 || self.ty_db.contains_await(body) {
+      return false;
+    }
+    let mut gives = *body;
+    while let TypedExpr::Block { stmts, .. } = self.ty_db.expr(&gives) {
+      match stmts.last() {
+        Some(TypedStmt::Expr(last)) => gives = *last,
+        _ => return false,
+      }
+    }
+    let TypedExpr::FunctionCall {
+      def: mut called, ..
+    } = self.ty_db.expr(&gives)
+    else {
+      return false;
+    };
+    loop {
+      called = match (self.ty_db.expr(&called), self.refers.get(&called)) {
+        (TypedExpr::FunctionDef(_), _) => return self.runs_built_in(&called, depth + 1),
+        (TypedExpr::VariableRef { .. }, Some(Refers::To(to))) if *to != called => *to,
+        (TypedExpr::VariableRef { .. }, None | Some(Refers::To(_))) => return true,
+        _ => return false,
+      };
+    }
+  }
+
   /// What a call of `def`, a generic function whose body isn't followed for it, gives: what it's
   /// declared to, with what its type parameters stand for at this call. `None` if that isn't
   /// in terms of them.
@@ -916,6 +967,10 @@ impl TyCheck {
       *ty = self.whole_enums(ty);
     }
     let gives = Self::substitute(written, &bindings);
+    let gives = match self.runs_built_in(def, 0) {
+      true => Self::one_task(gives),
+      false => gives,
+    };
     Some(match self.is_async(def) {
       true => Ty::Task(Box::new(gives)),
       false => gives,
