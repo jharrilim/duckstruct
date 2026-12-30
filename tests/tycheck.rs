@@ -7903,6 +7903,22 @@ mod self_type {
   }
 }
 
+/// Two functions further down that call each other: what one gives is what it's written to, while the other
+/// is checked for what's above them.
+#[test]
+fn functions_that_call_each_other_give_the_tasks_they_say() {
+  let code = "f ok(n: i32): Result<i32, string> = if n > 0 { Result::Ok(n) } else { Result::Err(\"low\") }\n\
+    f wait(n: i32): Task<i32> = wait(n)\n\
+    f gather(n: i32): Task<Result<i32, string>> {\n  let first = into(n, 0).await?\n  let later = f(k: i32): Task<Result<i32, string>> { within(n, 1).await? + k }\n  within(n, 1).await? + later(first).await?\n}\n\
+    f within(n: i32, depth: i32): Task<Result<i32, string>> { into(n, depth + 1).await? }\n\
+    f into(n: i32, depth: i32): Task<Result<i32, string>> { let a = ok(wait(n).await)?; if depth > 3 { a } else { within(n, depth).await? + 1 } }";
+  let root = Root::cast(parse(code).syntax()).unwrap();
+  let mut tycheck = crate::checker(hir::lower(root));
+  tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+  let items = tycheck.diagnostics.items();
+  assert!(items.is_empty(), "{:?}", items);
+}
+
 /// A function that returns what it returns itself in something more each time: how deep that goes is up
 /// to the program when it runs, so its type has no end.
 mod endless_results {

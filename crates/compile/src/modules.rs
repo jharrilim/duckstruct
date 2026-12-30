@@ -2156,6 +2156,27 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
     assert!(out.contains("cannot find module `c`"), "{}", out);
   }
 
+  /// A file's own function may be called as a module it uses is: after `::` the name is the module's, in a
+  /// module as in the program. An enum's variants are still the enum's.
+  #[test]
+  fn a_function_called_as_a_module_does_not_hide_it() {
+    let note = (
+      "src/note.ds",
+      "pub f marked(t: string): string = \"*\" + t\npub f Loud(t: string): string = t\n",
+    );
+    let own = "use note\npub f note(t: string): string = t + \"!\"\npub f both(t: string): string = note::marked(note(t))\n";
+    let (t, out) = check("use own\nown::both(\"a\")\n", &[note, ("src/own.ds", own)]);
+    assert!(t.diagnostics.bundle.items.is_empty(), "{}", out);
+    assert_eq!(last_value(&t), "'*a!'");
+    let (t, out) = check(&format!("{}both(\"a\")\n", own), &[note]);
+    assert!(t.diagnostics.bundle.items.is_empty(), "{}", out);
+    assert_eq!(last_value(&t), "'*a!'");
+    let an_enum = "use note\npub enum note { Loud, Quiet }\npub f is_loud(n: note): boolean = n is note::Loud\npub f loud(): boolean = is_loud(note::Loud)\n";
+    let (t, out) = check("use own\nown::loud()\n", &[note, ("src/own.ds", an_enum)]);
+    assert!(t.diagnostics.bundle.items.is_empty(), "{}", out);
+    assert_eq!(last_value(&t), "true");
+  }
+
   /// So does one in a module of the program's, though the program uses it.
   #[test]
   fn a_module_says_to_use_a_standard_module_it_does_not() {

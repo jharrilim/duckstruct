@@ -279,6 +279,7 @@ fn link_as(
       given.items.entry(name).or_insert((q, public));
     }
     let mut renamer = Renamer {
+      own: names.keys().cloned().collect(),
       names,
       exports: &exports,
       imports: &module.imports,
@@ -317,6 +318,7 @@ fn link_as(
     .map(|(name, _)| name)
     .collect();
   let mut renamer = Renamer {
+    own: own.clone(),
     names: FxHashMap::default(),
     exports: &exports,
     imports,
@@ -628,6 +630,7 @@ fn add_generated(
     imported: FxHashSet::default(),
     modules: FxHashMap::default(),
     used: FxHashSet::default(),
+    own: FxHashSet::default(),
     scopes: Vec::new(),
     at: Some(module.to_string()),
     problems: &mut ignored,
@@ -797,6 +800,7 @@ pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
     imported: FxHashSet::default(),
     modules: FxHashMap::default(),
     used: FxHashSet::default(),
+    own: FxHashSet::default(),
     scopes: Vec::new(),
     at: None,
     problems: &mut Vec::new(),
@@ -814,6 +818,7 @@ impl Database {
       imported: FxHashSet::default(),
       modules: FxHashMap::default(),
       used: FxHashSet::default(),
+      own: FxHashSet::default(),
       scopes: Vec::new(),
       at: None,
       problems: &mut Vec::new(),
@@ -863,6 +868,8 @@ struct Renamer<'a> {
   /// The path of each module it has a `use` of, as written. A path into another says nothing, though
   /// another file may use that.
   used: FxHashSet<String>,
+  /// The file's own items.
+  own: FxHashSet<String>,
   /// Local names, innermost last: they shadow `names`.
   scopes: Vec<FxHashSet<String>>,
   /// The module being renamed (`None`: the program), for problems.
@@ -991,7 +998,21 @@ impl<'a> Renamer<'a> {
     let Some(first) = path.first() else {
       return;
     };
-    if let Some(q) = self.lookup(first) {
+    // A function has nothing after `::`, so where one of the file's own is called as a module is (`f
+    // message` beside `use message`), `message::marked` is the module's. An enum's variant is its own.
+    let is_path = path.len() > 1 && !self.bound(first);
+    let is_member = is_path && self.own.contains(&format!("{}::{}", first, path[1]));
+    let is_modules = is_path
+      && !is_member
+      && self.own.contains(first)
+      && self
+        .exports_of(first)
+        .is_some_and(|given| given.items.contains_key(&path[1]));
+    if is_member {
+      self.rename(&mut path[0]);
+      return;
+    }
+    if let Some(q) = self.lookup(first).filter(|_| !is_modules) {
       path[0] = q;
       return;
     }
