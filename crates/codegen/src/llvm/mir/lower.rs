@@ -13,8 +13,8 @@ use tycheck::typed_hir::NumTy;
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
-    ArrayTy, BinaryOp, ForeignArg, FunctionDef, Operator, Ty, TypeTest, TypedCaseStep, TypedExpr,
-    TypedStmt, UnaryOp, NEGATE,
+    holds_any_number, ArrayTy, BinaryOp, ForeignArg, FunctionDef, Operator, Ty, TypeTest,
+    TypedCaseStep, TypedExpr, TypedStmt, UnaryOp, NEGATE,
   },
   vectors::{mask_item, vector_item, vector_leaf},
   TyCheck,
@@ -9783,25 +9783,6 @@ fn least_likely_written(kind: Kind) -> u8 {
     Some(NumTy::I64) => 1,
     Some(NumTy::F64) => 2,
     _ => 3,
-  }
-}
-
-/// Whether `t` holds `number` (any number type) anywhere.
-fn holds_any_number(t: &Ty) -> bool {
-  match t {
-    Ty::Number(n, _) => *n == tycheck::typed_hir::NumTy::Any,
-    Ty::Array(ArrayTy::Elements(elts)) => elts.iter().any(holds_any_number),
-    Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => holds_any_number(t),
-    Ty::Object(Some(fields)) => fields.values().any(holds_any_number),
-    Ty::Instance(_, args, fields) => {
-      args.iter().any(holds_any_number)
-        || fields
-          .as_ref()
-          .is_some_and(|f| f.values().any(holds_any_number))
-    }
-    Ty::Union(members) => members.iter().any(holds_any_number),
-    Ty::Map(k, v) => holds_any_number(k) || holds_any_number(v),
-    _ => false,
   }
 }
 

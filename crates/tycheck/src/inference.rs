@@ -1175,9 +1175,12 @@ impl TyCheck {
             }
             self.settle_map(&value, &declared);
             let actual = self.ty_db.expr(&value).ty();
-            let fits =
-              self.conforms(&actual, &declared, module_map) || self.may_be_given(&value, &declared);
-            if !fits && !matches!(actual, Ty::Error) {
+            // (`let user: User = u`, of a parameter only known by what's read of it.)
+            let unknown = matches!(actual, Ty::Generic) || self.may_be_given(&value, &declared);
+            if !unknown
+              && !self.conforms(&actual, &declared, module_map)
+              && !matches!(actual, Ty::Error)
+            {
               // A destructuring `let` is lowered through a hidden variable.
               let (what, title) = if name.starts_with("__ds_destructure") {
                 (
@@ -1208,6 +1211,12 @@ impl TyCheck {
                 self.settle_struct(&value, &declared);
               }
               value = self.declare_held(value, &declared, is_new);
+              if unknown && self.says_it_all(&declared) {
+                value = self.ty_db.alloc(TypedExpr::Cast {
+                  expr: value,
+                  ty: declared,
+                });
+              }
             }
           }
           scope.define_let(name.clone(), value);

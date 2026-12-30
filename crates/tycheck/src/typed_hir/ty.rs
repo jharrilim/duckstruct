@@ -1364,6 +1364,25 @@ fn write_tuple(
   }
 }
 
+/// Whether `t` holds `number` (any number type) anywhere.
+pub fn holds_any_number(t: &Ty) -> bool {
+  match t {
+    Ty::Number(n, _) => *n == NumTy::Any,
+    Ty::Array(ArrayTy::Elements(elts)) => elts.iter().any(holds_any_number),
+    Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => holds_any_number(t),
+    Ty::Object(Some(fields)) => fields.values().any(holds_any_number),
+    Ty::Instance(_, args, fields) => {
+      args.iter().any(holds_any_number)
+        || fields
+          .as_ref()
+          .is_some_and(|f| f.values().any(holds_any_number))
+    }
+    Ty::Union(members) => members.iter().any(holds_any_number),
+    Ty::Map(k, v) => holds_any_number(k) || holds_any_number(v),
+    _ => false,
+  }
+}
+
 /// A number as written in JavaScript and by `print`: `NaN`, `Infinity` and `-Infinity`
 /// rather than Rust's `NaN`, `inf` and `-inf`.
 pub fn number_text(n: f64) -> String {

@@ -1775,6 +1775,27 @@ mod let_annotations {
     let code = "f g(n) { let m: number = n; m }\nlet r = g(1)";
     assert!(errors(code).is_empty(), "{:?}", errors(code));
   }
+
+  #[test]
+  fn an_unknown_value_is_what_its_annotation_says() {
+    let code = |given: &str| {
+      format!(
+        "struct Out {{ held: string }}\n\
+         impl Out {{ f sized(self): number = 1 }}\n\
+         f g(o) {{ let out: Out = o; let n: number = out.sized(); out.wrong }}\nlet r = g({given})"
+      )
+    };
+    // Its fields are known where the function is defined.
+    let errs = errors(&code("Out { held: \"a\" }"));
+    assert_eq!(errs[0], "struct `Out` has no field `wrong`", "{:?}", errs);
+    // What a call gives is still checked.
+    let errs =
+      errors("struct Out { held: string }\nf g(o) { let out: Out = o; out.held }\nlet r = g(1)");
+    assert_eq!(
+      errs[0],
+      "the value of `out` doesn't match its declared type"
+    );
+  }
 }
 
 mod param_annotations {
