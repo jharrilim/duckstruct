@@ -249,8 +249,13 @@ pub(super) fn array_join_signature(recv: &Ty) -> Option<Ty> {
   {
     return None;
   }
+  // Where the elements aren't known, `sep` says which they are (`array_join_evaluate`).
+  let sep = match array_element_ty(recv) {
+    Ty::String(_) => Ty::String(None),
+    _ => Ty::union(vec![Ty::String(None), Ty::Bytes(None)]),
+  };
   Some(Ty::Function {
-    params: vec![Ty::String(None)],
+    params: vec![sep],
     ret: Some(Box::new(Ty::String(None))),
   })
 }
@@ -261,8 +266,12 @@ pub(super) fn array_join_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
       Ty::Bytes(Some(b)) => Some(b.clone()),
       _ => None,
     };
-    let parts: Vec<Vec<u8>> = elems.iter().map(known).collect::<Option<_>>()?;
-    return super::bytes::bytes(parts.join(&sep[..]));
+    let parts: Option<Vec<Vec<u8>>> = elems.iter().map(known).collect();
+    let joined = parts.and_then(|parts| super::bytes::bytes(parts.join(&sep[..])));
+    return Some(joined.unwrap_or(Ty::Bytes(None)));
+  }
+  if matches!(args.first(), Some(Ty::Bytes(_))) {
+    return Some(Ty::Bytes(None));
   }
   let Some(Ty::String(Some(sep))) = args.first() else {
     return None;

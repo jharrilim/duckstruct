@@ -23,3 +23,8 @@ print(input.words.join("-"))
 f joined(xs, sep) = xs.join(sep)
 print(joined(parts, b"+").to_text_lossy())
 print(joined(input.words, "+"))
+// None at all, where only `sep` says what they'd be.
+f framed(all) = [(for x in all { x + b"." }).join(b""), b"end"].join(b"|")
+print(framed([]).to_text_lossy())
+print(framed(parts).to_text_lossy())
+print([].join(b"-").length() + [].join("-").length())
