@@ -97,5 +97,6 @@ __fh_close(file)               // 1, or 0 if it was closed already
 ## Later
 
 - **Reading at the end of a growing file** (`tail -f`): waiting for more rather than ending.
-- **Memory-mapped files,** for a store that reads at random.
+- **Memory-mapped files,** for a store that reads at random. **Fixed after:** `file::map`, in
+  [files.md](files.md).
 - **`lock` across machines:** `flock` on NFS is unreliable; that's the file system's to fix.

@@ -49,6 +49,10 @@ pub(crate) const ALLOC_MAP: &str = "ds_alloc_map";
 /// Values point at the payload, so strings stay C strings. (See
 /// docs/design/memory-management.md.)
 pub(crate) const HEADER_BYTES: u64 = 24;
+/// The class (`define_pool`) of a counted block that's a file mapped into memory (`files.c`, which makes
+/// them): where the mapping starts and how many bytes it is are in the 16 before the tag. It's unmapped when
+/// it's freed.
+pub(crate) const MAPPED: i64 = i64::MIN;
 /// The count of a static block (a string literal), which `dup` and `drop` leave alone.
 pub(crate) const STATIC_COUNT: i64 = i64::MIN;
 
@@ -74,6 +78,22 @@ fn counter<'ctx>(context: &'ctx Context, module: &Module<'ctx>, name: &str) -> G
   g.set_initializer(&context.i64_type().const_zero());
   g.set_linkage(Linkage::Private);
   g
+}
+
+/// Counts a block that `ds_alloc` hasn't given, in a program with the memory report on: one more that's
+/// live, of no bytes, as how many a file has is the machine's to say.
+pub(crate) fn count_one<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+) -> Result<(), String> {
+  for name in ["ds_live", "ds_allocations"] {
+    if let Some(counter) = module.get_global(name) {
+      let one = context.i64_type().const_int(1, false);
+      add_to(context, builder, counter, one)?;
+    }
+  }
+  Ok(())
 }
 
 /// `*global += amount`, atomically: the file helper thread (`llvm::io`) allocates too.
@@ -802,11 +822,16 @@ fn define_pool<'ctx>(
     Ok(e(builder.build_load(i64_t, tag, "class"))?.into_int_value())
   };
 
-  // ds_pool_free(block): onto the list of its class, or back to `malloc`.
+  let is_mapped = |class| {
+    let tag = i64_t.const_int(MAPPED as u64, true);
+    e(builder.build_int_compare(inkwell::IntPredicate::EQ, class, tag, "mapped"))
+  };
+
+  // ds_pool_free(block): onto the list of its class, or back to `malloc`, or the system if it's a file.
   let free_fn = module.add_function("ds_pool_free", void_t.fn_type(&[ptr_t.into()], false), None);
   free_fn.set_linkage(Linkage::Private);
-  let [entry, keep, give] =
-    ["entry", "keep", "give"].map(|n| context.append_basic_block(free_fn, n));
+  let [entry, keep, large, give, unmap] =
+    ["entry", "keep", "large", "give", "unmap"].map(|n| context.append_basic_block(free_fn, n));
   builder.position_at_end(entry);
   let block = free_fn
     .get_nth_param(0)
@@ -814,12 +839,25 @@ fn define_pool<'ctx>(
     .into_pointer_value();
   let class = class_of(block)?;
   let mallocs = e(builder.build_int_compare(inkwell::IntPredicate::SLT, class, int(0), "mallocs"))?;
-  e(builder.build_conditional_branch(mallocs, give, keep))?;
+  e(builder.build_conditional_branch(mallocs, large, keep))?;
   builder.position_at_end(keep);
   let list = list_of(class)?;
   let head = e(builder.build_load(ptr_t, list, "head"))?;
   e(builder.build_store(block, head))?;
   e(builder.build_store(list, block))?;
+  e(builder.build_return(None))?;
+  builder.position_at_end(large);
+  let mapped = is_mapped(class)?;
+  e(builder.build_conditional_branch(mapped, unmap, give))?;
+  builder.position_at_end(unmap);
+  let back = |n: i64| at(block, i64_t.const_int(-n as u64, true));
+  let base = e(builder.build_load(ptr_t, back(24)?, "base"))?;
+  let bytes = e(builder.build_load(i64_t, back(16)?, "bytes"))?;
+  let munmap_t = context
+    .i32_type()
+    .fn_type(&[ptr_t.into(), i64_t.into()], false);
+  let munmap = libc(module, "munmap", munmap_t);
+  e(builder.build_call(munmap, &[base.into(), bytes.into()], ""))?;
   e(builder.build_return(None))?;
   builder.position_at_end(give);
   let start = at(block, class)?;
@@ -828,16 +866,18 @@ fn define_pool<'ctx>(
 
   // ds_pool_realloc(block, old_size, new_size): a counted block itself while it has room; else
   // a new one, with what it held. `malloc`'s stay `malloc`'s, and what's in one is moved along if
-  // `realloc` has put it where its payload isn't at a multiple of `LINE` (never one of whole pages).
+  // `realloc` has put it where its payload isn't at a multiple of `LINE` (never one of whole pages). A
+  // mapped file is copied to a new one.
   let realloc_fn = module.add_function(
     "ds_pool_realloc",
     ptr_t.fn_type(&[ptr_t.into(), i64_t.into(), i64_t.into()], false),
     None,
   );
   realloc_fn.set_linkage(Linkage::Private);
-  let [entry, pooled, same, moved, large, along, done] =
-    ["entry", "pooled", "same", "moved", "large", "along", "done"]
-      .map(|n| context.append_basic_block(realloc_fn, n));
+  let [entry, pooled, same, moved, large, along, done, own] = [
+    "entry", "pooled", "same", "moved", "large", "along", "done", "own",
+  ]
+  .map(|n| context.append_basic_block(realloc_fn, n));
   builder.position_at_end(entry);
   let param = |i| realloc_fn.get_nth_param(i).expect("parameter");
   let block = param(0).into_pointer_value();
@@ -858,6 +898,9 @@ fn define_pool<'ctx>(
   e(builder.build_call(free_fn, &[block.into()], ""))?;
   e(builder.build_return(Some(&to)))?;
   builder.position_at_end(large);
+  let mapped = is_mapped(class)?;
+  e(builder.build_conditional_branch(mapped, moved, own))?;
+  builder.position_at_end(own);
   let start = at(block, class)?;
   let total = with_room(new_size)?;
   let mem = call(realloc, &[start.into(), total.into()], "mem")?;

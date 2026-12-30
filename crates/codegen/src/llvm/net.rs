@@ -81,6 +81,9 @@ pub(crate) const WAIT: &str = "ds_net_wait";
 pub(crate) const PENDING: &str = "ds_net_pending";
 pub(super) const FINISH: &str = "ds_net_finish";
 pub(super) const BLOCK: &str = "ds_net_block";
+/// Defined here, for `net.c`: counts the block of a mapped file (see `runtime::MAPPED`) as one of the
+/// program's, which `ds_free` counts as gone.
+pub(super) const MAPPED: &str = "ds_net_mapped";
 
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
@@ -152,6 +155,14 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
     self.external(WAIT, i32_t.fn_type(&[], false));
     self.external(PENDING, i64_t.fn_type(&[], false));
     self.block(BLOCK)?;
+    let ty = self
+      .context
+      .void_type()
+      .fn_type(&[self.ptr_t().into()], false);
+    self.exported(MAPPED, ty, |b, _| {
+      super::runtime::count_one(self.context, self.module, b)?;
+      e(b.build_return(None)).map(|_| ())
+    })?;
     self.finish(task)
   }
 

@@ -49,6 +49,7 @@ print(read_bytes("data.bin").await?.to_hex())   // 0001ff
 | [`list_bytes`](#list_bytes) | Returns the names in a folder as bytes, whether or not they're UTF-8. |
 | [`make_folder`](#make_folder) | Makes a folder, and the folders it's in that aren't there yet. |
 | [`make_link`](#make_link) | Makes a symbolic link at `path` that points to `target`. |
+| [`map`](#map) | Returns the bytes of a file, or a part of it, without reading them until they're used. |
 | [`open`](#open) | Opens a file to read and write a part at a time. |
 | [`read`](#read) | Reads a whole file as text. |
 | [`read_bytes`](#read_bytes) | Reads a whole file as bytes. |
@@ -331,6 +332,41 @@ write("releases/v2.txt", "quack").await?
 make_link("v2.txt", "releases/latest.txt").await?
 print(read("releases/latest.txt").await?)        // quack
 print(read_link("releases/latest.txt").await?)   // v2.txt
+```
+
+### `map`
+
+```duckstruct nocheck
+f map(path: string | bytes, from: number = 0, length: number = -1): Task<Result<bytes, FileError>>
+```
+
+Returns the bytes of a file, or a part of it, without reading them until they're used.
+
+They're `bytes` as any others, from `from` on: `length` of them, or up to the end of the file if that's below
+0 or more than there are. The system reads each part of the file (a few KiB) when it's first looked at, and can
+take the memory back when it needs it. So it suits a large file that's read here and there, such as an
+index: a file of 1 GB takes some 15 microseconds to map, where [`read_bytes`](#read_bytes) takes a third of a
+second and as much memory. To go through all of a file once, `read_bytes` and [`File.read`](#fileread) are as good.
+
+Nothing that's done with the bytes changes the file. A part of up to 64 KiB is read at once, as is one whose
+`from` isn't a multiple of 8.
+
+**The file mustn't be changed while its bytes are in use.** The system **stops the program**, with no message of
+Duckstruct's, if it looks at a part that's no longer there because the file was shortened, and bytes that aren't
+supposed to change do if something writes to it. Replacing a file with [`rename`](#rename), or removing it, is fine:
+the bytes are those of the file that was there. So map files that are only ever replaced.
+
+**Errors:** as [`read_bytes`](#read_bytes), and `Failed` for a device or a pipe (`ENODEV`), and for a `from` or
+`length` that isn't a whole number, or a `from` below 0 (`EINVAL`).
+
+```duckstruct
+use file::{ map, write_bytes }
+
+// A million numbers, 4 bytes each.
+write_bytes("squares", (for i in 0..1000000 { (i % 1000 * (i % 1000)) as u32 }).to_le_bytes()).await?
+let squares = map("squares").await?
+print(squares.length())               // 4000000
+print(squares.read_u32_le(4 * 777))   // 603729
 ```
 
 ### `open`
