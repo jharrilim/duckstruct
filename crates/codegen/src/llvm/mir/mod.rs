@@ -576,7 +576,7 @@ impl NetOp {
     }
   }
 
-  pub(crate) const ALL: [NetOp; 52] = [
+  pub(crate) const ALL: [NetOp; 53] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::StartTls,
