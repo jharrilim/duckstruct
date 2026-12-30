@@ -97,11 +97,12 @@ kept.close()
 // The handler's own time isn't limited.
 print(exchange(address, "GET /slow HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
 
-// 32 MB, and nothing taken: cut off. While it waits, another client is served.
+// 32 MB, and nothing taken: cut off. While it waits, another client is served. (The limit starts once the
+// server has made the response, which can take it a while on a busy machine.)
 let stuck = connect(address).await?
 stuck.write_text("GET /big HTTP/1.1\r\n\r\n").await?
 print(exchange(address, "GET / HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
-pause(900).await?
+pause(2500).await?
 match stuck.read_exact(32000000).await {
   Result::Ok(value) => print("stuck: sent whole"),
   Result::Err(error) => print("stuck: cut off"),
