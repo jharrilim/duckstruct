@@ -219,15 +219,40 @@ impl TyCheck {
         ty: Ty::Generic,
         ..
       } => {
-        let tried = self.ty_db.expr(expr).ty();
-        let mut each = tried.each().iter();
-        each.all(|ty| matches!(ty, Ty::Instance(name, ..) if **name == **fails))
+        let fails = |ty: &Ty| {
+          let mut each = ty.each().iter();
+          each.all(|ty| matches!(ty, Ty::Instance(name, ..) if **name == **fails))
+        };
+        // (`bad(why).await?` fails if what `bad` gives a task of does.)
+        let tried = match self.ty_db.expr(expr) {
+          TypedExpr::Await { expr, .. } => expr,
+          _ => expr,
+        };
+        fails(&self.ty_db.expr(expr).ty()) || self.body_gives(tried).is_some_and(|ty| fails(&ty))
       }
       TypedExpr::Block { stmts, .. } => match stmts.last() {
         Some(TypedStmt::Expr(value)) => self.only_fails(value),
         _ => false,
       },
       _ => false,
+    }
+  }
+
+  /// What the body of the function that `call` calls gives, for any call: less than it's declared to, for
+  /// one that only gives errors (`f bad<T>(why: string): Result<T, string> = Result::Err(why)`).
+  fn body_gives(&self, call: &TypedDatabaseIdx) -> Option<Ty> {
+    let TypedExpr::FunctionCall { def, .. } = self.ty_db.expr(call) else {
+      return None;
+    };
+    let mut def = *def;
+    if let (TypedExpr::VariableRef { .. }, Some(Refers::To(to))) =
+      (self.ty_db.expr(&def), self.refers.get(&def))
+    {
+      def = *to;
+    }
+    match self.ty_db.expr(&def) {
+      TypedExpr::FunctionDef(FunctionDef { body, .. }) => Some(self.ty_db.expr(body).ty()),
+      _ => None,
     }
   }
 

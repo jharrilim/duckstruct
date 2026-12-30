@@ -1,0 +1,49 @@
+// A value whose type isn't known, for one branch of what gives it, is taken apart as any other: reading one
+// of its fields doesn't say that it has no more. And a branch that calls what only gives errors says
+// nothing, so the type is what the other gives.
+use time::{ sleep }
+struct Input { ns: [i32] }
+let ns = match Input::decode("{\"ns\": [4, 1]}") { Result::Ok(value) => value.ns, Result::Err(_) => [] }
+
+struct Object { kind: string, data: [i32] }
+f find(n: i32): Option<Object> = if n > 2 { Option::Some(Object { kind: "blob", data: [n] }) } else { Option::None }
+f bad<T>(why: string): Result<T, string> = Result::Err(why)
+f worse<T>(n: i32): Result<T, string> = if n > 0 { bad("small") } else { bad("not above 0") }
+f late<T>(why: string): Task<Result<T, string>> { sleep(1).await; Result::Err(why) }
+
+// `x` may be anything.
+f either(n: i32, x) {
+  let object = match find(n) { Option::Some(object) => object, Option::None => x }
+  let { kind, data } = object
+  "${kind} ${data.length()}"
+}
+f chosen(n: i32, x) {
+  let object = if n > 2 { x } else { Object { kind: "own", data: [] } }
+  let same = object
+  let { kind, data } = same
+  "${kind} ${data.length()}"
+}
+f found(n: i32): Result<string, string> {
+  let object = match find(n) { Option::Some(object) => object, Option::None => bad("missing ${n}")? }
+  let { kind, data } = object
+  "${kind} ${data.length()} ${object is Object}"
+}
+f checked(n: i32): Result<Object, string> {
+  let object = match find(n) { Option::Some(object) => object, Option::None => worse(n)? }
+  Object { ...object, kind: "checked" }
+}
+f waited(n: i32): Task<Result<string, string>> {
+  let read = f(k: i32): Task<Result<Object, string>> {
+    sleep(1).await
+    let object = match find(k) { Option::Some(object) => object, Option::None => late("late ${k}").await? }
+    let { kind, data } = object
+    Object { kind, data }
+  }
+  read(n).await?.kind
+}
+for n in ns {
+  print([either(n, { kind: "given", data: [1, 2] }), chosen(n, { kind: "given", data: [1, 2] })])
+  print(found(n))
+  print(checked(n))
+  print(waited(n).await)
+}

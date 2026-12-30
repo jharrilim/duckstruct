@@ -1541,8 +1541,16 @@ impl TyCheck {
         };
         if let Some(param_idx) = learned {
           // What a call gives (`let out = x.twice()`, `x` a parameter) and isn't known yet: what's
-          // read of it, or called, isn't all that it has.
-          let value = self.ty_db.expr(&param_idx);
+          // read of it, or called, isn't all that it has. (Nor by another name, as `let { a, b } = out`
+          // has one of its own.)
+          let mut value_idx = param_idx;
+          for _ in 0..32 {
+            match (self.ty_db.expr(&value_idx), self.referent(scope, value_idx)) {
+              (TypedExpr::VariableRef { .. }, Some(def)) if def != value_idx => value_idx = def,
+              _ => break,
+            }
+          }
+          let value = self.ty_db.expr(&value_idx);
           let named = matches!(
             value,
             TypedExpr::FunctionParameter { .. }
