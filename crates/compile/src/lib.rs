@@ -48,13 +48,8 @@ fn format_parse_errors(source: &str, file_label: &str, errors: &[ParseError]) ->
 
 /// Print the warnings of a check that found no errors (to stderr, rendered like errors,
 /// with a summary line), so a compile that succeeds still shows them. Gives what it
-/// printed, to give again when the build is reused.
-pub(crate) fn print_warnings(source: &str, file_label: &str, tycheck: &TyCheck) -> String {
-  print_warnings_with(source, file_label, tycheck, Default::default())
-}
-
-/// [`print_warnings`] for a program whose warnings can point into `files`, its modules.
-fn print_warnings_with(
+/// printed, to give again when the build is reused. `files`: its modules, which they can point into.
+fn print_warnings(
   source: &str,
   file_label: &str,
   tycheck: &TyCheck,
@@ -1275,7 +1270,10 @@ impl Compiler {
       &ast,
       std_backend,
       with,
-      |imports, deps| modules::check_linked(ast.clone(), &label, imports, deps, std_backend, tests),
+      |imports, deps, on_linked| {
+        let modules = (imports, deps);
+        modules::check_linked_and_tell(ast.clone(), &label, modules, std_backend, tests, on_linked)
+      },
     )?;
     let artifacts = artifacts.take();
     let deps = Built::new(deps, self);
@@ -1339,7 +1337,7 @@ impl Compiler {
       return Err(mistakes);
     }
     let mut warnings: String = deps.iter().map(|m| m.warnings.as_str()).collect();
-    warnings.push_str(&print_warnings_with(
+    warnings.push_str(&print_warnings(
       &source,
       &label,
       &tycheck,

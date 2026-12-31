@@ -808,6 +808,20 @@ pub f read_all(b: bytes): i32 = __read(b.read_u8(0) as i32) + __width("ab") + 1.
     assert!(is_stdlib_module("math"));
   }
 
+  /// What's there without a `use` is the same on each: a program's modules are each checked by
+  /// themselves with JavaScript's, whatever the program is compiled for.
+  #[test]
+  fn each_backend_has_the_same_globals() {
+    let names = |b| {
+      let globals = globals_for_backend(b).into_iter().map(|(name, _)| name);
+      let externals = external_signatures_for_backend(b).into_iter();
+      globals
+        .chain(externals.map(|(name, ty)| format!("{name}: {ty}")))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(names(Backend::Js), names(Backend::Llvm));
+  }
+
   #[test]
   fn prelude_externals_present_for_both_backends() {
     for b in [Backend::Js, Backend::Llvm] {

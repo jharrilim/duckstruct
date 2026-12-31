@@ -355,7 +355,8 @@ impl TyCheck {
     let made: Vec<TypedDatabaseIdx> = impl_method_idxs.into_values().collect();
     if self.is_text_trait(trait_name) && is_own {
       if let [def] = made[..] {
-        self.own_texts.push((def, for_type.to_string()));
+        let module = self.owner.clone();
+        self.own_texts.push((def, for_type.to_string(), module));
       }
     }
     self.impls_made.insert((impl_key, written_at), made.clone());
@@ -369,15 +370,18 @@ impl TyCheck {
     if self.impls_making.is_empty() {
       return false;
     }
-    let mut ahead = self.impls_ahead.get(name).into_iter().flatten();
-    ahead.any(|(trait_name, m, takes)| {
+    let ahead = self.impls_ahead.get(name).into_iter().flatten();
+    let its = ahead.filter(|(trait_name, m, takes, _)| {
       if m != method || *takes == 0 {
         return false;
       }
       let defaults = self.method_defaults(trait_name, method);
       let can_be_left_out = defaults.iter().flatten().count();
       args.is_none_or(|n| n < *takes && n + 1 + can_be_left_out >= *takes)
-    })
+    });
+    let first = its.map(|(.., place)| *place).min();
+    self.note_first_place(first.into_iter());
+    first.is_some()
   }
 
   /// Whether `method` of `object`, in an impl that's being checked, may be the one that an impl of
@@ -392,8 +396,11 @@ impl TyCheck {
       return false;
     };
     let gives = |name: &str| {
-      let mut ahead = self.impls_ahead.get(name).into_iter().flatten();
-      ahead.any(|(of, m, takes)| of == trait_name && m == method && *takes > 0)
+      let ahead = self.impls_ahead.get(name).into_iter().flatten();
+      let its = ahead.filter(|(of, m, takes, _)| of == trait_name && m == method && *takes > 0);
+      let first = its.map(|(.., place)| *place).min();
+      self.note_first_place(first.into_iter());
+      first.is_some()
     };
     match self.ty_db.expr(&object) {
       // (A `self` that has no type yet is one of the innermost impl's.)

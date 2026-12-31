@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use ast::Root;
+use data_structures::FxHashSet;
 use diagnostics::{bundle_from_parse_errors, emit_human_string, HumanEmitConfig};
 use parser::parse;
 use tycheck::TyCheck;
@@ -170,6 +171,9 @@ pub struct LoadedModule {
   pub imports: hir::Imports,
   /// Its warnings, as they were given when it was loaded (empty without any).
   pub warnings: String,
+  /// Whether it's one of the program's own that hasn't been checked on its own: a check of the
+  /// program then finds out whether it has to be.
+  pub unchecked: bool,
 }
 
 /// `program` checked with `modules` (its dependencies, in the order they were loaded)
@@ -184,6 +188,20 @@ pub fn check_linked(
   backend: duckstruct_std::Backend,
   tests: hir::Tests,
 ) -> TyCheck {
+  let modules = (imports, modules);
+  check_linked_and_tell(program, label, modules, backend, tests, &|_| {})
+}
+
+/// [`check_linked`], telling `on_linked` of the program once it's linked with `modules` (which its
+/// `use`s name as the first of the two says).
+pub(crate) fn check_linked_and_tell(
+  program: Root,
+  label: &str,
+  (imports, modules): (&hir::Imports, &[LoadedModule]),
+  backend: duckstruct_std::Backend,
+  tests: hir::Tests,
+  on_linked: OnLinked,
+) -> TyCheck {
   let mut native_only = native_only_uses(&program, modules, backend);
   native_only.extend(foreign_in_javascript(&program, modules, backend));
   native_only.extend(js_in_native(&program, modules, backend));
@@ -196,7 +214,15 @@ pub fn check_linked(
       _ => None,
     })
     .collect();
-  let mut tycheck = check_linked_module(program, label, imports, modules, backend, for_js, tests);
+  let own = modules.iter().filter(|m| m.unchecked);
+  let own = own.map(|m| m.name.clone()).collect();
+  let program = Linked {
+    program,
+    imports,
+    tests,
+    on_linked,
+  };
+  let mut tycheck = check_linked_module(program, label, modules, backend, for_js, own);
   // What's known of a test's values is the point of it, rather than a mistake. (Of a benchmark's
   // it's `bench::known`.)
   tycheck.diagnostics.bundle.items.retain(|d| {
@@ -314,29 +340,36 @@ fn std_paths_without_use(program: &Root) -> (Vec<diagnostics::Diagnostic>, Vec<s
   (out, paths)
 }
 
+/// A program to link with its modules.
+struct Linked<'a> {
+  program: Root,
+  imports: &'a hir::Imports,
+  tests: hir::Tests,
+  on_linked: OnLinked<'a>,
+}
+
 /// [`check_linked`] without the check that the modules it uses can be compiled for
 /// `backend`: for a module of the program's own, which the program's check reports for.
-/// `for_js`: whether what can't be done in JavaScript is an error.
+/// `for_js`: whether what can't be done in JavaScript is an error. `looks_into`: the modules to
+/// find out whether they have mistakes ([`TyCheck::suspects`]).
 fn check_linked_module(
-  program: Root,
+  linked: Linked,
   label: &str,
-  imports: &hir::Imports,
   modules: &[LoadedModule],
   backend: duckstruct_std::Backend,
   for_js: bool,
-  tests: hir::Tests,
+  looks_into: FxHashSet<String>,
 ) -> TyCheck {
+  let Linked {
+    program,
+    imports,
+    tests,
+    on_linked,
+  } = linked;
   let files = program_files(&program, label, modules);
   let clashes = whole_use_clashes(&program);
   let (not_used, not_reached) = std_paths_without_use(&program);
-  let linked = modules
-    .iter()
-    .map(|m| hir::Module {
-      name: m.name.clone(),
-      root: m.syntax.clone(),
-      imports: m.imports.clone(),
-    })
-    .collect();
+  let linked = to_link(modules);
   // What the program can't reach of its modules isn't lowered, checked or generated. (Set
   // `DS_KEEP_UNREACHED` to keep it, to compare.)
   let keep_all = std::env::var_os("DS_KEEP_UNREACHED").is_some();
@@ -348,24 +381,8 @@ fn check_linked_module(
   if !keep_all {
     hir.keep_reached();
   }
-  let prelude = duckstruct_std::globals_for_backend(backend);
-  let mut externals = duckstruct_std::external_signatures_for_backend(backend);
-  for m in modules {
-    externals.extend(duckstruct_std::module_external_signatures(&m.name));
-  }
-  let mut tycheck = TyCheck::new(hir);
-  tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
-  tycheck.host_names = Some(duckstruct_std::browser_members);
-  tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
-  tycheck.for_js = for_js;
-  tycheck.versions_values = for_js;
-  tycheck.files = files;
-  tycheck.infer_with_modules(
-    None,
-    (!prelude.is_empty()).then_some(prelude.as_slice()),
-    (!externals.is_empty()).then_some(externals.as_slice()),
-    Some(duckstruct_std::PRIMITIVE_METHODS),
-  );
+  on_linked(&hir);
+  let mut tycheck = infer(hir, modules, files, backend, for_js, looks_into);
   // A module's own imports are its own check's to report.
   for problem in problems {
     if let Some(mut d) = link_problem_diagnostic(&problem) {
@@ -388,6 +405,47 @@ fn check_linked_module(
   for d in not_used.into_iter().chain(clashes) {
     tycheck.diagnostics.push(d);
   }
+  tycheck
+}
+
+/// `modules` as they're linked.
+fn to_link(modules: &[LoadedModule]) -> Vec<hir::Module> {
+  let linked = modules.iter().map(|m| hir::Module {
+    name: m.name.clone(),
+    root: m.syntax.clone(),
+    imports: m.imports.clone(),
+  });
+  linked.collect()
+}
+
+/// `hir`, a program linked with `modules`, checked (see [`check_linked_module`]).
+fn infer(
+  hir: hir::Database,
+  modules: &[LoadedModule],
+  files: tycheck::places::Files,
+  backend: duckstruct_std::Backend,
+  for_js: bool,
+  looks_into: FxHashSet<String>,
+) -> TyCheck {
+  let prelude = duckstruct_std::globals_for_backend(backend);
+  let mut externals = duckstruct_std::external_signatures_for_backend(backend);
+  for m in modules {
+    externals.extend(duckstruct_std::module_external_signatures(&m.name));
+  }
+  let mut tycheck = TyCheck::new(hir);
+  tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+  tycheck.host_names = Some(duckstruct_std::browser_members);
+  tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
+  tycheck.for_js = for_js;
+  tycheck.versions_values = for_js;
+  tycheck.files = files;
+  tycheck.looks_into = looks_into;
+  tycheck.infer_with_modules(
+    None,
+    (!prelude.is_empty()).then_some(prelude.as_slice()),
+    (!externals.is_empty()).then_some(externals.as_slice()),
+    Some(duckstruct_std::PRIMITIVE_METHODS),
+  );
   tycheck
 }
 
@@ -953,6 +1011,7 @@ pub fn load_modules(
     let (tycheck, warnings) = check.run(dep, rest)?;
     let dep = &mut modules[check.module];
     dep.tycheck = Some(tycheck);
+    eprint!("{warnings}");
     dep.warnings = warnings;
   }
   match failed {
@@ -961,19 +1020,23 @@ pub fn load_modules(
   }
 }
 
-/// [`load_modules`], and what `check` makes of the modules: called while they're each checked
-/// on their own, on other threads, as that takes as long as checking the program does. It's
-/// given modules with mistakes too, when what it makes of them is dropped: the first
+/// Told of the program once it's linked with its modules, before it's checked.
+pub(crate) type OnLinked<'a> = &'a dyn Fn(&hir::Database);
+
+/// [`load_modules`], and the program checked with them by `check`, which finds out which of the
+/// modules may have mistakes too: only those are then checked on their own, on several threads. It's
+/// given modules with mistakes, when what it makes of them is dropped: the first
 /// module with any, in the order they're loaded, is the error. The modules have their
 /// warnings, but not what their own checks worked out ([`LoadedModule::tycheck`]).
-pub fn load_modules_and_check<T>(
+/// (See docs/design/modules-at-once.md.)
+pub(crate) fn load_modules_and_check(
   entry_path: &Path,
   project_root: Option<&Path>,
   entry: &Root,
   backend: duckstruct_std::Backend,
   with: With,
-  check: impl FnOnce(&hir::Imports, &[LoadedModule]) -> T,
-) -> Result<(Vec<LoadedModule>, T), LoadError> {
+  check: impl FnOnce(&hir::Imports, &[LoadedModule], OnLinked) -> TyCheck,
+) -> Result<(Vec<LoadedModule>, TyCheck), LoadError> {
   // As many as there are processors: this thread checks the program. (One, or a place
   // without threads, leaves everything to this one.)
   let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -981,48 +1044,197 @@ pub fn load_modules_and_check<T>(
   check_loaded(loaded, processors - 1, check)
 }
 
-fn check_loaded<T>(
-  loaded: Loaded,
+fn check_loaded(
+  mut loaded: Loaded,
   helpers: usize,
-  check: impl FnOnce(&hir::Imports, &[LoadedModule]) -> T,
-) -> Result<(Vec<LoadedModule>, T), LoadError> {
+  check: impl FnOnce(&hir::Imports, &[LoadedModule], OnLinked) -> TyCheck,
+) -> Result<(Vec<LoadedModule>, TyCheck), LoadError> {
+  for check in &loaded.own_checks {
+    loaded.modules[check.module].unchecked = true;
+  }
+  let shared = SharedModules::new(&loaded.own_checks, &loaded.modules);
+  let (checked, suspects) = check_for_suspects(&loaded, &shared, helpers, check);
   let Loaded {
-    imports,
     mut modules,
-    own_checks,
+    mut own_checks,
     failed,
+    ..
   } = loaded;
-  let checks = OwnChecks::new(own_checks, &modules);
-  let checked = std::thread::scope(|threads| {
-    // There's a program to check only if everything it uses could be loaded.
-    let mut waiting = helpers.min(checks.all.len());
-    if failed.is_some() {
-      waiting = waiting.saturating_sub(1);
+
+  let is_suspect = |check: &OwnCheck| suspects.contains(&modules[check.module].name);
+  // `DS_CHECK_MODULES` checks each of them anyway, to compare.
+  let all = std::env::var_os("DS_CHECK_MODULES").is_some();
+  own_checks.retain(|check| all || is_suspect(check));
+  let missed: Vec<bool> = own_checks.iter().map(|check| !is_suspect(check)).collect();
+  let checks = OwnChecks::new(own_checks);
+  std::thread::scope(|threads| {
+    for _ in 0..helpers.min(checks.all.len().saturating_sub(1)) {
+      // (One that can't be started is done without: this one does what's left.)
+      let _ = helper(threads, || checks.work(&shared));
     }
-    for _ in 0..waiting {
-      // Types are nested as deep on any thread, so its stack is a main thread's. (One that can't
-      // be started is done without: this one does what's left.)
-      let _ = std::thread::Builder::new()
-        .stack_size(8 << 20)
-        .spawn_scoped(threads, || checks.work());
-    }
-    if waiting == 0 {
-      checks.work();
-    }
-    let checked = (failed.is_none() && !checks.has_failed()).then(|| check(&imports, &modules));
-    checks.work();
-    checked
+    checks.work(&shared);
   });
-  let warnings = checks.done()?;
-  for (module, warnings) in warnings {
+  let results = checks.done();
+  for ((module, result), missed) in results.iter().zip(missed) {
+    let found = result.as_ref().map_or_else(|e| &e.message, |w| w);
+    assert!(
+      !missed || found.is_empty(),
+      "the check of the program missed what's wrong in `{}`:\n{found}",
+      modules[*module].name
+    );
+  }
+  // (Those of the modules before one with mistakes are given too, and in this order.)
+  for (module, warnings) in results {
+    let warnings = warnings?;
+    eprint!("{warnings}");
     modules[module].warnings = warnings;
   }
   match (failed, checked) {
     (Some(e), _) => Err(e),
     (None, Some(checked)) => Ok((modules, checked)),
-    // (Only a module's failure leaves the program unchecked, which `done` gave.)
-    (None, None) => unreachable!("nothing failed"),
+    (None, None) => unreachable!("the program is checked unless something failed"),
   }
+}
+
+/// What `check` makes of the program that `loaded` is for, if everything it uses could be loaded, and
+/// the names of its own modules that may have mistakes or warnings: the others have none.
+fn check_for_suspects(
+  loaded: &Loaded,
+  shared: &SharedModules,
+  helpers: usize,
+  check: impl FnOnce(&hir::Imports, &[LoadedModule], OnLinked) -> TyCheck,
+) -> (Option<TyCheck>, FxHashSet<String>) {
+  let Loaded {
+    imports,
+    modules,
+    own_checks,
+    failed,
+  } = loaded;
+  let (checked, mut suspects) = std::thread::scope(|threads| {
+    // What the program doesn't reach of its modules is known once it's linked, and is checked while it
+    // is. (Where no thread can be started, it's done after.)
+    let (tell, told) = std::sync::mpsc::channel::<hir::Unreached>();
+    let rest = (helpers > 0 && !own_checks.is_empty()).then(|| {
+      helper(threads, move || {
+        let unreached = told.recv().ok()?;
+        Some(unreached_suspects(own_checks, shared, &unreached))
+      })
+    });
+    let rest = rest.and_then(Result::ok);
+    let checked = failed.is_none().then(|| {
+      check(imports, modules, &|linked| {
+        // (Nobody's waiting for it if this is to do it.)
+        let _ = tell.send(unreached_in(own_checks, modules, Some(linked)));
+      })
+    });
+    if checked.is_none() {
+      let _ = tell.send(unreached_in(own_checks, modules, None));
+    }
+    drop(tell);
+    let suspects = match rest.map(|rest| rest.join().expect("a check that ends")) {
+      Some(Some(suspects)) => suspects,
+      _ => {
+        let linked = checked.as_ref().map(|checked| &*checked.hir_db);
+        let unreached = unreached_in(own_checks, modules, linked);
+        unreached_suspects(own_checks, shared, &unreached)
+      }
+    };
+    (checked, suspects)
+  });
+  if let Some(checked) = &checked {
+    suspects.extend(checked_suspects(own_checks, modules, checked));
+  }
+  for check in own_checks {
+    let module = &modules[check.module];
+    if check.has_wrong_library()
+      || !whole_use_clashes(&module.syntax).is_empty()
+      || !std_paths_without_use(&module.syntax).0.is_empty()
+    {
+      suspects.insert(module.name.clone());
+    }
+  }
+  (checked, suspects)
+}
+
+/// Starts a thread that does `work`. Types are nested as deep on any thread, so its stack is a main
+/// thread's.
+fn helper<'scope, T: Send + 'scope>(
+  threads: &'scope std::thread::Scope<'scope, '_>,
+  work: impl FnOnce() -> T + Send + 'scope,
+) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, T>> {
+  std::thread::Builder::new()
+    .stack_size(8 << 20)
+    .spawn_scoped(threads, work)
+}
+
+/// The statements of the modules of `own_checks` that a check of the program, `linked` with them,
+/// leaves out: all of them where there's no program.
+fn unreached_in(
+  own_checks: &[OwnCheck],
+  modules: &[LoadedModule],
+  linked: Option<&hir::Database>,
+) -> hir::Unreached {
+  let mut unreached = hir::Unreached::default();
+  for module in own_checks.iter().map(|check| &modules[check.module]) {
+    let its = match linked {
+      Some(linked) => linked.unreached().get(&module.name).cloned(),
+      None => Some((0..module.syntax.stmts().count()).collect()),
+    };
+    if let Some(its) = its.filter(|its| !its.is_empty()) {
+      unreached.insert(module.name.clone(), its);
+    }
+  }
+  unreached
+}
+
+/// The names of the modules of `own_checks` that may have mistakes, or warnings, in their statements
+/// `unreached`.
+fn unreached_suspects(
+  own_checks: &[OwnCheck],
+  shared: &SharedModules,
+  unreached: &hir::Unreached,
+) -> FxHashSet<String> {
+  if unreached.is_empty() {
+    return FxHashSet::default();
+  }
+  let modules = shared.here(0..shared.0.len());
+  let (mut hir, _) = hir::link_unreached(to_link(&modules), unreached);
+  hir.keep_reached();
+  let own = own_checks.iter().map(|c| modules[c.module].name.clone());
+  let files = tycheck::places::Files::default();
+  let checked = infer(hir, &modules, files, OWN_BACKEND, false, own.collect());
+  checked_suspects(own_checks, &modules, &checked)
+}
+
+/// The names of the modules of `own_checks` that `checked`, a check they were linked in, found may have
+/// mistakes or warnings.
+fn checked_suspects(
+  own_checks: &[OwnCheck],
+  modules: &[LoadedModule],
+  checked: &TyCheck,
+) -> FxHashSet<String> {
+  let built_ins = built_ins(modules);
+  let suspects = own_checks.iter().filter_map(|check| {
+    let name = &modules[check.module].name;
+    // (One that's loaded after a module isn't there for the module by itself.)
+    let is_later = |built_in: &str| built_ins.get(built_in).is_some_and(|at| *at > check.module);
+    let is_suspect =
+      checked.suspects.contains(name) || checked.hir_db.unresolved(name).any(is_later);
+    is_suspect.then(|| name.clone())
+  });
+  suspects.collect()
+}
+
+/// The built-ins that the standard library's modules among `modules` have for themselves, each with
+/// which of them has it.
+fn built_ins(modules: &[LoadedModule]) -> HashMap<String, usize> {
+  let mut all = HashMap::new();
+  for (at, module) in modules.iter().enumerate() {
+    for (name, _) in duckstruct_std::module_external_signatures(&module.name) {
+      all.entry(name).or_insert(at);
+    }
+  }
+  all
 }
 
 /// The files that a project builds to: each one's path in the folder it's built to, and what's in it.
@@ -1115,6 +1327,10 @@ fn parse_modules(
   }
 }
 
+/// What a module is checked for by itself, whatever the program is compiled for: that's for the
+/// program's check to say something about.
+const OWN_BACKEND: duckstruct_std::Backend = duckstruct_std::Backend::Js;
+
 /// The check of one of the program's own modules by itself (linked with the modules loaded
 /// before it, which include those it uses), for its own mistakes: reported once, there.
 struct OwnCheck {
@@ -1130,8 +1346,13 @@ struct OwnCheck {
 }
 
 impl OwnCheck {
-  /// Checks `module`, given those loaded before it: what that worked out, and its warnings as
-  /// they're shown, or its mistakes.
+  /// Whether something's wrong with the C libraries it names.
+  fn has_wrong_library(&self) -> bool {
+    !matches!(&self.unknown_libraries, Ok(unknown) if unknown.is_empty())
+  }
+
+  /// Checks `module`, given those loaded before it: what that worked out, and its warnings, for
+  /// whoever asks to print, or its mistakes.
   fn run(
     &self,
     module: &LoadedModule,
@@ -1144,15 +1365,14 @@ impl OwnCheck {
     let (path, source) = (&module.file.path, &module.file.source);
     let unknown = self.unknown_libraries.as_ref();
     let unknown = unknown.map_err(|e| failed(e.clone()))?;
-    let mut tycheck = check_linked_module(
-      module.syntax.clone(),
-      path,
-      &module.imports,
-      before,
-      duckstruct_std::Backend::Js,
-      false,
-      hir::Tests::LeftOut,
-    );
+    let program = Linked {
+      program: module.syntax.clone(),
+      imports: &module.imports,
+      tests: hir::Tests::LeftOut,
+      on_linked: &|_| {},
+    };
+    let looks_into = FxHashSet::default();
+    let mut tycheck = check_linked_module(program, path, before, OWN_BACKEND, false, looks_into);
     for d in unknown {
       tycheck.diagnostics.push(d.clone());
     }
@@ -1165,7 +1385,7 @@ impl OwnCheck {
     }
     let warnings = match self.quiet {
       true => String::new(),
-      false => crate::print_warnings(source, path, &tycheck),
+      false => crate::rendered_warnings(source, path, &tycheck, Default::default()),
     };
     Ok((tycheck, warnings))
   }
@@ -1174,9 +1394,6 @@ impl OwnCheck {
 /// [`OwnCheck`]s for several threads to do between them.
 struct OwnChecks {
   all: Vec<OwnCheck>,
-  /// What they need of the modules, up to the last to check. A syntax tree is one thread's, but
-  /// what it's made from is shared: each thread makes trees of its own.
-  modules: Vec<SharedModule>,
   /// The next to do.
   next: AtomicUsize,
   /// Whether one was found with mistakes. Those that aren't started yet then come after it, and
@@ -1186,6 +1403,10 @@ struct OwnChecks {
   results: Mutex<Vec<Option<Result<String, LoadError>>>>,
 }
 
+/// What checks need of the modules, up to the last to check. A syntax tree is one thread's, but
+/// what it's made from is shared: each thread makes trees of its own.
+struct SharedModules(Vec<SharedModule>);
+
 struct SharedModule {
   name: String,
   file: diagnostics::SourceFile,
@@ -1193,17 +1414,39 @@ struct SharedModule {
   imports: hir::Imports,
 }
 
-impl OwnChecks {
-  fn new(all: Vec<OwnCheck>, modules: &[LoadedModule]) -> Self {
-    let needed = all.last().map_or(0, |last| last.module + 1);
-    let shared = |m: &LoadedModule| SharedModule {
+impl SharedModules {
+  fn new(own_checks: &[OwnCheck], modules: &[LoadedModule]) -> Self {
+    let needed = own_checks.last().map_or(0, |last| last.module + 1);
+    let shared = modules[..needed].iter().map(|m| SharedModule {
       name: m.name.clone(),
       file: m.file.clone(),
       syntax: m.syntax.syntax().green().into_owned(),
       imports: m.imports.clone(),
-    };
+    });
+    Self(shared.collect())
+  }
+
+  /// Those `at`, for this thread.
+  fn here(&self, at: std::ops::Range<usize>) -> Vec<LoadedModule> {
+    let here = self.0[at].iter().map(|m| {
+      let syntax = syntax::SyntaxNode::new_root(m.syntax.clone());
+      LoadedModule {
+        name: m.name.clone(),
+        tycheck: None,
+        file: m.file.clone(),
+        syntax: Root::cast(syntax).expect("a file's syntax"),
+        imports: m.imports.clone(),
+        warnings: String::new(),
+        unchecked: false,
+      }
+    });
+    here.collect()
+  }
+}
+
+impl OwnChecks {
+  fn new(all: Vec<OwnCheck>) -> Self {
     Self {
-      modules: modules[..needed].iter().map(shared).collect(),
       next: AtomicUsize::new(0),
       failed: AtomicBool::new(false),
       results: Mutex::new(all.iter().map(|_| None).collect()),
@@ -1216,7 +1459,7 @@ impl OwnChecks {
   }
 
   /// Does those that are left, one after another, until there are none.
-  fn work(&self) {
+  fn work(&self, shared: &SharedModules) {
     let mut modules: Vec<LoadedModule> = Vec::new();
     // (Not asked again once one is taken: it can come before the one that failed.)
     while !self.has_failed() {
@@ -1225,17 +1468,7 @@ impl OwnChecks {
         return;
       };
       // They're in the order the modules were loaded, so there are only more to make.
-      for m in &self.modules[modules.len()..=check.module] {
-        let syntax = syntax::SyntaxNode::new_root(m.syntax.clone());
-        modules.push(LoadedModule {
-          name: m.name.clone(),
-          tycheck: None,
-          file: m.file.clone(),
-          syntax: Root::cast(syntax).expect("a file's syntax"),
-          imports: m.imports.clone(),
-          warnings: String::new(),
-        });
-      }
+      modules.extend(shared.here(modules.len()..check.module + 1));
       let (module, before) = modules.split_last().expect("the module itself");
       let result = check.run(module, before).map(|(_, warnings)| warnings);
       if result.is_err() {
@@ -1246,17 +1479,15 @@ impl OwnChecks {
     }
   }
 
-  /// Each module's warnings, once they're all done, or the mistakes of the first with any.
-  fn done(self) -> Result<Vec<(usize, String)>, LoadError> {
+  /// Each module's warnings, or its mistakes, once they're all done: up to the first with mistakes.
+  fn done(self) -> Vec<(usize, Result<String, LoadError>)> {
     let results = self.results.into_inner();
     let results = results.unwrap_or_else(PoisonError::into_inner);
     // (Those that weren't done come after one with mistakes.)
-    let done = self
-      .all
-      .iter()
-      .zip(results)
-      .map_while(|(check, result)| Some(result?.map(|warnings| (check.module, warnings))));
-    done.collect()
+    let done = self.all.iter().zip(results);
+    done
+      .map_while(|(check, result)| Some((check.module, result?)))
+      .collect()
   }
 }
 
@@ -1281,14 +1512,14 @@ pub(crate) fn check_file_with(
   with: With,
 ) -> Result<(TyCheck, diagnostics::SourceFiles), LoadError> {
   let label = file_path.to_string_lossy();
-  let check = |imports: &hir::Imports, modules: &[LoadedModule]| {
-    check_linked(
+  let check = |imports: &hir::Imports, modules: &[LoadedModule], on_linked: OnLinked| {
+    check_linked_and_tell(
       root.clone(),
       &label,
-      imports,
-      modules,
+      (imports, modules),
       backend,
       hir::Tests::Checked,
+      on_linked,
     )
   };
   let (modules, mut tycheck) =
@@ -1390,6 +1621,7 @@ impl Loader<'_> {
         name: stdlib_module.name.clone(),
         tycheck: None,
         warnings: String::new(),
+        unchecked: false,
       });
       self
         .names
@@ -1470,6 +1702,7 @@ impl Loader<'_> {
       syntax: dep_ast,
       imports,
       warnings: String::new(),
+      unchecked: false,
       file: diagnostics::SourceFile {
         path: dep_path.to_string_lossy().into_owned(),
         source: dep_source,
@@ -1509,6 +1742,7 @@ impl Loader<'_> {
       syntax,
       imports,
       warnings: String::new(),
+      unchecked: false,
       file: diagnostics::SourceFile {
         path: format!("artifact::{mod_name}"),
         source,
@@ -3474,8 +3708,8 @@ mod own_check_tests {
   const WARNED: &str = "pub f sure(x: number): number = match 1 { 1 => x, _ => 2 }\n";
 
   /// What `main` with `modules` beside it comes to: the warnings of each, or the module that's
-  /// blamed and what's said. It's the same however many threads there are to check them, and
-  /// one after another; and the program isn't checked ahead when no other thread does.
+  /// blamed and what's said. It's the same however many threads there are to check them, and when each
+  /// is checked by itself, one after another.
   fn outcome(main: &str, modules: &[(&str, &str)]) -> Result<Vec<String>, (String, String)> {
     let dir = tempfile::tempdir().expect("temp dir");
     for (name, source) in modules {
@@ -3493,19 +3727,18 @@ mod own_check_tests {
     for helpers in [0, 1, 2, 5] {
       let checked = Cell::new(false);
       let loaded = parse_modules(&entry, None, &root, backend, With::default());
-      let result = check_loaded(loaded, helpers, |imports, modules| {
+      let is_loaded = loaded.failed.is_none();
+      let result = check_loaded(loaded, helpers, |imports, modules, on_linked| {
         checked.set(true);
-        let tests = hir::Tests::LeftOut;
-        check_linked(root.clone(), "main.ds", imports, modules, backend, tests)
+        let (tests, modules) = (hir::Tests::LeftOut, (imports, modules));
+        check_linked_and_tell(root.clone(), "main.ds", modules, backend, tests, on_linked)
       });
       assert_eq!(
         shown(result.map(|(modules, _)| modules)),
         expected,
         "{helpers} helpers"
       );
-      if helpers == 0 || expected.is_ok() {
-        assert_eq!(checked.get(), expected.is_ok(), "{helpers} helpers");
-      }
+      assert_eq!(checked.get(), is_loaded, "{helpers} helpers");
     }
     expected
   }
@@ -3563,5 +3796,153 @@ mod own_check_tests {
       .map(|(name, w)| w.contains(&format!("{name}.ds")))
       .collect();
     assert_eq!(named, [false, true, true, false], "{warnings:?}");
+  }
+
+  /// The modules that a check of `main` says may have mistakes, where they're all the program's own.
+  fn suspects(main: &str, modules: &[(&str, &str)]) -> Vec<String> {
+    let dir = tempfile::tempdir().expect("temp dir");
+    for (name, source) in modules {
+      fs::write(dir.path().join(format!("{name}.ds")), source).expect("write a module");
+    }
+    let root = Root::cast(parse(main).syntax()).expect("a program");
+    let backend = duckstruct_std::Backend::Llvm;
+    let entry = dir.path().join("main.ds");
+    let mut loaded = parse_modules(&entry, None, &root, backend, With::default());
+    for check in &loaded.own_checks {
+      loaded.modules[check.module].unchecked = true;
+    }
+    let shared = SharedModules::new(&loaded.own_checks, &loaded.modules);
+    let (_, suspects) = check_for_suspects(&loaded, &shared, 1, |imports, modules, on_linked| {
+      let (tests, modules) = (hir::Tests::LeftOut, (imports, modules));
+      check_linked_and_tell(root.clone(), "main.ds", modules, backend, tests, on_linked)
+    });
+    let mut suspects: Vec<String> = suspects.into_iter().collect();
+    suspects.sort();
+    suspects
+  }
+
+  /// What only a module by itself would be told of: something in the program, or in a module that's
+  /// loaded after it, makes it fine there.
+  #[test]
+  fn mistakes_that_the_rest_of_the_program_hides_are_found() {
+    const POINT: &str = "pub struct Point { x: number }\n";
+    for (a, b, main) in [
+      // The program has a function of that name, a type, or a variant.
+      ("pub f go(): number = other(1)\n", FINE, "f other(x) = x\nprint(a::go())\n"),
+      ("pub f go(x: Other): number = 1\n", FINE, "struct Other { n: number }\nprint(1)\n"),
+      ("pub f go() = Other::One\n", FINE, "enum Other { One }\nprint(1)\n"),
+      // Its part of the prelude comes with a module that's used later.
+      ("pub f go(e: NetError) = e.message()\n", "use net\npub f b() = 1\n", "print(1)\n"),
+      ("pub f go(p: Ptr<i32>) = p\n", "extern \"C\" { f abs(n: i32): i32 }\npub f b() = abs(1)\n", "print(1)\n"),
+      // As does a built-in.
+      ("pub f go() = __io_read(1, 2)\n", "use file\npub f b() = 1\n", "print(1)\n"),
+      // What makes its type text, or gives it an operator.
+      (&format!("{POINT}pub f go(p: Point) = \"${{p}}\"\n"), "use a::{ Point }\nimpl ToString for Point { f to_string(self) = \"p\" }\npub f b() = 1\n", "print(1)\n"),
+      (&format!("{POINT}pub f go(p: Point) = p + p\n"), "use a::{ Point }\nimpl Add for Point { f add(self, other) = 1 }\npub f b() = 1\n", "print(1)\n"),
+      (&format!("{POINT}pub f go(p: Point) = p + p\nprint(go(Point {{ x: 1 }}))\n"), FINE, "use a::{ Point }\nimpl Add for Point { f add(self, other) = 1 }\nprint(1)\n"),
+      ("pub f go(xs, n: number) = (xs * n).length()\n", "struct V { x: number }\nimpl Mul for V { f mul(self, other) = [1] }\npub f b() = 1\n", "print(1)\n"),
+      // A function of its type, and a method that one of an impl calls.
+      (&format!("{POINT}pub f go() = Point::of(1)\n"), "use a::{ Point }\nimpl Point {{ f of(x) = x }}\npub f b() = 1\n", "print(1)\n"),
+      (&format!("{POINT}pub trait Area {{ f area(self): number }}\nimpl Area for Point {{ f area(self) = self.wide() }}\n"), "use a::{ Point }\npub trait Wide { f wide(self): number }\nimpl Wide for Point { f wide(self) = 1 }\n", "print(1)\n"),
+    ] {
+      let main = format!("use a\nuse b\n{main}");
+      let (module, message) = outcome(&main, &[("a", a), ("b", b)]).expect_err(a);
+      assert_eq!(module, "a", "{message}");
+    }
+  }
+
+  /// Mistakes of every kind, in what the program runs and in what it doesn't.
+  #[test]
+  fn every_kind_of_mistake_is_found() {
+    for mistake in [
+      "f x() = \"a\" * 2",
+      "f x(): number = \"a\"",
+      "f x() = \"\\q\"",
+      "f x() = b\"\\xz\"",
+      "f x() = 300u8",
+      "f x() { use json\n1 }",
+      "f x() = re\"(\"",
+      "f x() { struct A { n: number }\nstruct A { n: number }\n1 }",
+      "f x() = json::parse(\"1\")",
+      "f x() = fine::nothing()",
+      "f x() = Held::decode(\"1\")\nstruct Held { f: f(number): number }\nuse json",
+      "use fine::{ nothing }",
+      "use fine::{ hidden }",
+      "struct A { n: number, n: string }",
+      "struct A { a: A }",
+      "struct A { n: Nothing }",
+      "trait A { f a(self): Nothing }",
+      "trait A { f a(self): number }\nstruct B { n: number }\nimpl A for B {}",
+      "struct B { n: number }\nimpl Nothing for B { f a(self) = 1 }",
+      "struct B { n: number }\nimpl ToString for B { f to_string(self) = self.n }",
+      "impl ToString for Nothing { f to_string(self) = \"\" }",
+      "let x: string = 1",
+      "f x() = fine::double(\"a\")",
+      "extern \"js\" { type Node { name: Nothing } }",
+      "f x(a: number = \"a\") = a",
+      // And warnings.
+      "f x(n: number) = match n { _ => 1, 2 => 2 }",
+      "f x() = unsafe { 1 }",
+      "Result::Err(1)",
+      "f x() { Result::Err(1)\n2 }",
+      // One the prelude's of that name seems to have told of.
+      "struct Result { n: number }\nf x() = Result::Err(1)",
+    ] {
+      let fine = "pub f double(x: number) = x * 2\nf hidden() = 1\n";
+      let own = format!("use fine\n{mistake}\npub f go() = 1\n");
+      let modules = [("fine", fine), ("own", own.as_str())];
+      let found = outcome("use fine\nuse own\nprint(own::go())\n", &modules);
+      let is_found = match &found {
+        Ok(warnings) => warnings[1].contains("own.ds"),
+        Err((module, _)) => module == "own",
+      };
+      assert!(is_found, "{mistake}: {found:?}");
+    }
+  }
+
+  /// A module with nothing wrong isn't checked by itself, whatever the rest of the program has.
+  #[test]
+  fn fine_modules_arent_suspects() {
+    let a = "use net\npub struct Point { x: number, name: string }
+pub f number(x: number): number = x
+pub f save(p: Point, print: number) { let other = p.x; other + print }
+impl Point { f save(self) = self.x\nf of(x) = Point { x: number(x), name: \"\" } }
+f unused(e: NetError) = e.message()
+impl ToString for Point { f to_string(self) = \"${self.x}\" }
+f shown(p: Point) = \"${p}\"
+let __unused = re\"a+\"
+";
+    let b = "use a::{ Point }\nuse file\npub f second(p: Point): string = \"${p} ${a_of(p)}\"
+f a_of(p: Point) = p.save()
+f never(path: string): Task<Result<string, FileError>> = file::read(path)
+";
+    let main = "use a::{ Point }\nuse b\nstruct Shape { p: Point }
+f string(p) = b::second(p)\nf save(x) = x\nlet other = 1\nf p(x) = x\nprint(string(Point::of(1)))
+";
+    assert_eq!(suspects(main, &[("a", a), ("b", b)]), Vec::<String>::new());
+    assert_eq!(suspects("use a\nprint(1)\n", &[("a", MISTAKEN)]), ["a"]);
+    // (One that uses it is told of what's wrong in what it calls.)
+    let calls = "use a::{ wrong }\npub f go() = wrong()\n";
+    let modules = [("a", MISTAKEN), ("b", calls), ("c", FINE)];
+    assert_eq!(
+      suspects("use a\nuse b\nuse c\nprint(1)\n", &modules),
+      ["a", "b"]
+    );
+  }
+
+  /// What's wrong in a module isn't said to be somewhere in the program.
+  #[test]
+  fn a_modules_warnings_arent_the_programs() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let warned = "Result::Err(1)\npub f sure() = unsafe { 1 }\n";
+    fs::write(dir.path().join("a.ds"), warned).expect("write a module");
+    let main =
+      "use a::{ sure }\nlet words = \"that are as long as what's in the module\"\nprint(sure())\n";
+    let root = Root::cast(parse(main).syntax()).expect("a program");
+    let entry = dir.path().join("main.ds");
+    let backend = duckstruct_std::Backend::Js;
+    let (checked, _) = check_file(root, &entry, None, backend).expect("nothing's wrong");
+    let found = checked.diagnostics.items();
+    assert!(found.is_empty(), "{found:?}");
   }
 }

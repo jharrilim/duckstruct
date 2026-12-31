@@ -357,7 +357,8 @@ Of the 7.7 billion instructions that `ds check` takes:
 
 ### Design
 
-1. **Check the modules on other threads, while the program is checked.** A module's own check needs only syntax and names, and
+1. **Check the modules on other threads, while the program is checked.** (Now only those that the program's check has found
+   something wrong with, after it: [modules-at-once.md](modules-at-once.md).) A module's own check needs only syntax and names, and
    gives only text: its warnings, or its mistakes. A syntax tree's green nodes can be shared between threads, and each thread
    makes its own tree from them. Loading only parses, then, and remembers what to check.
    - What's reported stays as it is: the first module with mistakes, in the order they're loaded, and nothing of the program
@@ -396,7 +397,8 @@ the 338 that were compared the same JavaScript.
 
 ### Not worth it
 
-- **Remembering which modules had no mistakes**, in the cache. With 4 processors there's nothing left to gain, as the last row shows. It
+- **Remembering which modules had no mistakes**, in the cache. (For a program of a few modules. With 189, their checks were most of a
+  build. They're hardly any of it since [modules-at-once.md](modules-at-once.md).) With 4 processors there's nothing left to gain, as the last row shows. It
   would gain up to half a second with one or two. But its key has to have all that a check depends on: the module's
   text, that of every module under it, the libraries in the manifest, and `ds` itself. It can be added later.
 - **Another allocator.** A quarter of the instructions are `malloc` and `free`, but `mimalloc` made the build only 4% quicker with 4

@@ -31,6 +31,7 @@ mod patterns;
 mod primitives;
 mod ranges;
 mod repeats;
+mod suspects;
 mod tasks;
 mod traits;
 mod tries;
@@ -144,6 +145,15 @@ pub struct TyCheck {
   entry_call: Option<syntax::TextRange>,
   /// The calls made in modules' code since then.
   module_calls: CallPath,
+  /// The linked modules whose own mistakes are looked for, by name (see `suspects.rs`). Set by the
+  /// compiler: those that nothing else checks.
+  pub looks_into: FxHashSet<String>,
+  /// Those that may have some.
+  pub suspects: FxHashSet<String>,
+  /// The one of them whose own statement is being checked.
+  owner: Option<Rc<str>>,
+  /// The place of the last file that what's been checked since that began goes by.
+  last_place: std::cell::Cell<usize>,
   #[allow(unused)]
   pub diagnostics: Diagnostics,
   /// What the checked file's names are, for an editor to show (see `names.rs`).
@@ -172,24 +182,26 @@ pub struct TyCheck {
   /// it has any).
   impls_made: FxHashMap<ImplAt, Vec<TypedDatabaseIdx>>,
   /// The operators' traits that types of the program's implement, wherever they do, and those types
-  /// (see `operators.rs`).
-  operator_impls: FxHashSet<(String, String)>,
+  /// (see `operators.rs`), each with the place of the first file that has such an impl.
+  operator_impls: FxHashMap<(String, String), usize>,
   /// The program's types that say how they're written, by implementing `ToString` (see
-  /// `interpolation.rs`).
-  text_impls: FxHashSet<String>,
-  /// The `to_string` of each, and the type it's for: checked once everything's defined.
-  own_texts: Vec<(TypedDatabaseIdx, String)>,
+  /// `interpolation.rs`), each with the place of the first file that has it do so.
+  text_impls: FxHashMap<String, usize>,
+  /// The `to_string` of each, the type it's for, and the module it's in: checked once everything's
+  /// defined.
+  own_texts: Vec<(TypedDatabaseIdx, String, Option<Rc<str>>)>,
   /// The impls being checked (see `ImplMaking`).
   impls_making: Vec<ImplMaking>,
   /// The methods of those impls whose own bodies are being checked, innermost last.
   methods_checked: Vec<MethodChecked>,
   /// The methods that impls anywhere in the program give each type (and each variant of an enum): the
-  /// trait, the method, and how many parameters it has. A method may call one of an impl that's
-  /// further down.
-  impls_ahead: FxHashMap<String, Vec<(String, String, usize)>>,
+  /// trait, the method, how many parameters it has, and the place of the file it's in. A method may call
+  /// one of an impl that's further down.
+  impls_ahead: FxHashMap<String, Vec<(String, String, usize, usize)>>,
   /// Each type's `impl T { .. }` blocks, in order. What one has without a `self` (`T::make`) is a function,
   /// checked ahead of the block's methods, which it may call as they may each other.
-  own_impls: FxHashMap<String, Vec<ImplMaking>>,
+  /// Each with the place of the file it's in.
+  own_impls: FxHashMap<String, Vec<(ImplMaking, usize)>>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
@@ -448,34 +460,38 @@ impl TyCheck {
       let top_level = hir_db.defs_iter().into_iter().map(|(_, stmt)| stmt);
       top_level.chain(hir_db.block_stmts())
     };
+    // (One with no methods is a mistake, told of where it is.)
+    let place = |methods: &[hir::stmt::ImplMethod]| {
+      let first = methods.first();
+      first.map_or(usize::MAX, |m| hir_db.place_of(m.value))
+    };
     let to_string = hir_db.prelude_name(interpolation::TO_STRING);
-    let text_impls: FxHashSet<String> = stmts()
-      .filter_map(|stmt| match stmt {
-        Stmt::ImplDef {
-          trait_name,
-          for_type,
-          ..
-        } if trait_name == to_string && !interpolation::WITH_TEXT.contains(&for_type.as_str()) => {
-          Some(for_type.clone())
-        }
-        _ => None,
-      })
-      .collect();
-    let operator_impls: FxHashSet<(String, String)> = stmts()
-      .filter_map(|stmt| match stmt {
-        Stmt::ImplDef {
-          trait_name,
-          for_type,
-          ..
-        } if operators.contains(&trait_name.as_str()) => {
-          Some((trait_name.clone(), for_type.clone()))
-        }
-        _ => None,
-      })
-      .collect();
+    let mut text_impls: FxHashMap<String, usize> = FxHashMap::default();
+    let mut operator_impls: FxHashMap<(String, String), usize> = FxHashMap::default();
+    for stmt in stmts() {
+      let Stmt::ImplDef {
+        trait_name,
+        for_type,
+        methods,
+      } = stmt
+      else {
+        continue;
+      };
+      let at = place(methods);
+      if trait_name == to_string && !interpolation::WITH_TEXT.contains(&for_type.as_str()) {
+        let first = text_impls.entry(for_type.clone()).or_insert(at);
+        *first = at.min(*first);
+      }
+      if operators.contains(&trait_name.as_str()) {
+        let of = (trait_name.clone(), for_type.clone());
+        let first = operator_impls.entry(of).or_insert(at);
+        *first = at.min(*first);
+      }
+    }
     let top_level = hir_db.defs_iter().into_iter().map(|(_, stmt)| stmt);
-    let mut impls_ahead: FxHashMap<String, Vec<(String, String, usize)>> = FxHashMap::default();
-    let mut own_impls: FxHashMap<String, Vec<ImplMaking>> = FxHashMap::default();
+    let mut impls_ahead: FxHashMap<String, Vec<(String, String, usize, usize)>> =
+      FxHashMap::default();
+    let mut own_impls: FxHashMap<String, Vec<(ImplMaking, usize)>> = FxHashMap::default();
     for stmt in top_level.chain(hir_db.block_stmts()) {
       let Stmt::ImplDef {
         trait_name,
@@ -486,19 +502,22 @@ impl TyCheck {
         continue;
       };
       if hir::own_trait_type(trait_name).is_some() {
-        own_impls.entry(for_type.clone()).or_default().push((
+        let making = (
           trait_name.clone(),
           vec![for_type.clone()],
           traits::declared_methods(&hir_db, methods),
-        ));
+        );
+        let of_type = own_impls.entry(for_type.clone()).or_default();
+        of_type.push((making, place(methods)));
       }
+      let at = place(methods);
       let of_type = impls_ahead.entry(for_type.clone()).or_default();
       of_type.extend(
         methods
           .iter()
           .filter_map(|m| match hir_db.get_expr(&m.value) {
             Expr::Function { params, .. } => {
-              Some((trait_name.clone(), m.name.clone(), params.len()))
+              Some((trait_name.clone(), m.name.clone(), params.len(), at))
             }
             _ => None,
           }),
@@ -549,7 +568,7 @@ impl TyCheck {
     // (An impl for an enum is one for each of its variants.)
     for (name, blocks) in &mut own_impls {
       if let Some(variants) = enum_variants.get(name) {
-        for (_, types, _) in blocks {
+        for ((_, types, _), _) in blocks {
           types.clone_from(variants);
         }
       }
@@ -674,6 +693,10 @@ impl TyCheck {
       origin: None,
       entry_call: None,
       module_calls: CallPath::default(),
+      looks_into: FxHashSet::default(),
+      suspects: FxHashSet::default(),
+      owner: None,
+      last_place: std::cell::Cell::new(0),
       trait_signatures,
       inlining: Vec::new(),
       inlining_given: Vec::new(),
@@ -760,14 +783,18 @@ impl TyCheck {
   /// program's), returning what it was before.
   pub(crate) fn check_in(&mut self, origin: Option<Rc<str>>) -> Option<Rc<str>> {
     let before = std::mem::replace(&mut self.origin, origin);
-    self.diagnostics.context = self
-      .origin
-      .clone()
-      .map(|module| crate::diagnostics::InModule {
-        module,
-        call: self.entry_call,
-        through: self.module_calls.clone(),
-      });
+    // (Its own statement's code is as the program's is, when its mistakes are looked for.)
+    let is_owners = self.owner.is_some() && self.origin == self.owner;
+    self.diagnostics.context =
+      self
+        .origin
+        .clone()
+        .filter(|_| !is_owners)
+        .map(|module| crate::diagnostics::InModule {
+          module,
+          call: self.entry_call,
+          through: self.module_calls.clone(),
+        });
     before
   }
 
@@ -1079,37 +1106,45 @@ impl TyCheck {
     self.declare_hosts(&mut scope, module_map);
     // How many times each top-level name has been defined so far.
     let mut defined: FxHashMap<String, usize> = FxHashMap::default();
-    for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
+    self.suspects.extend(self.hir_db.suspects().iter().cloned());
+    let hir_db = Rc::clone(&self.hir_db);
+    for (top_level, module) in hir_db.top_level() {
+      let (stmt_ident, statement) = (&top_level.name, &top_level.stmt);
       self.inlined_bodies = 0;
-      // A linked module's own statements: what's wrong in them is its own check's to say.
-      let origin = match statement {
+      // A linked module's own statements: what's wrong in them is its own check's to say, which is
+      // done if there's anything (see `suspects.rs`).
+      // (One written for it, to read its types from JSON say, has no place in its file.)
+      let origin = module.or_else(|| match statement {
         Stmt::VariableDef { value, .. } | Stmt::FunctionDef { value, .. } | Stmt::Expr(value) => {
-          self.hir_db.module_of(*value)
+          hir_db.module_of(*value)
         }
-        Stmt::ImplDef { methods, .. } => {
-          methods.first().and_then(|m| self.hir_db.module_of(m.value))
-        }
+        Stmt::ImplDef { methods, .. } => methods.first().and_then(|m| hir_db.module_of(m.value)),
         _ => None,
-      };
-      self.check_in(origin.map(Rc::from));
+      });
       let before = scope.frame_def(stmt_ident);
       let earlier = defined.get(stmt_ident).copied().unwrap_or_default();
-      let mut typed_stmt = match statement {
-        // (Its body calls it by that name too.)
-        Stmt::FunctionDef {
-          name,
-          value,
-          pub_vis,
-        } if earlier > 0 => {
-          let hidden = Some(shadow_name(name, earlier).into());
-          self.infer_function_def(&mut scope, name, value, *pub_vis, hidden, module_map)
+      let mut typed_stmt = self.for_module(module, |this| {
+        let errors = this.ty_db.errors();
+        this.check_in(origin.map(Rc::from));
+        let typed_stmt = match statement {
+          // (Its body calls it by that name too.)
+          Stmt::FunctionDef {
+            name,
+            value,
+            pub_vis,
+          } if earlier > 0 => {
+            let hidden = Some(shadow_name(name, earlier).into());
+            this.infer_function_def(&mut scope, name, value, *pub_vis, hidden, module_map)
+          }
+          _ => this.infer_stmt(&mut scope, Either::Left(statement), module_map),
+        };
+        if let Stmt::Expr(e) = statement {
+          this.warn_unused_result(e, &typed_stmt);
         }
-        _ => self.infer_stmt(&mut scope, Either::Left(statement), module_map),
-      };
-      self.check_in(None);
-      if let Stmt::Expr(e) = statement {
-        self.warn_unused_result(e, &typed_stmt);
-      }
+        this.check_in(None);
+        this.look_for_mistakes(&typed_stmt, errors);
+        typed_stmt
+      });
       // A `let` or a function that redefines a top-level name shadows the earlier definition,
       // which stays for what uses it: the new one goes by a hidden name of its own.
       if !stmt_ident.is_empty() {
@@ -3827,6 +3862,13 @@ impl TyCheck {
         let module_calls = self.module_calls.clone();
         match &self.origin {
           None if self.hir_db.module_of(body_hir).is_some() => self.entry_call = Some(ast.span()),
+          // (Out of a module whose mistakes are looked for, as out of the program's.)
+          Some(module) if self.owner.as_ref() == Some(module) => {
+            let other = self.hir_db.module_of(body_hir).filter(|m| *m != &**module);
+            if other.is_some() {
+              self.entry_call = Some(ast.span());
+            }
+          }
           Some(module) => self.module_calls = module_calls.then(Rc::clone(module), ast.span()),
           None => {}
         }

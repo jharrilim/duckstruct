@@ -81,7 +81,10 @@ impl TyCheck {
       .rsplit_once("::")
       .and_then(|(ty, _)| self.own_impls.get(ty))
     {
-      self.impls_making.extend(blocks.iter().cloned());
+      for (block, place) in blocks {
+        self.last_place.set(self.last_place.get().max(*place));
+        self.impls_making.push(block.clone());
+      }
     }
     let func_value = self.infer_function(
       scope,

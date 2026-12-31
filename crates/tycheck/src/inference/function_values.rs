@@ -56,7 +56,8 @@ pub struct FunctionValues {
   /// The versions of a trait's method, for each implementation.
   pub methods: FxHashMap<ImplMethod, MethodVersions>,
   /// The types the program implements each trait for, of those looked at.
-  implemented: FxHashMap<String, Vec<String>>,
+  /// Each with the place of the file it does that in.
+  implemented: FxHashMap<String, Vec<(String, usize)>>,
   /// The functions that are values.
   functions: FxIndexMap<TypedDatabaseIdx, ()>,
   /// The versions of each of those: by signature, its body checked for it.
@@ -359,7 +360,7 @@ impl TyCheck {
   fn has_every_impl(&mut self, trait_name: &str, method: &str) -> bool {
     if !self.function_values.implemented.contains_key(trait_name) {
       let types = self.hir_db.implemented_for(trait_name);
-      let types: Vec<String> = types.map(str::to_string).collect();
+      let types = types.map(|(ty, place)| (ty.to_string(), place)).collect();
       let implemented = &mut self.function_values.implemented;
       implemented.insert(trait_name.to_string(), types);
     }
@@ -370,10 +371,16 @@ impl TyCheck {
     let types = &self.function_values.implemented[trait_name];
     // (One for an enum is for each of its variants. A map's or a channel's has another name,
     // so isn't found.)
-    types.iter().all(|ty| match self.enum_variants.get(ty) {
-      Some(variants) => variants.iter().all(has),
-      None => has(ty),
-    })
+    let not_yet = types
+      .iter()
+      .filter(|(ty, _)| match self.enum_variants.get(ty) {
+        Some(variants) => !variants.iter().all(has),
+        None => !has(ty),
+      });
+    // (Without those in files after this, it might.)
+    let last = not_yet.map(|(_, place)| *place).max();
+    self.note_first_place(last.into_iter());
+    last.is_none()
   }
 
   /// The type of a `self` whose implementations are registered as `key`'s: any, for a number,

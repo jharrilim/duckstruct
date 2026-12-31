@@ -32,7 +32,7 @@ impl TyCheck {
   pub fn own_operator(&self, operator: Option<Operator>) -> Option<(&str, &'static str)> {
     let (trait_name, method) = operator?;
     let trait_name = self.hir_db.prelude_name(trait_name);
-    let mut implemented = self.operator_impls.iter();
+    let mut implemented = self.operator_impls.keys();
     implemented
       .any(|(implemented, _)| implemented == trait_name)
       .then_some((trait_name, method))
@@ -48,6 +48,15 @@ impl TyCheck {
       )
     };
     self.own_operator(operator).is_some() && self.ty_db.expr(lhs).ty_ref().each().iter().any(may_be)
+  }
+
+  /// Notes that what an operator does was up to some type having it, by the trait `trait_name`.
+  fn note_operator(&self, trait_name: &str) {
+    let of_it = self
+      .operator_impls
+      .iter()
+      .filter(|((of, _), _)| of == trait_name);
+    self.note_first_place(of_it.map(|(_, place)| *place));
   }
 
   /// Whether `trait_name` is one of the operators', as they're called in this program.
@@ -89,7 +98,10 @@ impl TyCheck {
       Ty::Map(k, v) => self.has_own_operator(k) || self.has_own_operator(v),
       Ty::Instance(name, ..) => {
         let name = name.split("::").next().unwrap_or(name.as_str());
-        self.operator_impls.iter().any(|(_, ty)| ty == name)
+        let its = self.operator_impls.iter().filter(|((_, ty), _)| ty == name);
+        let first = its.map(|(_, place)| *place).min();
+        self.note_first_place(first.into_iter());
+        first.is_some()
       }
       _ => false,
     }
@@ -98,8 +110,11 @@ impl TyCheck {
   /// Whether the program has an impl of the operator's trait for the type, wherever it is.
   fn has_operator_impl(&self, trait_name: &str, ty: &str) -> bool {
     let ty = ty.split("::").next().unwrap_or(ty);
-    let is = |(of, for_type): &(String, String)| of == trait_name && for_type == ty;
-    self.operator_impls.iter().any(is)
+    let place = self
+      .operator_impls
+      .get(&(trait_name.to_string(), ty.to_string()));
+    self.note_first_place(place.copied().into_iter());
+    place.is_some()
   }
 
   fn implementation(
@@ -183,6 +198,9 @@ impl TyCheck {
     let (trait_name, method) = self.own_operator(typed_op.operator())?;
     let trait_name = trait_name.to_string();
     let found = self.implementation(scope, lhs, &trait_name, method);
+    if !matches!(found, Implementation::None) {
+      self.note_operator(&trait_name);
+    }
     let call = match found {
       Implementation::None => return None,
       Implementation::Found(def) => {
@@ -250,6 +268,9 @@ impl TyCheck {
     let (trait_name, method) = self.own_operator(Some(NEGATE))?;
     let trait_name = trait_name.to_string();
     let found = self.implementation(scope, value, &trait_name, method);
+    if !matches!(found, Implementation::None) {
+      self.note_operator(&trait_name);
+    }
     let ty = match found {
       Implementation::None => return None,
       Implementation::Found(def) => {
@@ -443,7 +464,7 @@ impl TyCheck {
     let implemented = |ty: &str| {
       self
         .operator_impls
-        .contains(&(trait_name.to_string(), ty.to_string()))
+        .contains_key(&(trait_name.to_string(), ty.to_string()))
     };
     if implemented(name) {
       return Some(format!(

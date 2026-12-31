@@ -13,11 +13,31 @@ use data_structures::FxIndexMap;
 use rowan::TextSize;
 use syntax::{SyntaxKind, TextRange};
 
+/// A top-level statement of a program, or of a module linked into it.
+#[derive(Debug, Clone)]
+pub struct TopLevel {
+  /// The name it defines (`""` for an expression, and for an `impl`).
+  pub name: String,
+  pub stmt: Stmt,
+  /// Where in a linked module's file it's written, if it is in one.
+  pub(crate) written: Option<Written>,
+}
+
+/// A statement of a linked module's file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Written {
+  /// Which of [`Database::linked`] the module is.
+  pub module: usize,
+  /// Which of the file's statements it is, its `use`s not counted. (`None` for the `let` of a
+  /// regex literal, which goes before them all.)
+  pub at: Option<usize>,
+}
+
 #[derive(Debug, Default)]
 pub struct Database {
   pub(crate) exprs: Arena<Expr>,
   /// Top-level statements in source order, keyed by name (`""` for expression statements).
-  pub(crate) stmts: Vec<(String, Stmt)>,
+  pub(crate) stmts: Vec<TopLevel>,
   /// Index into `stmts` of each named definition, and of the last expression under `""`.
   pub(crate) defs: FxIndexMap<String, usize>,
   /// Use statements (path segments, optional alias). Processed by tycheck with module map.
@@ -48,6 +68,14 @@ pub struct Database {
   pub(crate) linked: Vec<(String, std::ops::Range<u32>)>,
   /// The functions and methods of the linked modules' types that weren't lowered.
   pub left_out: Vec<crate::link::LeftOut>,
+  /// The linked modules' statements that aren't here, as nothing the program runs reaches them.
+  pub(crate) unreached: crate::link::Unreached,
+  /// Those kept whether or not anything reaches them (see `link_unreached`).
+  pub(crate) kept: crate::link::Unreached,
+  /// The linked modules that something was found wrong with (see [`Database::suspects`]).
+  pub(crate) suspects: data_structures::FxHashSet<String>,
+  /// For each linked module, the names in its code that are neither its own nor imported.
+  pub(crate) unresolved: data_structures::FxHashMap<String, crate::link::Unresolved>,
   /// The blocks that define types, each named as a module would be: `__block1`, or
   /// `lib/shapes/__block1` in a module. Its types are called by that name too (`__block1/Point`),
   /// so that those of two functions aren't mixed up.
@@ -348,6 +376,17 @@ pub struct TwiceDefined {
   pub again: TextRange,
 }
 
+impl TopLevel {
+  pub(crate) fn new(name: String, stmt: Stmt) -> Self {
+    let written = None;
+    Self {
+      name,
+      stmt,
+      written,
+    }
+  }
+}
+
 impl Database {
   pub fn get_expr(&self, idx: &Idx<Expr>) -> &Expr {
     &self.exprs[*idx]
@@ -355,7 +394,7 @@ impl Database {
 
   /// The definition named `name`. `""` gives the last top-level expression statement.
   pub fn get_def_by_name(&self, name: &str) -> Option<&Stmt> {
-    self.defs.get(name).map(|&i| &self.stmts[i].1)
+    self.defs.get(name).map(|&i| &self.stmts[i].stmt)
   }
 
   /// Every top-level statement in source order, expression statements included (named `""`).
@@ -364,32 +403,36 @@ impl Database {
   /// Whether `name` is a C function pointer's type (`type Name = f(...)` in an `extern`
   /// block): an opaque struct of its `address`, with a `call` through it.
   pub fn c_function_type(&self, name: &str) -> bool {
-    let is_pointer_struct = self.stmts.iter().any(|(n, s)| {
-      n == name
-        && matches!(s, Stmt::StructDef { opaque: true, c_layout: None, fields, .. }
+    let is_pointer_struct = self.stmts.iter().any(|s| {
+      s.name == name
+        && matches!(&s.stmt, Stmt::StructDef { opaque: true, c_layout: None, fields, .. }
           if fields.len() == 1 && fields[0].name == "address")
     });
     is_pointer_struct
-      && self.stmts.iter().any(|(_, s)| {
-        matches!(s, Stmt::ImplDef { for_type, methods, .. }
+      && self.stmts.iter().any(|s| {
+        matches!(&s.stmt, Stmt::ImplDef { for_type, methods, .. }
           if for_type == name && methods.iter().any(|m| m.name == "call" && self.calls_through(m.value)))
       })
   }
 
-  /// The types that the program implements the trait `name` for, as it writes them: at its top
-  /// level, and in blocks.
-  pub fn implemented_for<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+  /// The types that the program implements the trait `name` for, as it writes them, and the place of
+  /// the file it does that in ([`Self::place_of`]): at its top level, and in blocks.
+  pub fn implemented_for<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, usize)> {
     let in_blocks = self.exprs.iter().flat_map(|(_, expr)| match expr {
       Expr::Block { stmts, .. } => stmts.as_slice(),
       _ => &[],
     });
-    let stmts = self.stmts.iter().map(|(_, stmt)| stmt).chain(in_blocks);
+    let stmts = self.stmts.iter().map(|s| &s.stmt).chain(in_blocks);
     stmts.filter_map(move |stmt| match stmt {
       Stmt::ImplDef {
         trait_name,
         for_type,
-        ..
-      } if trait_name == name => Some(for_type.as_str()),
+        methods,
+      } if trait_name == name => {
+        let first = methods.first();
+        let place = first.map_or(usize::MAX, |m| self.place_of(m.value));
+        Some((for_type.as_str(), place))
+      }
       _ => None,
     })
   }
@@ -412,8 +455,8 @@ impl Database {
     } = self
       .stmts
       .iter()
-      .find(|(n, s)| n == name && matches!(s, Stmt::StructDef { .. }))
-      .map(|(_, s)| s)?
+      .find(|s| s.name == name && matches!(s.stmt, Stmt::StructDef { .. }))
+      .map(|s| &s.stmt)?
     else {
       return None;
     };
@@ -434,7 +477,66 @@ impl Database {
   }
 
   pub fn defs_iter(&self) -> Vec<(&String, &Stmt)> {
-    self.stmts.iter().map(|(name, stmt)| (name, stmt)).collect()
+    self.stmts.iter().map(|s| (&s.name, &s.stmt)).collect()
+  }
+
+  /// Every top-level statement in source order, each with the linked module it's written in, if
+  /// it's in one.
+  pub fn top_level(&self) -> impl Iterator<Item = (&TopLevel, Option<&str>)> {
+    let module = |w: Written| self.linked[w.module].0.as_str();
+    self.stmts.iter().map(move |s| (s, s.written.map(module)))
+  }
+
+  /// The linked modules' statements that were left out, as nothing the program runs reaches them.
+  pub fn unreached(&self) -> &crate::link::Unreached {
+    &self.unreached
+  }
+
+  /// The linked modules that something was found wrong with while they were lowered and linked, or
+  /// that name something only the program or a module after them has: whether that's a mistake is for
+  /// a check of the module by itself to say, which has only those before it.
+  pub fn suspects(&self) -> &data_structures::FxHashSet<String> {
+    &self.suspects
+  }
+
+  /// The names of values in the code of `module`, a linked one, that are neither its own nor
+  /// imported.
+  pub fn unresolved(&self, module: &str) -> impl Iterator<Item = &str> {
+    let names = self.unresolved.get(module);
+    names
+      .into_iter()
+      .flat_map(|n| &n.values)
+      .map(String::as_str)
+  }
+
+  /// How many of each kind of mistake there are so far that are told of by where they are in a file.
+  pub(crate) fn mistakes(&self) -> [usize; 8] {
+    [
+      self.misplaced_uses.len(),
+      self.foreign_problems.len(),
+      self.twice_defined.len(),
+      self.needless_unsafe.len(),
+      self.byte_problems.len(),
+      self.string_problems.len(),
+      self.regex_problems.len(),
+      self.num_problems.len(),
+    ]
+  }
+
+  /// Leaves out the mistakes found since there were `before`, a linked module's: they're for its own
+  /// check to report, and where they are would be taken to be in the program. Whether there were any.
+  pub(crate) fn forget_mistakes(&mut self, before: [usize; 8]) -> bool {
+    let any = self.mistakes() != before;
+    let [uses, foreign, twice, needless, bytes, strings, regexes, nums] = before;
+    self.misplaced_uses.truncate(uses);
+    self.foreign_problems.truncate(foreign);
+    self.twice_defined.truncate(twice);
+    self.needless_unsafe.truncate(needless);
+    self.byte_problems.truncate(bytes);
+    self.string_problems.truncate(strings);
+    self.regex_problems.truncate(regexes);
+    self.num_problems.truncate(nums);
+    any
   }
 
   /// The prelude's items, after the program's own definitions: one the program defines
@@ -449,9 +551,7 @@ impl Database {
     let refs = self.ref_expr_hir_idx_by_span.clone();
     let mut source = crate::PRELUDE.to_string();
     for (module, part) in crate::MODULE_PRELUDES {
-      // (In JavaScript, `websocket` doesn't use `net`, but has its errors.)
-      let needs = |m: &String| m == module || (m == "websocket" && *module == "net");
-      if modules.iter().any(needs) {
+      if Self::uses_part(modules, module) {
         source.push_str(part);
       }
     }
@@ -462,7 +562,7 @@ impl Database {
     let Some(root) = root else {
       return;
     };
-    let mut prelude: Vec<(String, Stmt)> = Vec::new();
+    let mut prelude: Vec<TopLevel> = Vec::new();
     for stmt in root.stmts() {
       let name = match &stmt {
         ast::Stmt::EnumDef(def) => def.name().map(|n| n.text().to_string()),
@@ -477,11 +577,11 @@ impl Database {
         let is_its = |n: &str| n == name || n.starts_with(&prefix);
         let (its, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.stmts)
           .into_iter()
-          .partition(|(n, _)| is_its(n));
+          .partition(|s| is_its(&s.name));
         self.stmts = rest;
-        for (name, stmt) in its {
-          self.prelude_names.insert(name.clone());
-          prelude.push((name, stmt));
+        for stmt in its {
+          self.prelude_names.insert(stmt.name.clone());
+          prelude.push(stmt);
         }
         continue;
       }
@@ -505,13 +605,13 @@ impl Database {
                   .is_some_and(|r| r.starts_with("::"))
             }) =>
           {
-            prelude.push((String::new(), lowered));
+            prelude.push(TopLevel::new(String::new(), lowered));
             continue;
           }
           _ => continue,
         };
         self.prelude_names.insert(name.clone());
-        prelude.push((name, lowered));
+        prelude.push(TopLevel::new(name, lowered));
       }
     }
     // The prelude's references aren't the program's: hover and go to definition look up
@@ -520,20 +620,27 @@ impl Database {
     // Before the program's own definitions, so they're in place when its code is checked.
     let own = std::mem::take(&mut self.stmts);
     self.defs.clear();
-    for (name, stmt) in prelude.into_iter().chain(own) {
-      if matches!(stmt, Stmt::ImplDef { .. }) {
-        self.stmts.push((name, stmt));
-      } else if name.is_empty() {
+    for stmt in prelude.into_iter().chain(own) {
+      if matches!(stmt.stmt, Stmt::ImplDef { .. }) {
+        self.stmts.push(stmt);
+      } else if stmt.name.is_empty() {
         // Expression statements: every one kept, in order.
         self.defs.insert(String::new(), self.stmts.len());
-        self.stmts.push((name, stmt));
+        self.stmts.push(stmt);
       } else {
-        self.define(name, stmt);
+        self.define(stmt);
       }
     }
     self.lowering_prelude = false;
     self.type_functions = program_type_functions;
     self.resolve_type_functions();
+  }
+
+  /// Whether a program that uses `modules` has the part of the prelude that's `module`'s.
+  pub(crate) fn uses_part<S: AsRef<str>>(modules: &[S], module: &str) -> bool {
+    // (In JavaScript, `websocket` doesn't use `net`, but has its errors.)
+    let needs = |m: &str| m == module || (m == "websocket" && module == "net");
+    modules.iter().any(|m| needs(m.as_ref()))
   }
 
   /// Each path `T::g` that names a type's function (`impl T { f g(..) }`, lowered as a
@@ -552,7 +659,7 @@ impl Database {
         .defs
         .get(name)
         .and_then(|&at| db.stmts.get(at))
-        .is_some_and(|(_, stmt)| matches!(stmt, Stmt::FunctionDef { .. } | Stmt::Host { .. }));
+        .is_some_and(|s| matches!(s.stmt, Stmt::FunctionDef { .. } | Stmt::Host { .. }));
       at_top || in_blocks.contains(name)
     };
     let found: Vec<(DatabaseIdx, String)> = self
@@ -567,6 +674,15 @@ impl Database {
       })
       .collect();
     for (idx, name) in found {
+      // (One that a file after this module's gives a type of this module's.)
+      if let Some(module) = self.module_of(idx).map(str::to_string) {
+        let given = self.defs.get(&name).map(|&at| &self.stmts[at].stmt);
+        let is_later = matches!(given, Some(Stmt::FunctionDef { value, .. })
+          if self.place_of(*value) > self.place_of(idx));
+        if is_later {
+          self.suspects.insert(module);
+        }
+      }
       if let Expr::PathRef { path, .. } = &mut self.exprs[idx] {
         *path = vec![name];
       }
@@ -746,6 +862,24 @@ impl Database {
     self.reported.contains(idx)
   }
 
+  /// Where the file that `idx` is from comes among those of the program: after the files it can use,
+  /// so after the prelude and the modules linked before it. The program's own is the last.
+  pub fn place_of(&self, idx: DatabaseIdx) -> usize {
+    let raw = u32::from(idx.into_raw());
+    match self.linked.iter().position(|(_, run)| run.contains(&raw)) {
+      Some(at) => self.place_of_module(&self.linked[at].0),
+      None if self.is_from_prelude(idx) => 0,
+      None => usize::MAX,
+    }
+  }
+
+  /// [`Self::place_of`] the code of the linked module `name`.
+  pub fn place_of_module(&self, name: &str) -> usize {
+    // (Functions written for its items come after them, as if it had a second file.)
+    let at = self.linked_modules().position(|n| n == name);
+    at.map_or(usize::MAX, |at| at + 1)
+  }
+
   /// The names of the modules linked into this program, in the order they were linked.
   pub fn linked_modules(&self) -> impl Iterator<Item = &str> {
     self.linked.iter().map(|(name, _)| name.as_str())
@@ -847,17 +981,20 @@ impl Database {
   /// before it, as it's written, and shadows the earlier definition from there on (which stays, for
   /// the code that uses it), as in a block. Redefining a name any other way replaces the earlier
   /// definition in place.
-  pub(crate) fn define(&mut self, name: String, stmt: Stmt) {
-    if let Some(&i) = self.defs.get(&name) {
-      if matches!(stmt, Stmt::VariableDef { .. } | Stmt::FunctionDef { .. }) {
-        self.defs.insert(name.clone(), self.stmts.len());
-        self.stmts.push((name, stmt));
-        return;
+  pub(crate) fn define(&mut self, stmt: TopLevel) {
+    match self.defs.get(&stmt.name) {
+      Some(&i)
+        if !matches!(
+          stmt.stmt,
+          Stmt::VariableDef { .. } | Stmt::FunctionDef { .. }
+        ) =>
+      {
+        self.stmts[i] = stmt;
       }
-      self.stmts[i].1 = stmt;
-    } else {
-      self.defs.insert(name.clone(), self.stmts.len());
-      self.stmts.push((name, stmt));
+      _ => {
+        self.defs.insert(stmt.name.clone(), self.stmts.len());
+        self.stmts.push(stmt);
+      }
     }
   }
 
@@ -890,28 +1027,23 @@ impl Database {
     for stmt in regex_lets.into_iter().chain(stmts) {
       let stmt = self.rename_block_types(stmt);
       match &stmt {
-        Stmt::VariableDef { name, .. } => {
-          self.define(name.clone(), stmt);
-        }
-        Stmt::FunctionDef { name, .. } => {
-          self.define(name.clone(), stmt);
-        }
-        Stmt::StructDef { name, .. } => {
-          self.define(name.clone(), stmt);
-        }
-        Stmt::TraitDef { name, .. } | Stmt::Host { name, .. } => {
-          self.define(name.clone(), stmt);
+        Stmt::VariableDef { name, .. }
+        | Stmt::FunctionDef { name, .. }
+        | Stmt::StructDef { name, .. }
+        | Stmt::TraitDef { name, .. }
+        | Stmt::Host { name, .. } => {
+          self.define(TopLevel::new(name.clone(), stmt));
         }
         // Keep every impl, in order, even a second one of the same trait for the same
         // type: the type checker reports that as a duplicate (replacing the first, as a
         // redefinition does, would hide it).
         Stmt::ImplDef { .. } => {
-          self.stmts.push((String::new(), stmt));
+          self.stmts.push(TopLevel::new(String::new(), stmt));
         }
-        Stmt::Expr(expr) => {
+        Stmt::Expr(_) => {
           // Expression statements have no name: keep every one, in order.
           self.defs.insert(String::new(), self.stmts.len());
-          self.stmts.push((String::new(), Stmt::Expr(*expr)));
+          self.stmts.push(TopLevel::new(String::new(), stmt));
         }
         Stmt::Use { path, items } => {
           for item in items {

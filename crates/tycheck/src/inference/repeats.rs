@@ -65,6 +65,8 @@ struct Checked {
   /// The types whose definitions or impls it looked at, in order of their names, each
   /// once.
   types: Vec<String>,
+  /// The place of the last file it goes by (see [`TyCheck::note_place`]).
+  last_place: usize,
 }
 
 /// A function called while checking a body, and what following the call depended on.
@@ -215,6 +217,7 @@ impl TyCheck {
       return (checked.body, checked.ty.clone());
     }
     let start = self.start_check();
+    let last_place = self.last_place.replace(0);
     self.repeats.within += 1;
     let around_from = std::mem::replace(&mut self.repeats.body_from, self.ty_db.next_expr());
     // The body sees what was in scope where it was defined, functions its block defines
@@ -245,10 +248,9 @@ impl TyCheck {
     self.inlining.pop();
     self.inlining_given.pop();
     watch.done();
-    if let Some(checked) = self
-      .checked_now(scope, &watch, &start, refers_before, function, body, &ty)
-      .filter(|_| !fresh)
-    {
+    let checked = self.checked_now(scope, &watch, &start, refers_before, function, body, &ty);
+    self.note_place(last_place);
+    if let Some(checked) = checked.filter(|_| !fresh) {
       let kept = self.repeats.kept.entry(key).or_default();
       if kept.len() == MOST_KEPT {
         kept.remove(0);
@@ -449,6 +451,7 @@ impl TyCheck {
     self.repeats.unrolls += usize::from(checked.unrolls);
     self.local_shadows += checked.shadows;
     self.arguments_before += checked.arguments_before;
+    self.note_place(checked.last_place);
     if self.repeats.within > 0 {
       for f in &checked.followed {
         let depth = f.depth + self.times_inlining(f.function);
@@ -529,6 +532,7 @@ impl TyCheck {
       shadows: self.local_shadows - start.shadows,
       arguments_before: self.arguments_before - start.arguments_before,
       types,
+      last_place: self.last_place.get(),
     })
   }
 

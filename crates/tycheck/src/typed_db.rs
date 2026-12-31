@@ -10,6 +10,7 @@ pub type TypedDatabaseIdx = Idx<TypedExpr>;
 #[derive(Debug, Default)]
 pub struct TypedDatabase {
   exprs: Arena<TypedExpr>,
+  errors: usize,
   /// Top-level statements in source order, keyed by name (`""` for expression statements).
   stmts: Vec<(String, TypedStmt)>,
   /// Index into `stmts` of each named definition, and of the last expression under `""`.
@@ -43,7 +44,13 @@ struct Known {
 
 impl TypedDatabase {
   pub fn alloc(&mut self, expr: TypedExpr) -> TypedDatabaseIdx {
+    self.errors += usize::from(matches!(expr, TypedExpr::Error));
     self.exprs.alloc(expr)
+  }
+
+  /// How many of the expressions made so far are mistakes ([`TypedExpr::Error`]).
+  pub(crate) fn errors(&self) -> usize {
+    self.errors
   }
 
   pub fn expr(&self, idx: &TypedDatabaseIdx) -> &TypedExpr {

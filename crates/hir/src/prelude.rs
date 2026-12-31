@@ -386,6 +386,14 @@ pub const MODULE_PRELUDES: &[(&str, &str)] = &[
   ("extern", FFI_PRELUDE),
 ];
 
+/// The names of the items in the part of the prelude that's `module`'s.
+pub(crate) fn items_of(module: &str) -> Vec<String> {
+  let part = MODULE_PRELUDES.iter().find(|(m, _)| *m == module);
+  let root = part.and_then(|(_, part)| parsed(part));
+  let stmts = root.iter().flat_map(|root| root.stmts());
+  stmts.filter_map(|stmt| item_name(&stmt)).collect()
+}
+
 /// The syntax of `source`, some parts of the prelude, which is parsed once.
 pub(crate) fn parsed(source: &str) -> Option<ast::Root> {
   use std::sync::{Mutex, PoisonError};
