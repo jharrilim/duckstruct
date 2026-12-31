@@ -1,0 +1,48 @@
+// Patterns that are only text, or start with some, which are first looked for as text: against the same
+// with their first character as a class (`[a]b` for `ab`), which are matched a character at a time.
+use regex::{ Regex, Match }
+
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 300}") { Result::Ok(v) => v, Result::Err(e) => Input { n: 0 } }
+
+f made(pattern: string): Regex = match Regex::compile(pattern) { Result::Ok(re) => re, Result::Err(_) => re"never" }
+f shown(m: Match): string = "${m.start}..${m.end} ${m.text} " + (for g in m.groups { match g { Option::Some(x) => x, Option::None => "-" } }).join(",")
+f found(m: Option<Match>): string = match m { Option::Some(m) => shown(m), Option::None => "none" }
+
+// Texts of a few characters, so that there's much to match, and to nearly match. (`é` and the duck take more
+// than a byte, and positions count characters.)
+let letters = ["a", "b", "é", "a", "🦆", "b", "\n", "1"]
+f text(seed: i32): string = {
+  let (all, _) = for k in 0..(seed % 23) |("", seed as i64 + 1)| |acc| {
+    let (all, x) = acc
+    let next = (x * 1103515245 + 12345) % 2147483648
+    (all + letters[(next / 65536 % 8) as i32], next)
+  }
+  all
+}
+
+let pairs = [
+  ("ab", "[a]b"), ("a", "[a]"), ("aa", "[a]a"), ("é🦆", "[é]🦆"), ("\\n", "[\\n]"), ("a\\x{62}", "[a]b"),
+  ("ab*", "[a]b*"), ("ab+", "[a]b+"), ("ab?a", "[a]b?a"), ("a(b|é)", "[a](b|é)"), ("(a)b", "([a])b"),
+  ("(ab)+", "([a]b)+"), ("^ab", "^[a]b"), ("(?m)^a", "(?m)^[a]"), ("\\ba", "\\b[a]"), ("a$", "[a]$"),
+  ("a|b", "[a]|b"), ("(?i)ab", "(?i)[a]b"), ("a{2}", "[a]{2}"), ("a{0}b", "[a]{0}b"), ("(?:a|ab)b", "(?:[a]|ab)b"),
+  ("(?s)a.", "(?s)[a]."), ("a\\b", "[a]\\b"), ("a.*?b", "[a].*?b"),
+]
+for (quick, slow) in pairs {
+  let (q, s) = (made(quick), made(slow))
+  let same = for i in 0..input.n {
+    let t = text(i)
+    let with = ["<$0>", "$1$$", "-", "", "${1}x$2"][i % 5]
+    q.is_match(t) == s.is_match(t)
+      && found(q.find(t)) == found(s.find(t))
+      && (for m in q.find_all(t) { shown(m) }) == (for m in s.find_all(t) { shown(m) })
+      && q.split(t) == s.split(t)
+      && q.replace(t, with) == s.replace(t, with)
+      && q.replace_all(t, with) == s.replace_all(t, with)
+  }
+  let matches = for i in 0..input.n |0| |n| if q.is_match(text(i)) { n + 1 } else { n }
+  print("${quick.replace("\n", "\\n")}: ${same.all(f(x) = x)}, ${matches > 5}")
+}
+print(re"cat".replace_all("a cat, a cat", "<$0$1$$>"))
+print(re"".split("ab"))
+print((for m in re"aa".find_all("aaaaa") { m.start }))
