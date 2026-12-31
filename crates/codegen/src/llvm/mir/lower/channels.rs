@@ -7,6 +7,7 @@
 
 use tycheck::typed_db::TypedDatabaseIdx;
 use tycheck::typed_hir::Ty;
+use tycheck::TyCheck;
 
 use super::super::{ChannelOp, FunctionBuilder, Kind, Op, Var};
 use super::{Lowerer, Scope};
@@ -56,14 +57,26 @@ impl Lowerer<'_, '_> {
   }
 
   /// `v` as a channel carrying what type `ty` says, when `v`'s kind doesn't say.
-  pub(super) fn channel_as(&mut self, b: &mut FunctionBuilder, v: Var, ty: &Ty) -> Var {
+  ///
+  /// It's an error if `ty` says and that has no layout: left as it is, each use of the channel would go by
+  /// what it puts in it or takes itself, and what's taken would be read as something it isn't.
+  pub(super) fn channel_as(
+    &mut self,
+    b: &mut FunctionBuilder,
+    v: Var,
+    ty: &Ty,
+  ) -> Result<Var, String> {
     let open =
       matches!(b.kind(v), Kind::Channel(_)) && self.generator.channel_carries(b.kind(v)).is_none();
     match (open, self.generator.kind_from_ty(ty)) {
       (true, Some(kind @ Kind::Channel(_))) if self.generator.channel_carries(kind).is_some() => {
-        b.emit(kind, Op::Channel(ChannelOp::As, vec![v]))
+        Ok(b.emit(kind, Op::Channel(ChannelOp::As, vec![v])))
       }
-      _ => v,
+      (true, None) if !ty.has_unknown() && !TyCheck::mentions_param(ty) => Err(format!(
+        "LLVM backend: a `{}` can't be made: what it carries has no layout of its own, as a function, or a struct with one in it, doesn't",
+        ty.written()
+      )),
+      _ => Ok(v),
     }
   }
 

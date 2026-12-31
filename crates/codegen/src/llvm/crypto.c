@@ -5,7 +5,9 @@
  * - Bytes from the program are counted blocks: a pointer to the payload, with the length 16
  *   bytes before it. They're only read, during the call.
  * - A digest or HMAC is made a new block with `ds_crypto_block`, which belongs to the
- *   program. Mbed TLS can't fail on these inputs; if it did, the bytes would be empty. */
+ *   program. Mbed TLS can't fail on these inputs; if it did, the bytes would be empty.
+ * - SHA-1 and SHA-256 are the processor's own where it has them (`sha.c`), and Mbed TLS's otherwise.
+ *   What's kept between two parts of one is the same either way. */
 
 #include <stdatomic.h>
 #include <stddef.h>
@@ -48,6 +50,71 @@ static void ready(void) {
   atomic_store_explicit(&psa_state, 2, memory_order_release);
 }
 
+/* `sha.c`'s: `blocks` blocks of 64 bytes more, or 0, with nothing done, if the processor can't. */
+int ds_sha1_blocks(uint32_t state[5], const unsigned char *data, size_t blocks);
+int ds_sha256_blocks(uint32_t state[8], const unsigned char *data, size_t blocks);
+typedef int take_blocks(uint32_t *state, const unsigned char *data, size_t blocks);
+
+/* `n` bytes more of a hash whose state, count of bytes and unfinished block these are, as Mbed TLS keeps
+ * them. 0 if the processor can't. */
+static int take(take_blocks *blocks, uint32_t *state, uint32_t total[2], unsigned char buffer[64],
+                const unsigned char *in, size_t n) {
+  if (!blocks(state, in, 0)) return 0;
+  size_t have = total[0] % 64;
+  uint64_t count = ((uint64_t)total[1] << 32 | total[0]) + n;
+  total[0] = (uint32_t)count;
+  total[1] = (uint32_t)(count >> 32);
+  if (have) {
+    size_t more = n < 64 - have ? n : 64 - have;
+    memcpy(buffer + have, in, more);
+    in += more;
+    n -= more;
+    if (have + more < 64) return 1;
+    blocks(state, buffer, 1);
+  }
+  if (n >= 64) blocks(state, in, n / 64);
+  memcpy(buffer, in + n / 64 * 64, n % 64);
+  return 1;
+}
+
+/* The end of one: a bit, zeros up to 8 bytes before the end of a block, and how many bits there were. The
+ * digest is the first `words` of the state. */
+static int finish_hash(take_blocks *blocks, uint32_t *state, uint32_t total[2], unsigned char buffer[64],
+                       int words, unsigned char *out) {
+  uint64_t bits = ((uint64_t)total[1] << 32 | total[0]) * 8;
+  unsigned char end[72] = {0x80};
+  size_t have = total[0] % 64, zeros = (have < 56 ? 56 : 120) - have;
+  for (int i = 0; i < 8; i++) end[zeros + i] = (unsigned char)(bits >> (56 - 8 * i));
+  if (!take(blocks, state, total, buffer, end, zeros + 8)) return 0;
+  for (int i = 0; i < 4 * words; i++) out[i] = (unsigned char)(state[i / 4] >> (24 - i % 4 * 8));
+  return 1;
+}
+
+static void sha1_add(mbedtls_sha1_context *c, const unsigned char *in, size_t n) {
+  if (!take(ds_sha1_blocks, c->state, c->total, c->buffer, in, n)) mbedtls_sha1_update(c, in, n);
+}
+static void sha1_end(mbedtls_sha1_context *c, unsigned char *out) {
+  if (!finish_hash(ds_sha1_blocks, c->state, c->total, c->buffer, 5, out)) mbedtls_sha1_finish(c, out);
+}
+static void sha256_add(mbedtls_sha256_context *c, const unsigned char *in, size_t n) {
+  if (!take(ds_sha256_blocks, c->state, c->total, c->buffer, in, n)) mbedtls_sha256_update(c, in, n);
+}
+static void sha256_end(mbedtls_sha256_context *c, unsigned char *out) {
+  if (!finish_hash(ds_sha256_blocks, c->state, c->total, c->buffer, 8, out)) mbedtls_sha256_finish(c, out);
+}
+
+/* The SHA-256 of `a` and then `b`. */
+static void sha256_of(const unsigned char *a, size_t a_len, const unsigned char *b, size_t b_len,
+                      unsigned char *out) {
+  mbedtls_sha256_context c;
+  mbedtls_sha256_init(&c);
+  mbedtls_sha256_starts(&c, 0);
+  sha256_add(&c, a, a_len);
+  sha256_add(&c, b, b_len);
+  sha256_end(&c, out);
+  mbedtls_sha256_free(&c);
+}
+
 static void *digest(mbedtls_md_type_t type, const char *data) {
   unsigned char out[MBEDTLS_MD_MAX_SIZE];
   const mbedtls_md_info_t *info = mbedtls_md_info_from_type(type);
@@ -60,6 +127,10 @@ static void *digest(mbedtls_md_type_t type, const char *data) {
 /* `data` hashed in two parts, `a` then `b`, into `out`: 0, or Mbed TLS's failure. */
 static int hash2(const mbedtls_md_info_t *info, const unsigned char *a, size_t a_len,
                  const unsigned char *b, size_t b_len, unsigned char *out) {
+  if (mbedtls_md_get_type(info) == MBEDTLS_MD_SHA256) {
+    sha256_of(a, a_len, b, b_len, out);
+    return 0;
+  }
   mbedtls_md_context_t ctx;
   mbedtls_md_init(&ctx);
   int rc = mbedtls_md_setup(&ctx, info, 0);
@@ -96,8 +167,21 @@ static void *hmac(mbedtls_md_type_t type, const char *key, const char *data) {
   return ds_crypto_block((const char *)out, size);
 }
 
-void *ds_crypto_sha1(const char *data) { return digest(MBEDTLS_MD_SHA1, data); }
-void *ds_crypto_sha256(const char *data) { return digest(MBEDTLS_MD_SHA256, data); }
+void *ds_crypto_sha1(const char *data) {
+  unsigned char out[20];
+  mbedtls_sha1_context c;
+  mbedtls_sha1_init(&c);
+  mbedtls_sha1_starts(&c);
+  sha1_add(&c, (const unsigned char *)data, (size_t)length_of(data));
+  sha1_end(&c, out);
+  mbedtls_sha1_free(&c);
+  return ds_crypto_block((const char *)out, sizeof out);
+}
+void *ds_crypto_sha256(const char *data) {
+  unsigned char out[32];
+  sha256_of((const unsigned char *)data, (size_t)length_of(data), (const unsigned char *)"", 0, out);
+  return ds_crypto_block((const char *)out, sizeof out);
+}
 void *ds_crypto_sha512(const char *data) { return digest(MBEDTLS_MD_SHA512, data); }
 
 void *ds_crypto_hmac_sha256(const char *key, const char *data) {
@@ -221,8 +305,8 @@ void *ds_crypto_add(const char *state, const char *data) {
   size_t n = (size_t)length_of(data);
   load(&p, state);
   switch (p.kind) {
-  case SHA1: mbedtls_sha1_update(&p.as.sha1, in, n); break;
-  case SHA256: mbedtls_sha256_update(&p.as.sha256, in, n); break;
+  case SHA1: sha1_add(&p.as.sha1, in, n); break;
+  case SHA256: sha256_add(&p.as.sha256, in, n); break;
   case SHA512: mbedtls_sha512_update(&p.as.sha512, in, n); break;
 #ifdef DS_SHA1DC
   case SHA1_CHECKED: {
@@ -244,9 +328,9 @@ void *ds_crypto_end(const char *state) {
   int64_t size = 20;
   load(&p, state);
   switch (p.kind) {
-  case SHA1: mbedtls_sha1_finish(&p.as.sha1, out); break;
+  case SHA1: sha1_end(&p.as.sha1, out); break;
   case SHA256:
-    mbedtls_sha256_finish(&p.as.sha256, out);
+    sha256_end(&p.as.sha256, out);
     size = 32;
     break;
   case SHA512:

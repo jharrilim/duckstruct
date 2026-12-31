@@ -1,0 +1,2 @@
+["right", "right", "right", "Zlib: it decompresses to more than 100000 bytes", "right", "Zlib: the data ends before the compressed stream does", "right", "Zlib: incorrect header check", "right", "Zlib: 4 bytes come after the end of the compressed data", "true true", "Deflate: the data ends before the compressed stream does", "right"]
+[true, true, true, true]

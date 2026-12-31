@@ -256,6 +256,7 @@ pub(crate) fn link_executable(
   }
   if needs.crypto {
     runtime("crypto", crypto::RUNTIME_C);
+    runtime("sha", crypto::SHA_C);
   }
   if needs.big {
     runtime("big", big::RUNTIME_C);
