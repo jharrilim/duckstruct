@@ -6139,6 +6139,26 @@ impl Lowerer<'_, '_> {
           },
         ));
       }
+      if let (Some((num, big)), [at]) = (
+        tycheck::primitive_methods::number_read_by(method),
+        args,
+      ) {
+        let n = self.expr(b, at, scope)?;
+        let n = self.convert_number(b, n, Kind::Number)?;
+        let at = match Self::whole(b, n) {
+          Some(at) => at,
+          None => b.emit(Kind::Int, Op::NumberToInt(n)),
+        };
+        return Ok(b.emit(
+          Kind::Num(num),
+          Op::WordAt {
+            bytes: recv,
+            at,
+            ty: num,
+            big,
+          },
+        ));
+      }
       if let Some(m) = crate::llvm::bytes_methods::BytesMethod::from_name(method) {
         use crate::llvm::bytes_methods::BytesMethod::*;
         let mut vars = vec![recv];

@@ -146,6 +146,9 @@ pub fn call(
         Some(super::VALUES_RUNTIME_ID),
       )
     }
+    (Bytes, m) if tycheck::primitive_methods::number_read_by(m).is_some() => {
+      bytes_call(m, recv, args)
+    }
     (Bytes, "length") => (format!("{}.length", recv), None),
     (
       Bytes,

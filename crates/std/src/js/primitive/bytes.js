@@ -44,7 +44,38 @@ Duckstruct.Lib.Primitive.Bytes =
       }
       return n;
     }
+    // The `n` bytes of `b` from `at`, as a number: the prelude has checked that they're there.
+    function word(b, at, n, big) {
+      var sum = 0;
+      // (Not `<<`, which gives a signed one.)
+      for (var k = 0; k < n; k++) sum = sum * 256 + b[big ? at + k : at + n - 1 - k];
+      return sum;
+    }
+    // 8 of them are a `BigInt`, as every `u64` is.
+    function wide(b, at, big) {
+      var high = word(b, big ? at : at + 4, 4, big);
+      var low = word(b, big ? at + 4 : at, 4, big);
+      return (BigInt(high) << 32n) | BigInt(low);
+    }
     return {
+      __u16_le: function (b, at) {
+        return word(b, at, 2, false);
+      },
+      __u16_be: function (b, at) {
+        return word(b, at, 2, true);
+      },
+      __u32_le: function (b, at) {
+        return word(b, at, 4, false);
+      },
+      __u32_be: function (b, at) {
+        return word(b, at, 4, true);
+      },
+      __u64_le: function (b, at) {
+        return wide(b, at, false);
+      },
+      __u64_be: function (b, at) {
+        return wide(b, at, true);
+      },
       // An array of bytes, with `sep` between each two; or one of strings, where that isn't known.
       join: function (parts, sep) {
         if (typeof sep === "string") return parts.join(sep);

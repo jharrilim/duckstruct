@@ -212,6 +212,7 @@ impl Effects {
       | Op::Split(..)
       | Op::BytesLen(_)
       | Op::ByteAt(..)
+      | Op::WordAt { .. }
       | Op::BytesMethod { .. }
       | Op::Equal(..)
       | Op::ArrayJoin(..)

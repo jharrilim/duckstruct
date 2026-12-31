@@ -334,6 +334,12 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
     numbers::to_bytes_signature,
     numbers::to_be_bytes_evaluate,
   ),
+  method(Bytes, "__u16_le", 1, numbers::u16::signature, numbers::u16::le),
+  method(Bytes, "__u16_be", 1, numbers::u16::signature, numbers::u16::be),
+  method(Bytes, "__u32_le", 1, numbers::u32::signature, numbers::u32::le),
+  method(Bytes, "__u32_be", 1, numbers::u32::signature, numbers::u32::be),
+  method(Bytes, "__u64_le", 1, numbers::u64::signature, numbers::u64::le),
+  method(Bytes, "__u64_be", 1, numbers::u64::signature, numbers::u64::be),
   method(Bytes, "__i8s", 2, numbers::i8s::signature, numbers::i8s::le),
   method(Bytes, "__u8s", 2, numbers::u8s::signature, numbers::u8s::le),
   method(

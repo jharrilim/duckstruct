@@ -1,0 +1,33 @@
+// One number read from bytes, of each type and order, from every place, against the sum of its bytes.
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 40}") { Result::Ok(v) => v, Result::Err(e) => Input { n: 0 } }
+
+// Bytes of every kind: high bits set and not, zeros, and all ones.
+let data = (for i in 0..input.n {
+  (if i % 5 == 0 { 255 } else if i % 7 == 0 { 0 } else { (i * 83 + 29) % 256 }) as u8
+}).to_bytes()
+
+f sum(at: i32, n: i32, big: boolean): u64 = for k in 0..n |0u64| |all| {
+  let shift = if big { 8 * (n - 1 - k) } else { 8 * k }
+  all | ((data[at + k] as u64) << (shift as u64))
+}
+f places(n: i32): [i32] = for at in 0..(data.length() - n + 1) { at }
+
+print("u16 ${places(2).all(f(at) = data.read_u16_le(at) as u64 == sum(at, 2, false) && data.read_u16_be(at) as u64 == sum(at, 2, true))}")
+print("u32 ${places(4).all(f(at) = data.read_u32_le(at) as u64 == sum(at, 4, false) && data.read_u32_be(at) as u64 == sum(at, 4, true))}")
+print("u64 ${places(8).all(f(at) = data.read_u64_le(at) == sum(at, 8, false) && data.read_u64_be(at) == sum(at, 8, true))}")
+print("i16 ${places(2).all(f(at) = data.read_i16_le(at) == (sum(at, 2, false) as u16) as i16 && data.read_i16_be(at) == (sum(at, 2, true) as u16) as i16)}")
+print("i32 ${places(4).all(f(at) = data.read_i32_le(at) == (sum(at, 4, false) as u32) as i32 && data.read_i32_be(at) == (sum(at, 4, true) as u32) as i32)}")
+print("i64 ${places(8).all(f(at) = data.read_i64_le(at) == sum(at, 8, false) as i64 && data.read_i64_be(at) == sum(at, 8, true) as i64)}")
+// Some as they are, and floats.
+print(data.slice(0, 12).to_hex())
+print([data.read_u32_be(0), data.read_u32_le(0)])
+print([data.read_i64_be(0), data.read_i64_le(0)])
+print([data.read_u64_be(5), data.read_u64_le(5)])
+print(1.5.to_be_bytes().read_f64_be(0) + (input.n as f64).to_le_bytes().read_f64_le(0))
+print((0.25f32).to_be_bytes().read_f32_be(0))
+print((input.n as f16).to_le_bytes().read_f16_le(0))
+// Known as it's compiled.
+print(b"\x80\x00\x00\x01\xff\xfe\xfd\xfc".read_u32_be(0))
+print(b"\x80\x00\x00\x01\xff\xfe\xfd\xfc".read_i64_le(0))
+print(b"\x80\x00\x00\x01\xff\xfe\xfd\xfc".read_u16_be(6))

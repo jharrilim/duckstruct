@@ -2010,6 +2010,14 @@ pub(crate) enum Op {
   /// Asks for an array's elements from an integer index, as many as an integer count, to be
   /// brought closer than memory. There needn't be any. Always true.
   ArrayFetch(Var, Var, Var),
+  /// The unsigned integer `ty` that the bytes from an integer index are, the most significant first if
+  /// `big`. Not checked.
+  WordAt {
+    bytes: Var,
+    at: Var,
+    ty: tycheck::typed_hir::NumTy,
+    big: bool,
+  },
   /// New bytes: those of each number of an array, the most significant first if `big`.
   BytesOfNumbers {
     xs: Var,
@@ -2420,6 +2428,7 @@ macro_rules! operands_of {
         vec![$var!(xs), $var!(i), $var!(v)]
       }
       Op::BytesOfNumbers { xs, .. } => vec![$var!(xs)],
+      Op::WordAt { bytes, at, .. } => vec![$var!(bytes), $var!(at)],
       Op::NumbersOfBytes {
         bytes, at, count, ..
       } => vec![$var!(bytes), $var!(at), $var!(count)],
