@@ -1,0 +1,25 @@
+a struct's fields, set and changed
+Refs { all: Option::None, head: Option::None }
+Refs { all: Option::Some([Ref { name: "main", peeled: Option::None }]), head: Option::Some(Ref { name: "main", peeled: Option::Some("1f") }) }
+Option::Some(Ref { name: "main", peeled: Option::Some("1f") })
+Refs { all: Option::None, head: Option::Some(Ref { name: "dev", peeled: Option::None }) }
+an option of an option
+Option::None
+Option::Some(Option::None)
+Option::Some(Option::Some(4))
+enums in enums
+Found { kind: Option::None, read: Result::Ok(Option::None) }
+Found { kind: Option::Some(Kind::Packed { offset: Option::None }), read: Result::Err(Option::Some("main")) }
+Found { kind: Option::Some(Kind::Loose), read: Result::Ok(Option::Some(Kind::Packed { offset: Option::Some(4) })) }
+channels
+Option::Some(Option::None)
+Option::Some(Option::Some(Option::None))
+Option::Some(Option::Some(Option::Some(4)))
+Option::Some(Refs { all: Option::None, head: Option::None })
+Option::Some(Refs { all: Option::Some([Ref { name: "main", peeled: Option::Some("2e") }]), head: Option::None })
+threads
+Option::Some(Option::None)
+Refs { all: Option::Some([Ref { name: "main", peeled: Option::None }]), head: Option::None }
+three deep, in an array and a map
+[Option::None, Option::Some(Option::Some(Option::Some(4))), Option::Some(Option::None)]
+["main": Option::Some(Option::None), "n": Option::Some(Option::Some(4))]

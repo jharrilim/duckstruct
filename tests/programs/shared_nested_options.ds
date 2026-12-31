@@ -1,0 +1,84 @@
+// skip-js: `thread` needs a native build
+// An `Option` with another `Option` somewhere in it, kept in a `Shared`, sent on a channel, and
+// given by a thread. Each was read back as `Option::None`, or wasn't built at all.
+use task::{ channel }
+use thread::{ shared, Shared, thread, Stop }
+
+struct Input { n: i32, name: string }
+let input = match Input::decode("{\"n\": 4, \"name\": \"main\"}") {
+  Result::Ok(value) => value,
+  Result::Err(error) => Input { n: 0, name: "" },
+}
+
+struct Ref { name: string, peeled: Option<string> }
+struct Refs { all: Option<[Ref]>, head: Option<Ref> }
+
+print("a struct's fields, set and changed")
+let refs = shared(Refs { all: Option::None, head: Option::None })
+print(refs.get())
+refs.set(Refs {
+  all: Option::Some([Ref { name: input.name, peeled: Option::None }]),
+  head: Option::Some(Ref { name: input.name, peeled: Option::Some("1f") }),
+})
+print(refs.get())
+let had = refs.change(f(now: Refs) = (
+  Refs { all: Option::None, head: Option::Some(Ref { name: "dev", peeled: Option::None }) },
+  now.head,
+))
+print(had)
+print(refs.get())
+
+print("an option of an option")
+let twice: Shared<Option<Option<i32>>> = shared(Option::None)
+print(twice.get())
+twice.set(Option::Some(Option::None))
+print(twice.get())
+twice.set(Option::Some(Option::Some(input.n)))
+print(twice.get())
+
+print("enums in enums")
+enum Kind { Loose, Packed { offset: Option<i32> } }
+struct Found { kind: Option<Kind>, read: Result<Option<Kind>, Option<string>> }
+let found = shared(Found { kind: Option::None, read: Result::Ok(Option::None) })
+print(found.get())
+found.set(Found {
+  kind: Option::Some(Kind::Packed { offset: Option::None }),
+  read: Result::Err(Option::Some(input.name)),
+})
+print(found.get())
+found.set(Found {
+  kind: Option::Some(Kind::Loose),
+  read: Result::Ok(Option::Some(Kind::Packed { offset: Option::Some(input.n) })),
+})
+print(found.get())
+
+print("channels")
+let c: Channel<Option<Option<i32>>> = channel()
+c.send(Option::None)
+c.send(Option::Some(Option::None))
+c.send(Option::Some(Option::Some(input.n)))
+for _ in 0..3 {
+  print(c.recv().await)
+}
+f fill(to: Channel<Refs>, name: string) {
+  to.send(Refs { all: Option::None, head: Option::None })
+  to.send(Refs { all: Option::Some([Ref { name: name, peeled: Option::Some("2e") }]), head: Option::None })
+}
+let sent: Channel<Refs> = channel()
+fill(sent, input.name)
+for _ in 0..2 {
+  print(sent.recv().await)
+}
+
+print("threads")
+print(thread(f(_s: Stop): Option<Option<i32>> = Option::Some(Option::None)).await)
+print(thread(f(_s: Stop): Refs = Refs {
+  all: Option::Some([Ref { name: input.name, peeled: Option::None }]),
+  head: Option::None,
+}).await)
+
+print("three deep, in an array and a map")
+let deep: [Option<Option<Option<i32>>>] = [Option::None]
+print(deep.push(Option::Some(Option::Some(Option::Some(input.n)))).push(Option::Some(Option::None)))
+let by_name: Map<string, Option<Option<i32>>> = [:]
+print(by_name.set(input.name, Option::Some(Option::None)).set("n", Option::Some(Option::Some(input.n))))

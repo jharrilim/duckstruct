@@ -1992,3 +1992,38 @@ print(values.to_array())
 "#;
   assert_eq!(run_program(source), "[1, 2, 3, 4]\n[4, 3, 2, 1]\n");
 }
+
+/// Each use of such a channel would otherwise go by what it puts in it or takes itself, and read
+/// what's in it as something it isn't.
+#[test]
+fn llvm_a_channel_of_what_has_no_layout_is_an_error() {
+  use duckstruct_std::{globals_for_backend, module_external_signatures, Backend};
+
+  let parse =
+    parse("let c: Channel<f(i32): i32> = __task_channel()\nc.send(f(x: i32): i32 = x + 1)");
+  assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+  let mut tycheck = TyCheck::new(lower(Root::cast(parse.syntax()).expect("cast root")));
+  let leaves = module_external_signatures("task");
+  tycheck.infer_with_modules(
+    None,
+    Some(&globals_for_backend(Backend::Llvm)),
+    Some(&leaves),
+    Some(duckstruct_std::PRIMITIVE_METHODS),
+  );
+  assert!(
+    !tycheck.diagnostics.has_errors(),
+    "tycheck errors: {:?}",
+    tycheck.diagnostics.items()
+  );
+  let leaves: std::collections::HashMap<String, usize> =
+    leaves.iter().map(|(name, _)| (name.clone(), 0)).collect();
+  let error = LlvmGenerator::new(&tycheck)
+    .with_external_functions(leaves)
+    .generate_llvm()
+    .expect_err("a function has no layout of its own");
+  assert!(
+    error.contains("a `Channel<f(i32): i32>` can't be made"),
+    "{}",
+    error
+  );
+}

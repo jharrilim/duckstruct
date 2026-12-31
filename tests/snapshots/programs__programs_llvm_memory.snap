@@ -65,6 +65,7 @@ closures: live=0 allocations=0 bytes=0
 complex: live=0 allocations=388 bytes=17833
 compress_at: live=0 allocations=2055 bytes=1120203
 compress_formats: live=0 allocations=1421 bytes=1449377
+compress_reused: live=0 allocations=40461 bytes=7011106
 compress_tar: live=0 allocations=92095 bytes=5137296
 compress_zip: live=0 allocations=3358 bytes=218050
 counters: live=0 allocations=32 bytes=1910
@@ -73,6 +74,7 @@ crypto_hasher: live=0 allocations=55447 bytes=14644767
 crypto_kdfs: live=0 allocations=86 bytes=4913
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821
+crypto_sha_lengths: live=0 allocations=4238 bytes=9996826
 csv_hex_base32: live=0 allocations=1859 bytes=87953
 dataframe: live=0 allocations=1440 bytes=59139
 dataframe_groups: live=0 allocations=4377 bytes=188803
@@ -385,6 +387,7 @@ sequence_operators: live=0 allocations=1235 bytes=45354
 sets: live=0 allocations=474 bytes=23836
 sets_keep_their_type: live=0 allocations=486 bytes=20843
 shadowed_functions: live=0 allocations=0 bytes=0
+shared_nested_options: live=0 allocations=337 bytes=16410
 side_effects: live=0 allocations=0 bytes=0
 simd: live=0 allocations=4095 bytes=170327
 simd_as: live=0 allocations=13398 bytes=479387

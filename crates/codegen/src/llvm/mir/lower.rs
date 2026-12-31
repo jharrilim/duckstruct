@@ -2330,7 +2330,7 @@ impl Lowerer<'_, '_> {
     // And a number that's declared to be of a type parameter is what that is in this version.
     let of_params = self.generator.tycheck().lets_of_params.get(idx);
     let v = match self.generator.tycheck().ty_db.expr(idx).ty_ref().as_ref() {
-      ty @ Ty::Channel(_) => self.channel_as(b, v, of_params.unwrap_or(ty)),
+      ty @ Ty::Channel(_) => self.channel_as(b, v, of_params.unwrap_or(ty))?,
       _ => match of_params.and_then(|written| self.generator.kind_from_ty(written)) {
         Some(kind) if kind != b.kind(v) && self.can_coerce(b.kind(v), kind) => {
           self.coerce(b, v, kind)?
