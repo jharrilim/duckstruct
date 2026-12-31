@@ -242,7 +242,7 @@ print(double(job).await)      // fine
 
 Tasks run one at a time on a single thread, taking turns while they wait, so they never
 run in parallel and can't interfere with each other. (On the LLVM backend, the reading
-and writing itself happens on a helper thread, so other tasks run meanwhile.)
+and writing itself happens on a helper thread when other tasks are waiting, so they run meanwhile.)
 
 So a task that computes for a long time without waiting holds up every other. In a native
 build, [`thread`](../reference/thread/) runs a function on another thread instead, beside

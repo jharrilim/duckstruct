@@ -1,0 +1,38 @@
+// skip-js: `file` needs a native build
+// Named pipes. Opening or reading one waits for something to be written to it, which no other file
+// call may wait for: the writer was behind the reader, and neither ever went on.
+use file::{ open, read, read_bytes, write, OpenMode }
+use os::{ run }
+use thread::{ thread, Stop }
+
+let _ = (await run("mkfifo", ["pipe"]))?
+
+// Read and written by path, on the main thread and on another.
+f through(text: string): Task<Result<string, FileError>> = {
+  let reading = read_bytes("pipe")
+  let writing = write("pipe", text)
+  let got = (await reading)?
+  let _ = (await writing)?
+  got.to_text_lossy()
+}
+print(await through("from the main thread"))
+print(await thread(f(_s: Stop): Task<Result<string, FileError>> = through("from another").await))
+
+// Open ones, while other files are read and written.
+f opened(): Task<Result<Option<string>, FileError>> = {
+  let reading = open("pipe")
+  let writing = open("pipe", mode = OpenMode::Append)
+  let from = (await reading)?
+  let to = (await writing)?
+  let line = from.read_line()
+  print((await write("other", "elsewhere"))?)
+  print((await read("other"))?)
+  print((await to.write_text("a line\nand more"))?)
+  let first = (await line)?
+  let _ = to.close()
+  print((await from.read_line())?)
+  print((await from.read_line())?)
+  let _ = from.close()
+  first
+}
+print(await opened())

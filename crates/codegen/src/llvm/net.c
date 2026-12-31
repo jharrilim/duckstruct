@@ -291,6 +291,8 @@ typedef struct {
   pthread_cond_t work;
   letter *head, *tail;
   int started;
+  int busy; /* it's doing something, or a loop has it (`ds_loop_claim`) */
+  int ending; /* `ds_loop_helper`'s: it's over once it has done what it was given */
 } helper;
 enum { LOOKUPS, FILES, HASHES, READS, DEVICES, HELPERS };
 
@@ -379,8 +381,9 @@ static PER_LOOP int64_t timer_count, timer_room, timers_set;
 static PER_LOOP sock *slots;
 static PER_LOOP int64_t slot_count;
 static PER_LOOP done *ready_head, *ready_tail;
-/* Tasks held: queued work, lookups, connects, and results not yet handed over. */
-static PER_LOOP int64_t pending;
+/* Tasks held: queued work, lookups, connects, and results not yet handed over, which are how many
+ * of them. */
+static PER_LOOP int64_t pending, settled;
 
 static PER_LOOP int set_up;
 /* This loop's inbox, once it has been asked for, and how many letters are sure to come to it. */
@@ -495,6 +498,7 @@ static void ready(void *task, int ok, double n, char *data, int64_t len, const c
   if (ready_tail) ready_tail->next = d;
   else ready_head = d;
   ready_tail = d;
+  settled++;
 }
 
 static void succeed(void *task, double n) { ready(task, 1, n, NULL, 0, ""); }
@@ -1549,37 +1553,41 @@ static int open_letters(int readable) {
   return any;
 }
 
+static void free_helper(helper *h) {
+  pthread_mutex_destroy(&h->mutex);
+  pthread_cond_destroy(&h->work);
+  free(h);
+}
+
+/* Whether what this helper is doing has been given to another (`ds_loop_move`). */
+static _Thread_local int moved;
+
 static void *help(void *of) {
   helper *h = of;
   for (;;) {
     pthread_mutex_lock(&h->mutex);
-    while (!h->head) pthread_cond_wait(&h->work, &h->mutex);
+    while (h->busy || (!h->head && !h->ending)) pthread_cond_wait(&h->work, &h->mutex);
     letter *l = h->head;
+    if (!l) {
+      pthread_mutex_unlock(&h->mutex);
+      free_helper(h);
+      return NULL;
+    }
     h->head = l->next;
     if (!h->head) h->tail = NULL;
+    h->busy = 1;
     pthread_mutex_unlock(&h->mutex);
+    moved = 0;
     l->run(l);
-    ds_loop_post(l);
+    pthread_mutex_lock(&h->mutex);
+    h->busy = 0;
+    pthread_mutex_unlock(&h->mutex);
+    if (!moved) ds_loop_post(l);
   }
-  return NULL;
 }
 
-/* Has helper `which` do `run(given)`, and then this loop `open(given)`. */
-void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open)(letter *)) {
-  helper *h = &helpers[which];
-  letter *l = given;
-  l->run = run;
+static void give(helper *h, letter *l) {
   l->next = NULL;
-  ds_loop_expect(l, open);
-#ifdef DS_THREADS
-  /* A whole file that's read or written on a thread with nothing else to do is no trouble there, and
-   * so files are read at once on several. */
-  if (which == READS && pending == 1 && !ON_MAIN) {
-    run(l);
-    ds_loop_post(l);
-    return;
-  }
-#endif
   pthread_mutex_lock(&h->mutex);
   if (!h->started) {
     pthread_t thread;
@@ -1596,6 +1604,112 @@ void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open
   pthread_cond_signal(&h->work);
   pthread_mutex_unlock(&h->mutex);
 }
+
+/* A helper for what can block for good, as a read of a named pipe does until something's written to
+ * it: on one of those that everything shares, all the rest would wait for it, and that can be what's
+ * to write. */
+void *ds_loop_helper(void) {
+  helper *h = must(calloc(1, sizeof *h));
+  pthread_mutex_init(&h->mutex, NULL);
+  pthread_cond_init(&h->work, NULL);
+  return h;
+}
+
+/* It's given nothing more: it's over once it has done what it was given. */
+void ds_loop_helper_end(void *of) {
+  helper *h = of;
+  pthread_mutex_lock(&h->mutex);
+  h->ending = 1;
+  int started = h->started;
+  pthread_cond_signal(&h->work);
+  pthread_mutex_unlock(&h->mutex);
+  if (!started) free_helper(h);
+}
+
+/* From what a helper is doing: has helper `to` do `given` (its `run`) instead. */
+void ds_loop_move(void *to, void *given) {
+  give(to, given);
+  moved = 1;
+}
+
+/* Has helper `h`, of `ds_loop_helper`, do `run(given)`, and then this loop `open(given)`. */
+void ds_loop_help_on(void *h, void *given, void (*run)(letter *), void (*open)(letter *)) {
+  letter *l = given;
+  l->run = run;
+  ds_loop_expect(l, open);
+  give(h, l);
+}
+
+/* Whether reading or writing what's at `path` can block for good: a pipe or a device. */
+int ds_path_blocks(const char *path) {
+  struct stat st;
+  return stat(path, &st) == 0 && !S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode);
+}
+
+/* `io.rs`'s job, of `READS`: as far as we need it. */
+typedef struct {
+  letter letter;
+  int64_t kind;
+  const char *path;
+} io_job;
+static void (*read_or_write)(letter *);
+
+static void one_of_reads(letter *l) {
+  if (!ds_path_blocks(((io_job *)l)->path)) {
+    read_or_write(l);
+    return;
+  }
+  l->run = read_or_write;
+  void *own = ds_loop_helper();
+  ds_loop_move(own, l);
+  ds_loop_helper_end(own);
+}
+
+/* Has helper `which` do `run(given)`, and then this loop `open(given)`. */
+void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open)(letter *)) {
+  letter *l = given;
+  l->run = run;
+  if (which == READS) {
+    read_or_write = run;
+    l->run = one_of_reads;
+  }
+  ds_loop_expect(l, open);
+#ifdef DS_THREADS
+  /* A whole file that's read or written on a thread with nothing else to do is no trouble there, and
+   * so files are read at once on several. */
+  if (which == READS && pending == 1 && !ON_MAIN && !ds_path_blocks(((io_job *)l)->path)) {
+    run(l);
+    ds_loop_post(l);
+    return;
+  }
+#endif
+  give(&helpers[which], l);
+}
+
+#ifdef DS_FILES
+/* Whether nothing else is waiting on this loop but the task just held: all others have their
+ * results. What takes no time can then be done here, rather than on a helper and back. */
+int ds_loop_alone(void) { return pending - settled == 1; }
+
+/* Helper `which`, if it has nothing to do: it does nothing until it's given back, so that what's
+ * done here comes after what it was given, and before what it will be. */
+int ds_loop_claim(int64_t which) {
+  helper *h = &helpers[which];
+  pthread_mutex_lock(&h->mutex);
+  int free = !h->busy && !h->head;
+  if (free) h->busy = 1;
+  pthread_mutex_unlock(&h->mutex);
+  return free;
+}
+
+void ds_loop_unclaim(int64_t which) {
+  helper *h = &helpers[which];
+  pthread_mutex_lock(&h->mutex);
+  h->busy = 0;
+  if (h->head) pthread_cond_signal(&h->work);
+  pthread_mutex_unlock(&h->mutex);
+}
+#endif
 
 /* On the helper. */
 static void do_lookup(letter *l) {
@@ -2651,6 +2765,12 @@ void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_
   ready(task, ok, n, data ? copy(data, len) : NULL, data ? len : 0, "");
   if (*text) ready_tail->from = copy(text, (int64_t)strlen(text) + 1);
 }
+
+/* The same, but `data` is malloc'd, and ours from here on. */
+void ds_net_end_giving(void *task, int ok, double n, char *data, int64_t len, const char *text) {
+  ready(task, ok, n, data, data ? len : 0, "");
+  if (*text) ready_tail->from = copy(text, (int64_t)strlen(text) + 1);
+}
 #endif
 
 #if defined(DS_PROCESS) || defined(DS_SIGNALS) || defined(DS_CANCEL)
@@ -2804,6 +2924,7 @@ static int deliver(void) {
       const char *said = d->from ? d->from : d->code;
       void *text = ds_net_block(said, (int64_t)strlen(said));
       pending--;
+      settled--;
       ds_net_finish(d->task, d->ok, d->n, data, text);
       free(d->data);
       free(d->from);
