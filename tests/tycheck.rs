@@ -1810,6 +1810,41 @@ mod let_annotations {
   }
 }
 
+/// A function whose result is written gives that (docs/design/written-types.md).
+mod written_results {
+  use super::*;
+
+  fn errors(code: &str) -> Vec<String> {
+    let tycheck = tycheck(code);
+    let errors = tycheck.diagnostics.items().iter().filter(|d| d.is_error());
+    errors.map(|d| d.message().to_string()).collect()
+  }
+
+  /// A struct holds a function whose type doesn't say what it gives: a call of it can't tell either.
+  #[test]
+  fn what_a_field_gives_has_to_be_said() {
+    let kept = "struct Kept { by: f(i32), to: f(i32): string }\n";
+    for body in [
+      "k.by(x)",
+      "{ let y = x\n k.by(y) }",
+      "if x > 1 { \"a\" } else { k.by(x) }",
+      "match x { 1 => k.by(x), _ => \"a\" }",
+    ] {
+      let errs = errors(&format!("{kept}f told(k: Kept, x: i32): string = {body}"));
+      let says = "nothing says that `told` returns what it's declared to";
+      assert_eq!(errs, [says], "{}", body);
+    }
+    for fine in [
+      "f told(k: Kept, x: i32): string = k.to(x)",
+      "f told(k: Kept, x: i32) = k.by(x)",
+      "f told(k: Kept, x: i32): _ = k.by(x)",
+      "f told(k: Kept, x: i32): i32 { k.by(x)\n x }",
+    ] {
+      assert_eq!(errors(&format!("{kept}{fine}")), [""; 0], "{}", fine);
+    }
+  }
+}
+
 mod param_annotations {
   use super::*;
 
