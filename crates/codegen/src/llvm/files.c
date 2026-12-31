@@ -292,6 +292,49 @@ static const char **paths_of(job *j, int64_t *count) {
   return paths;
 }
 
+/* The folder that all of a job's paths are in, open, so that the system needn't find it again for each. */
+typedef struct {
+  int fd;     /* or `AT_FDCWD`, with a length of 0, if there's none */
+  size_t len; /* how much of each path it is, with the `/` after it */
+} base;
+
+#ifdef O_PATH
+enum { TO_LOOK_FROM = O_PATH };
+#else
+enum { TO_LOOK_FROM = O_RDONLY };
+#endif
+
+static base base_of(const char **paths, int64_t count) {
+  base none = {AT_FDCWD, 0};
+  /* (For a few, finding it takes as long.) */
+  if (count < 16) return none;
+  size_t len = strlen(paths[0]);
+  for (int64_t i = 1; i < count && len > 0; i++) {
+    size_t same = 0;
+    while (same < len && paths[i][same] == paths[0][same]) same++;
+    len = same;
+  }
+  while (len > 0 && paths[0][len - 1] != '/') len--;
+  if (len == 0) return none;
+  char *path = must(strndup(paths[0], len));
+  base b = {open(path, TO_LOOK_FROM | O_DIRECTORY | O_CLOEXEC), len};
+  free(path);
+  return b.fd < 0 ? none : b;
+}
+
+/* What `path` is from there, and in `fd`, what to look from. */
+static const char *from_base(base b, const char *path, int *fd) {
+  const char *rest = path + b.len;
+  /* (Nothing would be no path, and one that starts with a `/` would be another.) */
+  int is_whole = *rest == 0 || *rest == '/';
+  *fd = is_whole ? AT_FDCWD : b.fd;
+  return is_whole ? path : rest;
+}
+
+static void close_base(base b) {
+  if (b.len > 0) close(b.fd);
+}
+
 static int by_name(const void *a, const void *b) {
   return strcmp(*(char *const *)a, *(char *const *)b);
 }
@@ -358,14 +401,23 @@ static uint64_t nanoseconds(struct timespec t) {
   return (uint64_t)((int64_t)t.tv_sec * 1000000000 + (int64_t)t.tv_nsec);
 }
 
-static void info_of(const char *path, int follow, about *a) {
+/* As `%o` writes it. */
+static void put_octal(char out[8], unsigned mode) {
+  int digits = 1;
+  while (mode >> (3 * digits)) digits++;
+  for (int i = 0; i < digits; i++) out[i] = (char)('0' + (mode >> (3 * (digits - 1 - i)) & 7));
+}
+
+static void info_of(base b, const char *path, int follow, about *a) {
   struct stat st;
   memset(a, 0, sizeof *a);
-  if ((follow ? stat(path, &st) : lstat(path, &st)) < 0) {
+  int fd;
+  const char *rest = from_base(b, path, &fd);
+  if (fstatat(fd, rest, &st, follow ? 0 : AT_SYMLINK_NOFOLLOW) < 0) {
     snprintf(a->code, sizeof a->code, "%s", errno_name(errno));
     return;
   }
-  snprintf(a->mode, sizeof a->mode, "%o", (unsigned)(st.st_mode & 07777));
+  put_octal(a->mode, (unsigned)(st.st_mode & 07777));
   put(a->kind, S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : S_ISLNK(st.st_mode) ? 3 : 4);
   put(a->size, (uint64_t)st.st_size);
 #ifdef __APPLE__
@@ -385,11 +437,12 @@ typedef struct {
   const char **paths;
   about *all;
   int follow;
+  base base;
 } infos;
 
 static void one_info(void *of, int64_t i) {
   infos *w = of;
-  info_of(w->paths[i], w->follow, &w->all[i]);
+  info_of(w->base, w->paths[i], w->follow, &w->all[i]);
 }
 
 /* An `about` of the path; or, with `arg`, of as many as it says, with a NUL between each two.
@@ -399,8 +452,9 @@ static void info(job *j) {
   const char **paths = paths_of(j, &count);
   if (!paths) return;
   about *all = must(malloc(count > 0 ? (size_t)count * sizeof *all : 1));
-  infos w = {paths, all, j->what == INFO};
+  infos w = {paths, all, j->what == INFO, base_of(paths, count)};
   for_each(count, 512, one_info, &w);
+  close_base(w.base);
   free(paths);
   j->ok = 1;
   j->out = (char *)all;
@@ -443,13 +497,17 @@ typedef struct {
 } piece;
 
 /* The folder at `path`, as a `listed` and what comes after it. */
-static piece list_one(const char *path) {
+static piece list_one(base b, const char *path) {
   listed head;
   memset(&head, 0, sizeof head);
   entry **entries = NULL;
   int64_t count = 0, room = 0, length = 0;
-  DIR *dir = opendir(path);
+  int from;
+  const char *rest = from_base(b, path, &from);
+  int fd = openat(from, rest, O_RDONLY | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC);
+  DIR *dir = fd < 0 ? NULL : fdopendir(fd);
   int err = dir ? 0 : errno;
+  if (!dir && fd >= 0) close(fd);
   while (dir) {
     errno = 0;
     struct dirent *e = readdir(dir);
@@ -498,11 +556,12 @@ static piece list_one(const char *path) {
 typedef struct {
   const char **paths;
   piece *pieces;
+  base base;
 } lists;
 
 static void one_list(void *of, int64_t i) {
   lists *w = of;
-  w->pieces[i] = list_one(w->paths[i]);
+  w->pieces[i] = list_one(w->base, w->paths[i]);
 }
 
 static void list_all(job *j) {
@@ -510,8 +569,9 @@ static void list_all(job *j) {
   const char **paths = paths_of(j, &count);
   if (!paths) return;
   piece *pieces = must(malloc((size_t)(count + 1) * sizeof *pieces));
-  lists w = {paths, pieces};
+  lists w = {paths, pieces, base_of(paths, count)};
   for_each(count, 32, one_list, &w);
+  close_base(w.base);
   int64_t total = 0;
   for (int64_t i = 0; i < count; i++) total += pieces[i].len;
   char *out = must(malloc(total ? (size_t)total : 1));
