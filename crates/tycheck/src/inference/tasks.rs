@@ -193,10 +193,14 @@ impl TyCheck {
         {
           return Some(idx);
         }
-        TypedExpr::FunctionCall { def, ret, .. } => {
-          // `ret` is the body as this call runs it, where the checker followed it there.
+        TypedExpr::FunctionCall { def, ret, args, .. } => {
+          // `ret` is the body as this call runs it, where the checker followed it there. If not, it may
+          // call the functions it's given.
           let bodies = match self.ty_db.expr(ret) {
-            TypedExpr::VariableRef { .. } | TypedExpr::Unresolved => self.bodies_of(def),
+            TypedExpr::VariableRef { .. } | TypedExpr::Unresolved => {
+              let functions = std::iter::once(def).chain(args);
+              functions.flat_map(|f| self.bodies_of(f)).collect()
+            }
             _ => vec![*ret],
           };
           runs.extend(bodies.iter().filter(|b| !self.ty_db.contains_await(b)));

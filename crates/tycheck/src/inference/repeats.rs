@@ -205,7 +205,7 @@ impl TyCheck {
     let fresh = std::mem::take(&mut self.fresh_body);
     let mut given = std::mem::take(&mut self.held.given);
     if !fresh {
-      if let Some(gives) = self.gives_as_written(scope, &function, bindings) {
+      if let Some(gives) = self.gives_as_written(scope, &function, bindings, module_map) {
         self.check_in(self.origin.clone());
         // There's no body to look into, as for a call that a function makes of itself. (Not the
         // definition's: what's learned of a call's body is of that call.)

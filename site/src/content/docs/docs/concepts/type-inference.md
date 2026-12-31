@@ -140,8 +140,9 @@ There are limits: a function is followed 64 calls deep, and one top-level statem
 follows 20,000 calls in all. Past either, the call is left for when the program runs and
 its value isn't known.
 
-When an argument isn't known, following the call would never end, so a call from inside
-the function is given a type without checking the body again:
+When an argument isn't known, or what decides whether the call is made isn't, following
+the call would never end, so a call from inside the function is given a type without
+checking the body again:
 
 - the function's **declared result**, if it has one;
 - otherwise a **settled guess**. Where the function is defined, its body is checked with

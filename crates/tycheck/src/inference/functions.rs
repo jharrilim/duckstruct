@@ -651,6 +651,9 @@ impl TyCheck {
     if let Some(own) = own {
       own.reach(idx);
     }
+    if goes_by.is_some() && self.uses_unknown(&body_idx) {
+      self.note_unsure();
+    }
     let is_sure = self.end_checking(scope, idx);
     // (A default's function has no name of its own: its syntax is the field's.)
     if let (None, Some(token)) = (&default_of, ast.name()) {

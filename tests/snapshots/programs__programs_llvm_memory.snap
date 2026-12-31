@@ -38,7 +38,7 @@ block_comments: live=0 allocations=0 bytes=0
 block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=19 bytes=1183
 block_types: live=0 allocations=116 bytes=4144
-block_types_in_use: live=0 allocations=99 bytes=4406
+block_types_in_use: live=0 allocations=99 bytes=4398
 boolean_arrays: live=0 allocations=351 bytes=37570
 booleans: live=0 allocations=0 bytes=0
 borrowed_values: live=0 allocations=117 bytes=7206
@@ -163,6 +163,7 @@ generics: live=0 allocations=6 bytes=169
 gfx: live=0 allocations=4509 bytes=605509
 gfx_images: live=0 allocations=1162 bytes=66871
 gfx_random: live=0 allocations=78428 bytes=13870485
+given_functions: live=0 allocations=34 bytes=1767
 grouping_in_expressions: live=0 allocations=61 bytes=2743
 guards: live=0 allocations=59 bytes=2896
 half_floats: live=0 allocations=63 bytes=3034

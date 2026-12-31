@@ -153,6 +153,7 @@ program still compiles and gives the same answer; the work is done when it runs.
 | --- | --- |
 | A `while` loop | Never worked out: it may not end. |
 | A function calling itself with known arguments | 64 calls deep. |
+| A function calling itself where it may not, as in an `if` whose condition isn't known | Not followed: nothing says when it stops. |
 | Function bodies checked for one top-level statement | 20,000. |
 | Loop bodies checked for one top-level statement | 4,096, one for each element. |
 | A range with known ends | 64 numbers. A longer one is an array of unknown numbers. |
