@@ -1,0 +1,40 @@
+// A tuple's part that has more than one layout past its pattern's test: an `Option::Some` of `[]`, which
+// a loop starts with, and one of numbers. Natively, what either holds couldn't be read, as the part might
+// still have been the `Option::None` that the test had ruled out.
+use time::{ sleep }
+
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 4}") { Result::Ok(v) => v, Result::Err(e) => Input { n: 0 } }
+
+f get(n: i32): Option<[i32]> = if n == 7 { Option::None } else { Option::Some([n]) }
+
+f all(count: i32): Option<[i32]> = for i in 0..count |Option::Some([])| |acc| {
+  match (acc, get(i)) {
+    (Option::Some(all), Option::Some(own)) => Option::Some(all + own),
+    _ => break Option::None,
+  }
+}
+print(all(0))
+print(all(input.n))
+print(all(input.n * 3))
+
+// With one part from an awaited task, and an `Err` that ends it.
+f later(n: i32): Task<Result<Option<[i32]>, string>> = {
+  let _ = await sleep(1)
+  if n > 9 { Result::Err("too many") } else { Result::Ok(get(n)) }
+}
+f together(from: i32, to: i32): Task<Result<Option<[i32]>, string>> =
+  for i in from..to |Option::Some([])| |acc| {
+    let own = if i % 2 == 0 { later(i).await? } else { Option::Some([i * 10]) }
+    match (acc, own) { (Option::Some(all), Option::Some(own)) => Option::Some(all + own), _ => break Option::None }
+  }
+print(await together(0, input.n))
+print(await together(input.n, input.n + 9))
+
+// As an array's element, and a struct's field; three layouts, of which two fit.
+print(for i in 0..input.n |Option::Some([])| |acc| match [acc] { [Option::Some(all)] => Option::Some(all + [i]), _ => Option::None })
+struct Held<T> { it: T, n: i32 }
+print(for i in 0..input.n |Result::Ok([])| |acc| {
+  let held = Held { it: acc, n: i }
+  match held { Held { it: Result::Ok(all), n } => if n == 2 { Result::Err("two") } else { Result::Ok(all + [n]) }, Held { it: Result::Err(e) } => Result::Err(e + "!") }
+})
