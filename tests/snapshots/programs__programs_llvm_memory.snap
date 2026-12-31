@@ -215,7 +215,7 @@ known_parts: live=0 allocations=18 bytes=1181
 known_values_equal: live=0 allocations=7 bytes=445
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
-large_inputs_in_linear_time: live=0 allocations=819026 bytes=36656818
+large_inputs_in_linear_time: live=0 allocations=719022 bytes=32070290
 large_values: live=0 allocations=757 bytes=27238
 large_whole_numbers: live=0 allocations=20 bytes=971
 last_pushed: live=0 allocations=468 bytes=19439
@@ -372,8 +372,9 @@ recursive_versions_for_three_variants: live=0 allocations=6 bytes=304
 recursive_versions_of_a_list: live=0 allocations=8 bytes=298
 redefined_after_function: live=0 allocations=9 bytes=740
 redefined_by_function: live=0 allocations=0 bytes=0
-regex: live=0 allocations=5704 bytes=476889
-regex_errors: live=0 allocations=807 bytes=4604961
+regex: live=0 allocations=5456 bytes=455895
+regex_errors: live=0 allocations=10808 bytes=4881370
+regex_literals: live=0 allocations=5939149 bytes=472345933
 remainder: live=0 allocations=19 bytes=1381
 reserved_names: live=0 allocations=29 bytes=1390
 rest_anywhere: live=0 allocations=29 bytes=1027
