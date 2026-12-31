@@ -192,6 +192,22 @@ pub(super) fn to_hex_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
   Some(Ty::String(Some(hex.into())))
 }
 
+/// `b.__from_hex()`: the bytes that two hex digits each say, of either case, for `hex::decode`. `b""` if
+/// anything else is among them, or one is left over.
+pub(super) fn from_hex_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![], Ty::Bytes(None))
+}
+
+pub(super) fn from_hex_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
+  let text = known_bytes(recv)?;
+  let digit = |c: &u8| (*c as char).to_digit(16);
+  let pairs = text.chunks(2).map(|pair| match pair {
+    [high, low] => Some((digit(high)? * 16 + digit(low)?) as u8),
+    _ => None,
+  });
+  bytes(pairs.collect::<Option<Vec<u8>>>().unwrap_or_default())
+}
+
 pub(super) fn string_to_bytes_signature(recv: &Ty) -> Option<Ty> {
   matches!(recv, Ty::String(_)).then(|| Ty::Function {
     params: vec![],

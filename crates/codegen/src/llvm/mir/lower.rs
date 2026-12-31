@@ -6139,10 +6139,7 @@ impl Lowerer<'_, '_> {
           },
         ));
       }
-      if let (Some((num, big)), [at]) = (
-        tycheck::primitive_methods::number_read_by(method),
-        args,
-      ) {
+      if let (Some((num, big)), [at]) = (tycheck::primitive_methods::number_read_by(method), args) {
         let n = self.expr(b, at, scope)?;
         let n = self.convert_number(b, n, Kind::Number)?;
         let at = match Self::whole(b, n) {
@@ -6196,7 +6193,7 @@ impl Lowerer<'_, '_> {
         let kind = match m {
           Length | IndexOf | TextErrorAt | ArrayBadByte => Kind::Number,
           Contains | StartsWith | EndsWith => Kind::Bool,
-          Slice | ArrayToBytes => Kind::Bytes,
+          Slice | ArrayToBytes | FromHex => Kind::Bytes,
           ToTextLossy | ToHex => Kind::Str,
           Split => Kind::Array(self.generator.intern_array(Some(Kind::Bytes))),
           ToArray => Kind::Array(self.generator.intern_array(Some(Kind::Number))),

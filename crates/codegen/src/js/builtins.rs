@@ -153,7 +153,7 @@ pub fn call(
     (
       Bytes,
       m @ ("slice" | "index_of" | "contains" | "starts_with" | "ends_with" | "split"
-      | "to_text_lossy" | "__text_error_at" | "to_array" | "to_hex"),
+      | "to_text_lossy" | "__text_error_at" | "to_array" | "to_hex" | "__from_hex"),
     ) => bytes_call(m, recv, args),
     (
       Map,

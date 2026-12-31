@@ -137,6 +137,19 @@ Duckstruct.Lib.Primitive.Bytes =
       to_array: function (b) {
         return Array.from(b);
       },
+      // `b""` for what isn't pairs of digits.
+      __from_hex: function (b) {
+        if (b.length % 2 !== 0) return new Uint8Array(0);
+        var out = new Uint8Array(b.length / 2);
+        for (var i = 0; i < b.length; i++) {
+          var c = b[i];
+          var lower = c | 32;
+          var digit = c >= 48 && c <= 57 ? c - 48 : lower >= 97 && lower <= 102 ? lower - 87 : -1;
+          if (digit < 0) return new Uint8Array(0);
+          out[i >> 1] = out[i >> 1] * 16 + digit;
+        }
+        return out;
+      },
       to_hex: function (b) {
         var out = "";
         for (var i = 0; i < b.length; i++) out += (b[i] < 16 ? "0" : "") + b[i].toString(16);
