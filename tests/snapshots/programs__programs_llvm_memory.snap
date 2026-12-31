@@ -217,7 +217,7 @@ known_parts: live=0 allocations=18 bytes=1181
 known_values_equal: live=0 allocations=7 bytes=445
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
-large_inputs_in_linear_time: live=0 allocations=819026 bytes=36656818
+large_inputs_in_linear_time: live=0 allocations=719022 bytes=32070290
 large_values: live=0 allocations=757 bytes=27238
 large_whole_numbers: live=0 allocations=20 bytes=971
 last_pushed: live=0 allocations=468 bytes=19439
