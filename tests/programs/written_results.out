@@ -1,0 +1,18 @@
+Option::Some(7)
+7
+Option::None
+[7, "a"]
+a number
+[7, "z"]
+49
+[Square { side: 7 }, Named { side: 7, name: "a" }]
+{ x: 7, y: "a" }
+a
+[{ x: 7, y: "a" }]
+6
+11
+22
+told 7
+told 8
+8
+8.5

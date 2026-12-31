@@ -339,6 +339,7 @@ impl TyCheck {
       own.declare(known.then_some(written));
     }
     let reported = self.diagnostics.bundle.items.len();
+    self.start_checking(own.clone(), &params);
     let logged = self.ahead_log.len();
     let left_out = self.left_out_branches;
     if let Some(annotation) = ret {
@@ -445,6 +446,7 @@ impl TyCheck {
     // they stand for there.
     let mut generic_ret = None;
     let mut unsure_ret = None;
+    let mut goes_by = None;
     let mut declared_ret = None;
     let is_async = self.ty_db.contains_await(&body_idx);
     // A field's or parameter's default: what's said of it is about that.
@@ -605,8 +607,14 @@ impl TyCheck {
           ));
           self.diagnostics.push(d);
         }
-        if params.values().any(|p| !self.annotated_params.contains(p)) {
+        let told = self.tells_all(&body_ty);
+        if !told || params.values().any(|p| !self.annotated_params.contains(p)) {
           unsure_ret = Some(self.type_span(annotation));
+        }
+        // (One that never gives anything back says more than what's written.)
+        let returns = !matches!(body_ty, Ty::Never);
+        if told && returns && generic_ret.is_none() && self.is_all_written(&params, &declared) {
+          goes_by = Some(declared.clone());
         }
         if matches!(body_ty, Ty::Generic) {
           body_ty = declared;
@@ -643,6 +651,7 @@ impl TyCheck {
     if let Some(own) = own {
       own.reach(idx);
     }
+    let is_sure = self.end_checking(scope, idx);
     // (A default's function has no name of its own: its syntax is the field's.)
     if let (None, Some(token)) = (&default_of, ast.name()) {
       self.note_name(*body, token.text_range(), idx);
@@ -654,6 +663,9 @@ impl TyCheck {
     }
     if let Some(span) = unsure_ret {
       self.unsure_ret_types.insert(idx, span);
+    }
+    if let Some(ret) = goes_by.filter(|_| is_sure) {
+      self.written_results.insert(idx, ret);
     }
     if let Some(ret) = declared_ret {
       self.declared_ret_types.insert(idx, ret);

@@ -1,6 +1,6 @@
 # Going by the types that are written
 
-Status: designed, and tried out in a copy of the compiler. Not built yet.
+Status: step 1 is built, of [the steps](#steps).
 
 ## Why
 
@@ -11,10 +11,10 @@ body is mostly checked again for nothing.
 In the `git` package of `duckstruct-packages` (58,000 lines), 2,007 of the 2,134 named functions have all their types written.
 Checking their bodies for calls makes about 79% of all the typed expressions that such checks do, which is also what fills the memory:
 
-| Checking `git`'s program | Time | Memory |
+| `git`, `--dev`, after a comment changed | Time | Memory |
 |---|--:|--:|
-| Now | 17.7 s | 4.1 GB |
-| Going by the types that are written | 2.8 s | 0.7 GB |
+| Every call followed | 21 to 24 s | 4.4 GB |
+| Going by the types that are written, so far (step 1) | 12 s | 1.9 GB |
 
 ## The rule
 
@@ -42,7 +42,9 @@ Unless all that's given is known. Then the call is followed as it is now, so wha
 - Each parameter's type and the result's. An `impl`'s `self` has its type written by the `impl`.
 - A type that leaves something out doesn't count, wherever in it that is: `_`, `object`, and **`number`**, as it takes any number type
   and gives back the one it got. `f twice(x: number): number` stays as it is now.
-- A function's type counts (`by: f(i32): i32`), if it leaves nothing out. A function given for it is checked against it, as now.
+- **A shape in the result doesn't count.** `{ x: i32 }` says what a value has at least, so `f same(p: { x: i32 }): { x: i32 } = p` may give back more, and
+  natively that's another type. (One in a parameter is fine.)
+- A function's type is to count (`by: f(i32): i32`), if it leaves nothing out: that's step 2.
 - Type parameters don't yet: see below.
 
 ### The body has to give what's written
@@ -55,9 +57,8 @@ Checking a definition has three outcomes, not two:
 | Gives something else | An error, there, as now |
 | Can't be told | Its calls are followed, as now, and what each gives is checked against what's written |
 
-The third is let through now, as unknown fits anything, and it's its calls that find what's wrong. If they went by the types, nothing would. (What a call gives is
-only checked for generic functions and those with a parameter's type left out: `result_fits`. It has to be for all of the third kind.) These three are refused now,
-and were let through and crashed when the rule was tried without this:
+The third isn't an error, as unknown fits anything, and it's its calls that find what's wrong (`result_fits`). If they went by the types, nothing would.
+These three were let through and crashed when the rule was tried without this:
 
 ```duckstruct nocheck
 f swap<A, B>(p: Pair<A, B>): Pair<B, A> = p
@@ -65,15 +66,48 @@ f pick<A, B>(a: A, b: B): A = b
 f told(x: i32, by: f(i32)): string = by(x)   // what `by` gives isn't written
 ```
 
-So "can't be told" is any part of the body's type that's unknown (`Ty::has_unknown`). In a generic function a type parameter is unknown in the body, so all of them are
+So "can't be told" is any part of the body's type that's unknown, if there's a value of it (`TyCheck::tells_all`). The error of a `Result::Ok<i32, _>` needn't
+be known: it has none. In a generic function a type parameter is unknown in the body, so all of them are
 followed for now. Checking those with each parameter as a type of its own (`Ty::Param`) would tell, also for one that's never called: `pick` isn't an error today
 until something calls it. For `git` it'd gain nothing, so it's for later.
+
+Nothing can tell what a struct's `by: f(i32)` gives, not even a call. So a function whose result that is, is an error where it's defined, since it's written to give
+something. (Given to a `let` or a parameter with a type, it's still taken to fit. Natively that's refused when it's compiled, and in JavaScript it isn't.)
 
 ### What counts as known
 
 All of it: each number, string and boolean in it, and each field and element. `has_value` isn't enough, as it's so for an array
-of a known length with unknown elements. The limits on following calls stay. A function without parameters is followed too, but once, as each call of
-it is the same.
+of a known length with unknown elements. A variant without fields (`Option::None`) is all known. The limits on following calls stay. A function without
+parameters is followed too, but once, as each call of it is the same.
+
+### What the function needs has to be there
+
+A function can call ones further down. Run too early, what those use may have no value yet:
+
+```duckstruct fails
+f twice(n: i32): i32 = more(n) * 2
+print(twice(input.n))
+let by = input.n
+f more(n: i32): i32 = n + by
+```
+
+It's following `twice` that finds this. Going by its types, it was let through: JavaScript stopped with an error, and a native program used 0 for `by`.
+
+And what's further down isn't known where it's used, nor is the function itself. So what's wrong with that isn't found at the definition, but by a call:
+
+```duckstruct fails
+f total(n: i32): i32 = if total > n { 1 } else { 2 }        // `total` is a function
+f down(n: i32): i32 = if n > 1 { down("x") } else { n }     // what `down` is given isn't looked at yet
+```
+
+None of the 645 programs has either. So while a function is checked, it's noted (`Checking`):
+
+- **What it needs** that has no definition yet: functions, and methods of the `impl` that it's in. A call goes by the types if all of those are defined by then, and
+  what they need in turn. If it's in the body of another function, that one needs them as well.
+- **Whether it's unsure:** a function without a definition is used as a value, gives something that isn't known, or is given something that isn't sure to
+  fit. Nor is a function sure that needs one that isn't.
+
+Otherwise the call is followed, and finds what it did.
 
 ## How it's chosen
 
@@ -87,7 +121,7 @@ program that writes its types builds quickly.
 
 ### Folding more in a release build
 
-Following a body does two things: it finds types and mistakes, and it finds values, which are then written in place of the call. The second is an
+(Step 3, which isn't built.) Following a body does two things: it finds types and mistakes, and it finds values, which are then written in place of the call. The second is an
 optimization, so it can be asked for as one:
 
 ```toml
@@ -123,36 +157,46 @@ annotations are explained.
 
 ## What changes for programs
 
-- **A result is as wide as it's written.** `f some(n: i32): Option<i32> = Option::Some(n)` gives an `Option::Some<i32>` now, and
-  `match some(n) { Option::Some(v) => v }` is fine. It'd be an error, as `Option::None` isn't covered. In return, covering it
+- **A result is as wide as it's written.** `f some(n: i32): Option<i32> = Option::Some(n)` gave an `Option::Some<i32>` before, and
+  `match some(n) { Option::Some(v) => v }` was fine. It's an error, as `Option::None` isn't covered. In return, covering it
   isn't warned about any more ("unreachable `match` case"), and changing the body can't break who calls it.
 - **A trait as the result is all that's known of it.** With `f same(a: Area): Area`, `same(Sq { r: n }).r` is an error, as an `Area` has no `r`.
 - **Mistakes that depend on one known argument of several** are found when the program runs, as with `share(n, 0)`, or by a build with `fold = "full"`.
+- **More may be worked out**, as less of what a statement may take (20,000 bodies) goes to calls that say nothing new. That can show an error that smaller
+  programs have already: a recursion over an array that's known, such as `f go(xs: [i32], n: i32): i32 = if xs[n] > input.n { go(xs, n + 1) } else { n }`,
+  is followed past its end, as nothing says when it stops.
 
 None of the test programs, the examples or `git` needed a change.
 
+What a program does is the same, but it may allocate a little more or less: fewer special versions of functions are made, and an array may be converted to what's
+written once more. Of the 645 programs, 14 differ, by 6% of the bytes at most, and nearly all by less than 1%.
+
 ## How it's built
 
-1. **Where a call's body would be checked** (`check_called_body`), a function with all its types written gives its declared result instead. That's in
-   `declared_ret_types`: it's what a call that a function makes of itself goes by now. The definition's check notes which are confirmed.
-2. **Such a call has no body to look into** (`TypedExpr::Unresolved`, as those have). Giving it the definition's body looks right, but isn't: reading a
-   field of what a call gives also teaches the call's body that it has that field (`propogate_object_field_constraint`), and it's then the
-   definition that's taught. It refused 10 programs with "`f(V, i32): V` has no field `n`".
-3. **Whether a call does something** (`is_pure`) is looked up in its body, so without one it's taken to. That's safe, but a call whose result nothing
-   uses stays in the program. The definition should be asked instead.
-4. **Code generation doesn't change.** Natively a function is compiled for each combination of kinds it's given, and in JavaScript for number types, both apart from this.
+In `crates/tycheck/src/inference/written.rs`:
 
-`DS_FOLLOW_ALL=1` follows all calls as now, to compare with while it's being built.
+1. **The definition's check** (`infer_function`) notes the result of a function whose types are all written, if the body is sure to give it (`written_results`),
+   and what it needs.
+2. **Where a call's body would be checked** (`check_called_body`), it gives that instead.
+3. **Such a call has no body to look into** (`TypedExpr::Unresolved`), like one that a function makes of itself. Giving it the definition's body looks right, but isn't:
+   reading a field of what a call gives also teaches the call's body that it has that field (`propogate_object_field_constraint`), and it's then the
+   definition that's taught. It refused 10 programs with "`f(V, i32): V` has no field `n`". Nor can what it gives be called (`one(2)`, with `let one = told(n)`).
+4. **Whether a call does something** (`is_pure`) is as the definition does.
+5. **Code generation doesn't change.** Natively a function is compiled for each combination of kinds it's given, and in JavaScript for number types, both apart from this.
+
+`DS_FOLLOW_ALL=1` follows all calls, to compare with. What a program does should be the same.
 
 ### Steps
 
 | | What | `git`'s check | Memory |
 |---|---|--:|--:|
-| | Now | 17.7 s | 4.1 GB |
-| 1 | The rule, for functions that aren't given functions, with the check of what the body gives | 4.8 s | 1.1 GB |
+| | Every call followed | 17.7 s | 4.1 GB |
+| 1 | The rule, for functions that aren't given functions, with the check of what the body gives. **Built** | 4.8 s | 1.1 GB |
 | 2 | Functions that are given functions | 2.8 s | 0.7 GB |
 | 3 | `fold = "full"` | | |
 | 4 | The documentation | | |
+
+(Those are of the check alone, from trying it out, before what a function needs was looked at.)
 
 After each of 1 to 3: every test, on both backends; the output of each program the same; random edits, where a message that isn't said any more has to
 be of the kinds above; and the benchmarks.
@@ -161,28 +205,25 @@ Step 4 is `compile-time-evaluation.md` ("Calls are the important row"), `type-in
 and calls into modules in `modules-and-imports.md`. [modules.md](modules.md) has calls into modules checked through
 their bodies, so that known values go through them. That stays for functions with a type left out, and where all that's given is known.
 
-## What was tried
+## What was compared
 
-Steps 1 and 2, in a copy of the compiler from before #337 that has the changes of #340, against the same copy without them:
+With step 1, against the same compiler with `DS_FOLLOW_ALL=1`:
 
-- **`git`, `--dev`, after a comment changed:** 9.7 to 9.9 s rather than 25.4, and 1.4 GB rather than 4.8.
-- **Small projects:** `ds check --json` of `examples/vector-db` takes 143 ms rather than 197, and of `examples/api-server` 85 rather than 102.
-- **Tests:** the checker's 429 and the error messages' pass, and so do all 204 of `git` and `git/cli`.
-- **Programs:** the 512 in JavaScript and 323 of the 645 that run natively give what they did.
-- **Speed:** each of the 23 benchmarks in `bench/duckstruct` compiles to the same program, byte for byte.
+- **What's said.** 4,224 random edits of 320 test programs, 3,264 with mistakes, and 406 of projects with modules, 295 with mistakes. Where
+  following every call finds a mistake, this does too, and the other way around. In 36, there were fewer messages after the first. The edits are made
+  to be mean to this: names changed for those of functions, functions moved, and types left out. The 9,700 before those found three kinds of
+  mistakes that were let through, which is where being unsure is from.
+- **What programs do.** All 645 native test programs and 512 in JavaScript give what they should, and so do the 204 tests of `git` and `git/cli`.
+- **Speed.** Each of the 23 benchmarks in `bench/duckstruct` compiles to the same program, byte for byte.
+- **Small projects.** `ds check --json` of `examples/vector-db` takes 143 ms rather than 183, and of `examples/api-server` 82 rather than 95.
 
-The small projects, the 204 tests, the benchmarks and the release builds were tried before the check of what a body gives was in it.
-With that, fewer functions go by their types.
-
-Not tried: `fold = "full"`, mistakes made at random, what an editor shows, and the examples in the documentation.
-
-## A bug to fix first
-
-`struct S { by: f(i32) }` with `f a(s: S, x: i32): string = s.by(x)` is let through today and crashes, as nothing says that what a field's function gives isn't
-known. It's the third outcome above, with nothing at the call to find it.
+Tried out before that: step 2, for the table above, and the release builds of `git` with every call followed and not.
 
 ## Left for later
 
+- **`"${x}"` above an `impl ToString` for `x`'s type**, run too early, has the same problem as a function further down, and had it before: what the
+  `impl` uses may have no value yet.
+- **A recursion that's followed past the end of an array**, as above: what's in a branch that may not be taken shouldn't be an error for one call.
 - **What takes the time.** Nothing tells that a function is checked 1,152 times. `ds check` could list those that cost most, and say which would cost
   less with their result written.
 - **Keeping checks between builds.** A body can't change what a call gives once its types are written. So a function whose code and whose used types are

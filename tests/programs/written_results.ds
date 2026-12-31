@@ -1,0 +1,56 @@
+// A call of a function with its types written gives what they say, whatever its body gives for this call: what's
+// done with it, and what's printed, is the same.
+struct Input { n: i32, s: string }
+let input = Input::decode("{\"n\": 7, \"s\": \"a\"}")?
+let n = input.n
+
+// Wider than what the body gives.
+f some(n: i32): Option<i32> = Option::Some(n)
+f either(x: i32 | string): i32 | string = x
+f more(xs: [i32 | string]): [i32 | string] = xs.push("z")
+let kept = some(n)
+print(kept)
+print(match kept { Option::Some(x) => x, Option::None => 0 })
+print(for i in 0..3 |some(n)| |last| if i == 1 { Option::None } else { last })
+print([either(n), either(input.s)])
+print(if either(n) is i32 { "a number" } else { "not one" })
+print(more([n]))
+
+// A trait: which type it is comes from the value.
+trait Area { f area(self): i32 }
+struct Square { side: i32 }
+struct Named { side: i32, name: string }
+impl Area for Square { f area(self): i32 = self.side * self.side }
+impl Area for Named { f area(self): i32 = self.side }
+f same(a: Area): Area = a
+print(same(Square { side: n }).area())
+print([same(Square { side: n }), same(Named { side: n, name: input.s })])
+
+// A shape says what a value has at least, so what's given back has all that was given.
+f pick(n: i32, of: { x: i32 }): { x: i32 } = if n > 100 { { x: 0, y: "none" } } else { of }
+f all(n: i32, of: [{ x: i32 }]): [{ x: i32 }] = of
+print(pick(n, { x: n, y: input.s }))
+print(pick(n, { x: n, y: input.s }).y)
+print(all(n, [{ x: n, y: input.s }]))
+
+// Of the same function, one call is worked out and one isn't.
+f share(total: i32, among: i32): i32 = total / among
+print(share(12, 4) + share(n, 2))
+
+// Calls of ones further down, of themselves, and of what a function made here has from outside.
+f early(x: Square, n: i32): Square = grown(x, n)
+f grown(x: Square, n: i32): Square = if n == 0 { x } else { grown(Square { side: x.side + 1 }, n - 1) }
+print(early(Square { side: n }, 3).side + 1)
+let added = f(x: i32): i32 = x + n
+print(added(n) + added(1))
+
+// What does something does it, whether what it gives is used or not.
+f told(x: i32): i32 { print("told ${x}"); x }
+let unused = told(n)
+print(told(n + 1))
+
+// Read by what's written, for a number type of its own too.
+struct Meters { by: f64 }
+impl Meters { f plus(self, more: f64): Meters = Meters { by: self.by + more } }
+let far = Meters { by: n as f64 }
+print(far.plus(1).plus(0.5).by)

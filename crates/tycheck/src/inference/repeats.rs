@@ -201,6 +201,14 @@ impl TyCheck {
     // other arguments, which names those.
     let fresh = std::mem::take(&mut self.fresh_body);
     let mut given = std::mem::take(&mut self.held.given);
+    if !fresh {
+      if let Some(gives) = self.gives_as_written(scope, &function, bindings) {
+        self.check_in(self.origin.clone());
+        // There's no body to look into, as for a call that a function makes of itself. (Not the
+        // definition's: what's learned of a call's body is of that call.)
+        return (self.ty_db.alloc(TypedExpr::Unresolved), gives);
+      }
+    }
     self.give_type_params(&function, bindings, &mut given);
     let (mut key, refers_before) = self.arguments_key(scope, function, bindings);
     for (at, holds) in &given {

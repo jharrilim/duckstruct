@@ -126,7 +126,7 @@ impl TyCheck {
             Ty::Instance(name, .., None) => self
               .trait_impl_methods
               .get(&(trait_name.clone(), name.to_string(), method.clone()))
-              .is_some_and(|f| self.is_pure_method(f)),
+              .is_some_and(|f| self.is_pure_function(f)),
             _ => false,
           })
       }
@@ -152,8 +152,10 @@ impl TyCheck {
           }
           // Otherwise `ret` is the callee's body as inferred for this call, when the
           // checker followed the call into it. A builtin (`print`), a recursive call or a
-          // call it stopped inlining has a placeholder there instead.
+          // call it stopped inlining has a placeholder there instead. So has one that goes by the
+          // types its function is written with: that's as its definition is.
           _ => match self.ty_db.expr(ret) {
+            TypedExpr::Unresolved if self.is_by_types(def, ret) => self.is_pure_function(def),
             TypedExpr::VariableRef { .. } | TypedExpr::Unresolved => false,
             _ => self.is_pure(ret),
           },
@@ -162,18 +164,18 @@ impl TyCheck {
     }
   }
 
-  /// Whether calling the trait method implementation `f`, whatever it's given, only computes
-  /// its result: its body as checked on its own is pure. One that comes back to itself
-  /// (through a call on its fields, say) isn't counted as pure.
-  fn is_pure_method(&self, f: &TypedDatabaseIdx) -> bool {
+  /// Whether calling the function `f`, whatever it's given, only computes its result: its body as
+  /// checked on its own is pure. One that comes back to itself (a trait's method through a call on its
+  /// fields, say) isn't counted as pure.
+  fn is_pure_function(&self, f: &TypedDatabaseIdx) -> bool {
     let TypedExpr::FunctionDef(def) = self.ty_db.expr(f) else {
       return false;
     };
-    if !self.pure_methods_in_progress.borrow_mut().insert(*f) {
+    if !self.pure_functions_in_progress.borrow_mut().insert(*f) {
       return false;
     }
     let pure = self.is_pure(&def.body);
-    self.pure_methods_in_progress.borrow_mut().remove(f);
+    self.pure_functions_in_progress.borrow_mut().remove(f);
     pure
   }
 

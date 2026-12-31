@@ -1408,6 +1408,26 @@ mod purity {
     tycheck.is_pure(&value)
   }
 
+  /// A call that goes by the types its function is written with does what its definition does.
+  #[test]
+  fn a_call_by_its_types_is_as_pure_as_the_definition() {
+    let is_pure = |body: &str| {
+      let checked = tycheck(&format!(
+        "f told(s: string, long: boolean): string {{ {body} }}\n\
+         f go(s: string, long: boolean) = told(s, long)"
+      ));
+      let go = checked.ty_db.definition_expr("go").expect("definition");
+      match go {
+        tycheck::typed_hir::TypedExpr::FunctionDef(go) => checked.is_pure(&go.body),
+        other => panic!("{:?}", other),
+      }
+    };
+    assert!(is_pure("s + \"!\""));
+    assert!(is_pure("if long { s } else { \"a\" }"));
+    assert!(!is_pure("print(s)\n s"));
+    assert!(!is_pure("if long { s } else { told(s, true) }"));
+  }
+
   #[test]
   fn arithmetic_and_pure_calls_are_pure() {
     assert!(value_is_pure("let a = 1 + 2", "a"));
@@ -1813,11 +1833,305 @@ mod let_annotations {
 /// A function whose result is written gives that (docs/design/written-types.md).
 mod written_results {
   use super::*;
+  use tycheck::typed_hir::{Num, NumTy};
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = crate::checker(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
 
   fn errors(code: &str) -> Vec<String> {
-    let tycheck = tycheck(code);
+    let tycheck = check(code);
     let errors = tycheck.diagnostics.items().iter().filter(|d| d.is_error());
     errors.map(|d| d.message().to_string()).collect()
+  }
+
+  fn written(code: &str, name: &str) -> String {
+    let tycheck = check(code);
+    assert!(
+      !tycheck.diagnostics.has_errors(),
+      "{}: {:?}",
+      code,
+      tycheck.diagnostics.items()
+    );
+    let ty = tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    ty.map(|ty| ty.written().to_string()).unwrap_or_default()
+  }
+
+  /// The type of `call` where `n: i32`, `s: string` and `p: Sq` aren't known.
+  fn gives(defined: &str, call: &str) -> String {
+    written(
+      &format!(
+        "trait Area {{ f area(self): i32 }}\nstruct Sq {{ r: i32 }}\n\
+         impl Area for Sq {{ f area(self): i32 = self.r }}\n{defined}\n\
+         f go(n: i32, s: string, p: Sq) = {call}"
+      ),
+      "go",
+    )
+    .replace("f(i32, string, Sq): ", "")
+  }
+
+  #[test]
+  fn a_call_gives_the_result_thats_written() {
+    let some = "f some(n: i32): Option<i32> = Option::Some(n)";
+    assert_eq!(gives(some, "some(n)"), "Option<i32>");
+    // With the result left off, it's what the body gives.
+    let some = "f some(n: i32) = Option::Some(n)";
+    assert_eq!(gives(some, "some(n)"), "Option::Some<i32>");
+    let same = "f same(a: Area): Area = a";
+    assert_eq!(gives(same, "same(p)"), "Area");
+    let either = "f either(x: i32 | string): i32 | string = x";
+    assert_eq!(gives(either, "either(n)"), "i32 | string");
+    // A method, whose `self` its `impl` gives the type of.
+    let grown =
+      "impl Sq { f grown(self, by: i32): Option<Sq> = Option::Some(Sq { r: self.r + by }) }";
+    assert_eq!(gives(grown, "p.grown(n)"), "Option<Sq>");
+    // One that waits gives a task of it.
+    let later = "f later(t: Task<i32>, n: i32): Task<Option<i32>> { t.await; Option::Some(n) }\n\
+                 f go(t: Task<i32>, n: i32) = later(t, n)";
+    let gives = "f(Task<i32>, i32): Task<Option<i32>>";
+    assert_eq!(written(later, "go"), gives);
+  }
+
+  #[test]
+  fn what_is_known_is_still_worked_out() {
+    let i32 = |n| Ty::Number(NumTy::I32, Some(Num::Int(n)));
+    let share = "f share(total: i32, among: i32): i32 = total / among\n";
+    let a = check(&format!("{share}let a = share(12, 4)"));
+    expect_type_for_definition(&a, "a", i32(3));
+    assert_eq!(
+      errors(&format!("{share}let a = share(12, 0)")),
+      ["this divides an integer by zero"]
+    );
+    let last = "f last(xs: [i32]): i32 = xs[xs.length() - 1]\n";
+    let a = check(&format!("{last}let a = last([1, 2, 5])"));
+    expect_type_for_definition(&a, "a", i32(5));
+    // A variant without fields is all known.
+    let or =
+      "f or(n: Option<i32>, other: i32): i32 = match n { Option::Some(n) => n, _ => other }\n";
+    let a = check(&format!("{or}let a = or(Option::None, 4)"));
+    expect_type_for_definition(&a, "a", i32(4));
+    // Not all of it is: what's wrong is found when the program runs.
+    assert_eq!(
+      errors(&format!("{share}f go(n: i32) = share(n, 0)")),
+      [""; 0]
+    );
+    let share = share.replace("): i32", ")");
+    let errs = errors(&format!("{share}f go(n: i32) = share(n, 0)"));
+    assert_eq!(errs, ["this divides an integer by zero"]);
+  }
+
+  /// A type that leaves something out doesn't say what a call gives.
+  #[test]
+  fn what_is_left_out_comes_from_the_call() {
+    let twice = "f twice(x: number): number = x * 2";
+    assert_eq!(gives(twice, "twice(n)"), "i32");
+    // A shape says what a value has at least.
+    let shape = "f same(a: i32, p: { r: i32 }): { r: i32 } = p";
+    assert_eq!(gives(shape, "same(n, { r: n, q: s }).q"), "string");
+    let first = "f first(n: i32, xs: array): i32 | string = xs[0]";
+    assert_eq!(gives(first, "first(n, [s])"), "string");
+    let first = "f first<T>(xs: [T], n: i32): T = xs[n]";
+    assert_eq!(gives(first, "first([s], n)"), "string");
+  }
+
+  /// Calls go by what's written only where the definition is sure to give that. Where it can't tell, each
+  /// call is looked at.
+  #[test]
+  fn a_result_that_isnt_what_is_written_is_found() {
+    let wrong = |code: &str| errors(&format!("struct Two<A, B> {{ a: A, b: B }}\n{code}"));
+    for code in [
+      "f told(x: i32): string = x",
+      "f told(x: i32): string = if x > 3 { x } else { \"small\" }",
+      "f told(x: i32): Option<string> = Option::Some(x)",
+      "f told(x: i32): string = later(x)\nf later(y) = y",
+      "f told(x: i32): string = down(x)\nf down(n) = if n == 0 { 0 } else { down(n - 1) }",
+      "f told(x: i32): string { let xs = []\n let ys = xs.push(x)\n ys[0] }",
+    ] {
+      // At the definition, whether it's called or not, and only there.
+      let says = "`told` returns the wrong type";
+      assert_eq!(wrong(code), [says], "{}", code);
+      let called = format!("{code}\nf go(n: i32) = told(n)");
+      assert!(
+        wrong(&called).iter().all(|e| e == says),
+        "{}: {:?}",
+        called,
+        wrong(&called)
+      );
+    }
+    for code in [
+      "f told<A, B>(p: Two<A, B>): Two<B, A> = p\nf go(n: i32, s: string) = told(Two { a: n, b: s })",
+      "f told<A, B>(a: A, b: B): A = b\nf go(n: i32, s: string) = told(n, s)",
+      "f told(x: i32, by: f(i32)): string = by(x)\nf go(n: i32) = told(n, f(x) = x + 1)",
+      "f told(x: i32, xs: array): string = xs[x]\nf go(n: i32) = told(n, [n])",
+    ] {
+      assert_eq!(wrong(code), ["`told` returns the wrong type here"], "{}", code);
+    }
+  }
+
+  /// A function above others can call them, but not run before what they use has a value. That's found by
+  /// following calls, so one that goes by its types has to know what it needs.
+  #[test]
+  fn what_a_call_needs_has_to_be_defined() {
+    let start = "f start(n: i32): i32 = start(n)\n";
+    let too_early = |name: &str| format!("`{name}` is used before its definition");
+    for (code, early) in [
+      ("f a(n: i32): i32 = b(n)", "b"),
+      ("f z(n: i32): i32 = b(n)\nf a(n: i32): i32 = z(n)", "b"),
+      // One that doesn't write its types is on the way.
+      ("f z(n) = b(n)\nf a(n: i32): i32 = z(n)", "b"),
+      // It's in a function made in it.
+      (
+        "f a(n: i32): i32 { let g = f(x: i32): i32 = b(x); g(n) }",
+        "b",
+      ),
+    ] {
+      let below = "let by = start(2)\nf b(n: i32): i32 = n + by";
+      let early = [too_early(early)];
+      let run = "let run = a(start(1))";
+      assert_eq!(
+        errors(&format!("{start}{code}\n{run}\n{below}")),
+        early,
+        "{}",
+        code
+      );
+      // Another function may call it, and is as early.
+      let through = "f c(n: i32): i32 = a(n)\nlet run = c(start(1))";
+      assert_eq!(
+        errors(&format!("{start}{code}\n{through}\n{below}")),
+        early,
+        "{}",
+        code
+      );
+      // It's fine once that's defined.
+      let fine = [""; 0];
+      assert_eq!(
+        errors(&format!("{start}{code}\n{below}\n{run}")),
+        fine,
+        "{}",
+        code
+      );
+      let through = "f c(n: i32): i32 = a(n)";
+      assert_eq!(
+        errors(&format!(
+          "{start}{code}\n{through}\n{below}\nlet run = c(start(1))"
+        )),
+        fine
+      );
+      // In a block too.
+      let block = |inner: &str| format!("{start}f go(m: i32): i32 {{\n{inner}\nrun }}");
+      assert_eq!(
+        errors(&block(&format!("{code}\n{run}\n{below}"))),
+        early,
+        "{}",
+        code
+      );
+      assert_eq!(
+        errors(&block(&format!("{code}\n{below}\n{run}"))),
+        fine,
+        "{}",
+        code
+      );
+    }
+    // `b` is defined, and what that needs isn't.
+    let code = "f a(n: i32): i32 = b(n)\nf b(n: i32): i32 = c(n)\nlet run = a(start(1))\n\
+                let by = start(2)\nf c(n: i32): i32 = n + by";
+    assert_eq!(errors(&format!("{start}{code}")), [too_early("c")]);
+    // What a struct's field is left out for.
+    let code = "f a(n: i32): i32 = P { n: n }.k\nlet run = a(start(1))\n\
+                let by = start(2)\nstruct P { n: i32, k: i32 = by }";
+    let says = "`P`'s default for `k` is used before its definition";
+    assert_eq!(errors(&format!("{start}{code}")), [says]);
+    // Two that call each other.
+    let code = "f a(n: i32): i32 = if n > 2 { b(n - 1) } else { n }\n\
+                f b(n: i32): i32 = if n > 3 { a(n - 2) } else { by }\n";
+    let (run, by) = ("let run = a(start(1))", "let by = start(2)");
+    let above = format!("{start}{by}\n{code}{run}");
+    assert_eq!(errors(&above), [""; 0]);
+  }
+
+  /// A function used as a value where it has no definition yet isn't known there, so what's wrong with that is
+  /// found by a call.
+  #[test]
+  fn what_isnt_known_at_the_definition_is_looked_at_by_calls() {
+    for code in [
+      "f a(n: i32): i32 = if a > 2 { n } else { 0 }",
+      "f a(n: i32): i32 { let same = f(m: i32): i32 = if a > 2 { m } else { 0 }\n same(n) }",
+      "f a(n: i32): i32 = if b > 2 { n } else { 0 }\nf b(n: i32): i32 = n",
+    ] {
+      let errs = errors(&format!("{code}\nf go(n: i32) = a(n)"));
+      assert_eq!(errs.len(), 1, "{}: {:?}", code, errs);
+      assert!(errs[0].contains("cannot compare"), "{}: {:?}", code, errs);
+    }
+    // Nor is what's given to one that's being defined looked at there.
+    for (code, call) in [
+      (
+        "f a(n: i32): i32 = if n > 1 { a(\"x\") } else { n }",
+        "a(n)",
+      ),
+      ("f a(n: i32): i32 = if n > 1 { a() } else { n }", "a(n)"),
+      (
+        "f a(n: i32): i32 { let in_it = f(m: i32): i32 = a(\"x\")\n in_it(n) }",
+        "a(n)",
+      ),
+      (
+        "impl Q { f a(self, n: i32): i32 = if n > 1 { self.a(\"x\") } else { n } }",
+        "q.a(n)",
+      ),
+      (
+        "impl Q { f a(self, n: i32): i32 = self.b(\"x\")\n f b(self, n: i32): i32 = n }",
+        "q.a(n)",
+      ),
+      (
+        "impl Q { f z(self, n: i32): i32 = self.a(n)\n f a(self, n: i32): i32 = self.b(\"x\")\n\
+         f b(self, n: i32): i32 = n }",
+        "q.z(n)",
+      ),
+      // Two need the one that's wrong, which is checked ahead for the first.
+      (
+        "f z(n: i32): i32 = a(n)\nf y(n: i32): i32 = a(n)\n\
+         f a(n: i32): i32 = if a > n { 1 } else { 2 }",
+        "y(n)",
+      ),
+    ] {
+      let errs = errors(&format!(
+        "struct Q {{ n: i32 }}\n{code}\nf go(q: Q, n: i32) = {call}"
+      ));
+      assert_eq!(errs.len(), 1, "{}: {:?}", code, errs);
+      let says = [
+        "doesn't fit",
+        "takes 1 argument but 0 were given",
+        "cannot compare",
+      ];
+      assert!(
+        says.iter().any(|s| errs[0].contains(s)),
+        "{}: {:?}",
+        code,
+        errs
+      );
+    }
+  }
+
+  /// What a call gives isn't a function, though there's no body that says so.
+  #[test]
+  fn what_a_call_gives_cant_be_called() {
+    let told = "f told(n: i32): i32 = n\n";
+    let errs = errors(&format!("{told}f go(n: i32) = told(n)(n)"));
+    assert_eq!(errs, ["this is not a function"]);
+    let errs = errors(&format!(
+      "{told}f go(n: i32) {{ let one = told(n)\n one(n) }}"
+    ));
+    assert_eq!(errs, ["`one` is not a function"]);
+  }
+
+  /// What's read of what a call gives isn't learned of the function.
+  #[test]
+  fn a_call_teaches_the_definition_nothing() {
+    let code = "f early(x: Sq, n: i32): Sq = power(x, n)\n\
+                f power(x: Sq, n: i32): Sq = if n == 0 { x } else { power(x, n - 1) }";
+    assert_eq!(gives(code, "early(p, n).r + early(p, n).r"), "i32");
   }
 
   /// A struct holds a function whose type doesn't say what it gives: a call of it can't tell either.

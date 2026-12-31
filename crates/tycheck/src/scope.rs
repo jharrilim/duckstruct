@@ -283,6 +283,19 @@ pub struct Unfinished {
   pub block: Option<usize>,
 }
 
+/// What a [`Later`] function is for a call made from somewhere (see [`Scope::standing`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+  /// Defined, for good.
+  Defined(TypedDatabaseIdx),
+  /// Defined in this copy of its block, which is checked ahead.
+  Ahead(TypedDatabaseIdx),
+  /// Not defined yet, but by the time that the call is made: it's in a function's body.
+  Later,
+  /// Not defined yet when the call is made.
+  TooEarly,
+}
+
 /// What looking a name up finds: the innermost thing called that.
 #[derive(Debug)]
 enum Found<'a> {
@@ -867,6 +880,35 @@ impl Scope {
       Found::Reached(_, reached) => Some(reached.def),
       _ => None,
     }
+  }
+
+  /// What `later` is for something called from here that calls it.
+  pub fn standing(&self, later: &Rc<Later>) -> Standing {
+    match self.stands(later) {
+      Found::Reached(_, reached) => match later.def.get() {
+        Some(_) => Standing::Defined(reached.def),
+        None => Standing::Ahead(reached.def),
+      },
+      Found::Unfinished(Unfinished { block: Some(_), .. }) => Standing::Later,
+      // Its own body is being checked, or nothing here knows it.
+      _ => {
+        let own = |frame: &Frame| frame.own.as_ref().is_some_and(|own| Rc::ptr_eq(own, later));
+        match self.frames.iter().any(|frame| own(frame)) {
+          true => Standing::Later,
+          false => Standing::TooEarly,
+        }
+      }
+    }
+  }
+
+  /// Whether a block that this is in, or a function whose body this is in, has yet to define `later`.
+  pub fn has_yet_to_define(&self, later: &Rc<Later>) -> bool {
+    let is_it = |other: &Rc<Later>| Rc::ptr_eq(other, later);
+    let has = |frame: &Frame| {
+      let pending = frame.pending.get(&later.name);
+      frame.own.iter().chain(pending).any(is_it)
+    };
+    self.definition_of(later).is_none() && self.frames.iter().any(|frame| has(frame))
   }
 
   /// Where `later` stands, if it has no definition yet and can be called from here.
