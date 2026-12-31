@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use data_structures::FxIndexMap;
 use tycheck::typed_db::TypedDatabaseIdx;
 
 /// What's around a version's number in its mark. Never in the output otherwise: strings are
@@ -61,7 +62,9 @@ struct Shared {
 pub(super) struct Versions {
   all: Vec<Version>,
   by_body: HashMap<(TypedDatabaseIdx, bool), usize>,
-  shared: HashMap<Of, Shared>,
+  /// In the order their first versions were met, so that what's named as they're written has the
+  /// same names every time.
+  shared: FxIndexMap<Of, Shared>,
 }
 
 /// A body to be written.
@@ -338,4 +341,31 @@ fn replace_marks(js: &str, mut name: impl FnMut(usize, Option<&str>, usize) -> S
     }
   }
   out
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use data_structures::arena::RawIdx;
+
+  #[test]
+  fn functions_are_rewritten_in_the_order_they_were_met() {
+    let mut versions = Versions::default();
+    let numbers = [7, 3, 9, 1, 8, 2, 6, 4, 5, 0];
+    for n in numbers {
+      let of = Of {
+        def: TypedDatabaseIdx::from_raw(RawIdx::from(n)),
+        blocking: false,
+      };
+      let body = TypedDatabaseIdx::from_raw(RawIdx::from(n + 10));
+      versions.add(of, format!("f{n}"), body, None);
+      versions.write_shared(of, n.to_string());
+    }
+    let mut seen = Vec::new();
+    versions.rewrite(|text| {
+      seen.push(text.to_string());
+      text.to_string()
+    });
+    assert_eq!(seen, numbers.map(|n| n.to_string()));
+  }
 }
