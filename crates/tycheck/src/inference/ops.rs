@@ -449,6 +449,9 @@ impl TyCheck {
     }
     // `x is T && x ...`: the right side only runs when the left is true (false for `||`),
     // so it sees the left side's narrowing.
+    let is_known = matches!(self.ty_db.expr(&lhs_idx).ty(), Ty::Boolean(Some(_)));
+    let may_run = matches!(op, hir::BinaryOp::And | hir::BinaryOp::Or) && !is_known;
+    self.undecided += usize::from(may_run);
     let rhs_idx = match op {
       hir::BinaryOp::And => {
         let narrowed = self.narrowings(&lhs_hir, &lhs_idx).then;
@@ -460,6 +463,7 @@ impl TyCheck {
       }
       _ => self.infer_expr(scope, rhs_idx, module_map),
     };
+    self.undecided -= usize::from(may_run);
     let (lhs_ty, rhs_ty) = (self.operand_ty(scope, &lhs_idx), self.operand_ty(scope, &rhs_idx));
     if matches!(lhs_ty, Ty::Void) || matches!(rhs_ty, Ty::Void) {
       let side = if matches!(lhs_ty, Ty::Void) { ast.lhs() } else { ast.rhs() };

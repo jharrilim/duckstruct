@@ -228,11 +228,14 @@ impl TyCheck {
       is_typed: params.iter().all(is_typed),
       ..Checking::default()
     });
+    // (It may never be called.)
+    self.undecided += 1;
   }
 
   /// Keeps what was noted of the function `idx`, whose body has been checked in `scope`. Whether nothing's
   /// unsure of it.
   pub(super) fn end_checking(&mut self, scope: &Scope, idx: TypedDatabaseIdx) -> bool {
+    self.undecided -= 1;
     let Some(Checking {
       mut needs, unsure, ..
     }) = self.checking.pop()

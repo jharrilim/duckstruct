@@ -800,7 +800,9 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> (TypedDatabaseIdx, Ty) {
     let outer = std::mem::replace(&mut self.body_type_params, params.clone());
+    let undecided = self.undecided;
     let checked = self.infer_function_body(scope, body, module_map);
+    self.undecided = undecided;
     self.body_type_params = outer;
     checked
   }

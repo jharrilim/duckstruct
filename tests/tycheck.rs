@@ -1830,6 +1830,91 @@ mod let_annotations {
   }
 }
 
+/// A function that calls itself with what's known is followed, but only as far as it's sure to go.
+mod known_recursion {
+  use super::*;
+  use tycheck::typed_hir::{Num, NumTy};
+
+  /// With `start(1)` a number that isn't known.
+  fn check(code: &str) -> TyCheck {
+    tycheck(&format!("f start(n: i32): i32 = start(n)\n{code}"))
+  }
+
+  fn errors(code: &str) -> Vec<String> {
+    let tycheck = check(code);
+    let errors = tycheck.diagnostics.items().iter().filter(|d| d.is_error());
+    errors.map(|d| d.message().to_string()).collect()
+  }
+
+  const MAY: &str =
+    "f may(n: i32): Option<i32> = if n > start(1) { Option::Some(n) } else { Option::None }\n";
+
+  #[test]
+  fn it_isnt_followed_where_it_may_not_be_called() {
+    for body in [
+      "if xs[n] > start(1) { go(xs, n + 1) } else { n }",
+      "if xs[n] > start(1) { n } else { go(xs, n + 1) }",
+      "match xs[n] > start(1) { true => go(xs, n + 1), false => n }",
+      "match may(xs[n]) { Option::Some(x) => go(xs, n + 1), _ => n }",
+      "if xs[n] > start(1) && go(xs, n + 1) > 2 { 1 } else { n }",
+      "if xs[n] > start(1) || go(xs, n + 1) > 2 { 1 } else { n }",
+      "{ guard xs[n] > start(1) else { n }\n go(xs, n + 1) }",
+      "{ let Option::Some(x) = may(xs[n]) else { n }\n go(xs, n + 1) }",
+      "while xs[n] > start(1) |0| |a| go(xs, n + 1)",
+      "for k in 0..xs[n] - start(1) |0| |a| a + go(xs, n + 1)",
+      "if xs[n] > start(1) { on(xs, n) } else { n }",
+    ] {
+      for go in ["f go(xs: [i32], n: i32): i32", "f go(xs, n)"] {
+        let on = "f on(xs: [i32], n: i32): i32 = go(xs, n + 1)";
+        let errs = errors(&format!("{MAY}{go} = {body}\n{on}\nlet a = go([1, 2], 0)"));
+        assert_eq!(errs, [""; 0], "{} = {}", go, body);
+      }
+    }
+    let tried = "f go(xs: [i32], n: i32): Option<i32> { let x = may(xs[n])?\n go(xs, n + 1)? }";
+    assert_eq!(
+      errors(&format!("{MAY}{tried}\nlet a = go([1, 2], 0)")),
+      [""; 0]
+    );
+  }
+
+  #[test]
+  fn it_is_where_its_sure_to_be() {
+    let past = "index 2 is past the end of an array of 2 elements";
+    for body in [
+      "if xs[n] > 0 { go(xs, n + 1) } else { n }",
+      "match xs[n] > 0 { true => go(xs, n + 1), false => n }",
+      "{ guard xs[n] > 0 else { n }\n go(xs, n + 1) }",
+      "xs[n] + go(xs, n + 1)",
+    ] {
+      let errs = errors(&format!(
+        "f go(xs: [i32], n: i32): i32 = {body}\nlet a = go([1, 2], 0)"
+      ));
+      assert_eq!(errs, [past], "{}", body);
+    }
+    // A call that may not be made is still looked at, once.
+    let at = "f at(xs: [i32], n: i32): i32 = xs[n]";
+    let errs = errors(&format!(
+      "{at}\nlet a = if start(1) > 2 {{ at([1, 2], 2) }} else {{ 0 }}"
+    ));
+    assert_eq!(errs, [past]);
+  }
+
+  #[test]
+  fn what_it_gives_is_known() {
+    let i32 = |n| Ty::Number(NumTy::I32, Some(Num::Int(n)));
+    let fact = "f fact(n: i32): i32 = if n <= 1 { 1 } else { n * fact(n - 1) }";
+    let t = check(&format!("{fact}\nlet a = fact(5)"));
+    expect_type_for_definition(&t, "a", i32(120));
+    // Where the call itself may not be made, too.
+    let t = check(&format!("{fact}\nf go(n: i32) {{ let a = if n > 2 {{ fact(5) == 120 }} else {{ true }}\n a }}\nlet a = fact(6)"));
+    expect_type_for_definition(&t, "a", i32(720));
+    let sum =
+      "f sum(xs: [i32], n: i32): i32 = match n < 3 { true => xs[n] + sum(xs, n + 1), false => 0 }";
+    let t = check(&format!("{sum}\nlet a = sum([1, 2, 4], 0)"));
+    expect_type_for_definition(&t, "a", i32(7));
+  }
+}
+
 /// A function whose result is written gives that (docs/design/written-types.md).
 mod written_results {
   use super::*;
