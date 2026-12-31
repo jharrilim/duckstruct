@@ -1830,6 +1830,91 @@ mod let_annotations {
   }
 }
 
+/// A function that calls itself with what's known is followed, but only as far as it's sure to go.
+mod known_recursion {
+  use super::*;
+  use tycheck::typed_hir::{Num, NumTy};
+
+  /// With `start(1)` a number that isn't known.
+  fn check(code: &str) -> TyCheck {
+    tycheck(&format!("f start(n: i32): i32 = start(n)\n{code}"))
+  }
+
+  fn errors(code: &str) -> Vec<String> {
+    let tycheck = check(code);
+    let errors = tycheck.diagnostics.items().iter().filter(|d| d.is_error());
+    errors.map(|d| d.message().to_string()).collect()
+  }
+
+  const MAY: &str =
+    "f may(n: i32): Option<i32> = if n > start(1) { Option::Some(n) } else { Option::None }\n";
+
+  #[test]
+  fn it_isnt_followed_where_it_may_not_be_called() {
+    for body in [
+      "if xs[n] > start(1) { go(xs, n + 1) } else { n }",
+      "if xs[n] > start(1) { n } else { go(xs, n + 1) }",
+      "match xs[n] > start(1) { true => go(xs, n + 1), false => n }",
+      "match may(xs[n]) { Option::Some(x) => go(xs, n + 1), _ => n }",
+      "if xs[n] > start(1) && go(xs, n + 1) > 2 { 1 } else { n }",
+      "if xs[n] > start(1) || go(xs, n + 1) > 2 { 1 } else { n }",
+      "{ guard xs[n] > start(1) else { n }\n go(xs, n + 1) }",
+      "{ let Option::Some(x) = may(xs[n]) else { n }\n go(xs, n + 1) }",
+      "while xs[n] > start(1) |0| |a| go(xs, n + 1)",
+      "for k in 0..xs[n] - start(1) |0| |a| a + go(xs, n + 1)",
+      "if xs[n] > start(1) { on(xs, n) } else { n }",
+    ] {
+      for go in ["f go(xs: [i32], n: i32): i32", "f go(xs, n)"] {
+        let on = "f on(xs: [i32], n: i32): i32 = go(xs, n + 1)";
+        let errs = errors(&format!("{MAY}{go} = {body}\n{on}\nlet a = go([1, 2], 0)"));
+        assert_eq!(errs, [""; 0], "{} = {}", go, body);
+      }
+    }
+    let tried = "f go(xs: [i32], n: i32): Option<i32> { let x = may(xs[n])?\n go(xs, n + 1)? }";
+    assert_eq!(
+      errors(&format!("{MAY}{tried}\nlet a = go([1, 2], 0)")),
+      [""; 0]
+    );
+  }
+
+  #[test]
+  fn it_is_where_its_sure_to_be() {
+    let past = "index 2 is past the end of an array of 2 elements";
+    for body in [
+      "if xs[n] > 0 { go(xs, n + 1) } else { n }",
+      "match xs[n] > 0 { true => go(xs, n + 1), false => n }",
+      "{ guard xs[n] > 0 else { n }\n go(xs, n + 1) }",
+      "xs[n] + go(xs, n + 1)",
+    ] {
+      let errs = errors(&format!(
+        "f go(xs: [i32], n: i32): i32 = {body}\nlet a = go([1, 2], 0)"
+      ));
+      assert_eq!(errs, [past], "{}", body);
+    }
+    // A call that may not be made is still looked at, once.
+    let at = "f at(xs: [i32], n: i32): i32 = xs[n]";
+    let errs = errors(&format!(
+      "{at}\nlet a = if start(1) > 2 {{ at([1, 2], 2) }} else {{ 0 }}"
+    ));
+    assert_eq!(errs, [past]);
+  }
+
+  #[test]
+  fn what_it_gives_is_known() {
+    let i32 = |n| Ty::Number(NumTy::I32, Some(Num::Int(n)));
+    let fact = "f fact(n: i32): i32 = if n <= 1 { 1 } else { n * fact(n - 1) }";
+    let t = check(&format!("{fact}\nlet a = fact(5)"));
+    expect_type_for_definition(&t, "a", i32(120));
+    // Where the call itself may not be made, too.
+    let t = check(&format!("{fact}\nf go(n: i32) {{ let a = if n > 2 {{ fact(5) == 120 }} else {{ true }}\n a }}\nlet a = fact(6)"));
+    expect_type_for_definition(&t, "a", i32(720));
+    let sum =
+      "f sum(xs: [i32], n: i32): i32 = match n < 3 { true => xs[n] + sum(xs, n + 1), false => 0 }";
+    let t = check(&format!("{sum}\nlet a = sum([1, 2, 4], 0)"));
+    expect_type_for_definition(&t, "a", i32(7));
+  }
+}
+
 /// A function whose result is written gives that (docs/design/written-types.md).
 mod written_results {
   use super::*;
@@ -1888,6 +1973,12 @@ mod written_results {
     let grown =
       "impl Sq { f grown(self, by: i32): Option<Sq> = Option::Some(Sq { r: self.r + by }) }";
     assert_eq!(gives(grown, "p.grown(n)"), "Option<Sq>");
+    // Where a branch gives a variant that holds nothing.
+    let none =
+      "f if_more(n: i32): Option<i32> = if n > 1 { Option::Some(n) } else { Option::None }";
+    let both = "f go(n: i32) = match if_more(n) { Option::Some(n) => n, Option::None => 0 }";
+    assert_eq!(gives(none, "if_more(n)"), "Option<i32>");
+    assert_eq!(errors(&format!("{none}\n{both}")), [""; 0]);
     // One that waits gives a task of it.
     let later = "f later(t: Task<i32>, n: i32): Task<Option<i32>> { t.await; Option::Some(n) }\n\
                  f go(t: Task<i32>, n: i32) = later(t, n)";
@@ -2112,6 +2203,133 @@ mod written_results {
         errs
       );
     }
+  }
+
+  /// So it does given a function, if its type says what it's given and gives. That's looked at for those
+  /// types, in place of the calls of it.
+  #[test]
+  fn a_call_given_a_function_does_too() {
+    let over = "f over(n: i32, by: f(i32): i32): Option<i32> = Option::Some(by(n))";
+    assert_eq!(gives(over, "over(n, f(x) = x + 1)"), "Option<i32>");
+    let by = format!("{over}\nf more(x) = x + 1");
+    assert_eq!(gives(&by, "over(n, more)"), "Option<i32>");
+    // Its own type says enough where that's all there is.
+    let on = format!("{over}\nf on(n: i32, by: f(i32): i32): Option<i32> = over(n, by)");
+    assert_eq!(gives(&on, "on(n, f(x) = x + 1)"), "Option<i32>");
+    // One whose type leaves something out is followed.
+    for over in [
+      "f over(n: i32, by): Option<i32> = Option::Some(by(n))",
+      "f over(n: i32, by: f(i32)): Option<i32> { by(n)\n Option::Some(n) }",
+      "f over(n: i32, by: f(number): number): Option<i32> { by(n)\n Option::Some(n) }",
+    ] {
+      assert_eq!(
+        gives(over, "over(n, f(x) = x + 1)"),
+        "Option::Some<i32>",
+        "{}",
+        over
+      );
+    }
+    // And so is one that's all known, given a function that is.
+    let over = "f over(n: i32, by: f(i32): i32): i32 = by(n) + 1";
+    let a = check(&format!("{over}\nlet a = over(3, f(x) = x * 2)"));
+    expect_type_for_definition(&a, "a", Ty::Number(NumTy::I32, Some(Num::Int(7))));
+  }
+
+  #[test]
+  fn whats_wrong_in_a_given_function_is_found() {
+    let over = "f over(n: i32, by: f(i32): i32): i32 = by(n) + 1\n";
+    let given = |by: &str| errors(&format!("{over}{by}"));
+    for (by, says) in [
+      ("f go(n: i32) = over(n, f(x) = x.nowhere)", "this argument doesn't fit `over`'s `by` parameter"),
+      ("f go(n: i32) = over(n, f(x) = \"a\")", "this argument doesn't fit `over`'s `by` parameter"),
+      // Fine for some number, which isn't what it's given.
+      ("f go(n: i32) = over(n, f(x) { let y = x * 2.5\n 1 })", "`i32` and `f64` don't mix"),
+      ("f half(x) { let y = x * 2.5\n 1 }\nf go(n: i32) = over(n, half)", "`i32` and `f64` don't mix"),
+      ("f go(n: i32) = over(n, f(x) = x / 0)", "this divides an integer by zero"),
+      // What it uses has to have a value.
+      (
+        "f start(n: i32): i32 = start(n)\nlet run = over(start(1), f(x) = below(x))\n\
+         let by = start(2)\nf below(n: i32): i32 = n + by",
+        "`below` is used before its definition",
+      ),
+      (
+        "f start(n: i32): i32 = start(n)\nf go(n: i32): i32 = over(n, f(x) = below(x))\nlet run = go(start(1))\n\
+         let by = start(2)\nf below(n: i32): i32 = n + by",
+        "`below` is used before its definition",
+      ),
+      (
+        "f start(n: i32): i32 = start(n)\nf go(n: i32): i32 = over(n, below)\nlet run = go(start(1))\n\
+         let by = start(2)\nf below(n: i32): i32 = n + by",
+        "`below` is used before its definition",
+      ),
+    ] {
+      let errs = given(by);
+      assert_eq!(errs.len(), 1, "{}: {:?}", by, errs);
+      assert!(errs[0].contains(says), "{}: {:?}", by, errs);
+    }
+    // What it gives isn't known, so the call is looked at, and what's done with that.
+    let kept = "struct Kept { by: f(i32) }\nf go(k: Kept, n: i32) = over(n, f(x) = k.by(x))";
+    assert_eq!(given(kept), [""; 0]);
+  }
+
+  /// A function that isn't looked into where it's given has the call followed, which says what's wrong.
+  #[test]
+  fn whats_wrong_in_a_function_that_isnt_looked_into_is_found() {
+    let shape = "f over(n: i32, p: { by: f(i32): i32 }): i32 = p.by(n)";
+    let each = "f over(n: i32, fs: [f(i32): i32]): i32 = for g in fs |0| |sum| sum + g(n)";
+    let takes = "f over(n: i32, by: f(f(i32): i32): i32): i32 = by(f(x) = x * 2.5)";
+    let one = "f over(n: i32, by: f(i32): i32): i32 = by(n)";
+    let pick = format!("{one}\nf pick(p: {{ by: f(i32): i32 }}) = p.by");
+    let wrong = "f(x) { let y = x * 2.5\n 1 }";
+    for (over, call, says) in [
+      (shape, format!("over(n, {{ by: {wrong} }})"), "don't mix"),
+      (
+        shape,
+        "over(n, { by: f(x) = x / 0 })".to_string(),
+        "divides an integer by zero",
+      ),
+      (each, format!("over(n, [{wrong}])"), "don't mix"),
+      (takes, "over(n, f(g) = g(n))".to_string(), "don't mix"),
+      (
+        &pick,
+        format!("over(n, pick({{ by: {wrong} }}))"),
+        "don't mix",
+      ),
+    ] {
+      let errs = errors(&format!("{over}\nf go(n: i32) = {call}"));
+      assert_eq!(errs.len(), 1, "{}: {:?}", call, errs);
+      assert!(errs[0].contains(says), "{}: {:?}", call, errs);
+    }
+    // What it uses has to have a value.
+    let early =
+      "f start(n: i32): i32 = start(n)\nlet run = over(start(1), { by: f(x) = below(x) })\n\
+                 let by = start(2)\nf below(n: i32): i32 = n + by";
+    let errs = errors(&format!("{shape}\n{early}"));
+    assert_eq!(errs.len(), 1, "{:?}", errs);
+    assert!(
+      errs[0].contains("`below` is used before its definition"),
+      "{:?}",
+      errs
+    );
+  }
+
+  /// Nor is one with anything in it that isn't known: what's wrong with that may be found by a call.
+  #[test]
+  fn nothing_in_the_definition_is_unknown() {
+    // (`value` may give the function that this is in, whose type isn't known in it.)
+    let state = "enum State { A, B { v: i32 } }\n\
+                 impl State { f value(self) = match self { State::B { v } => all, State::A => 0 } }";
+    let wait = "f wait(s: State, k: i32): State { State::B { v: s.value() + k } }";
+    let all =
+      format!("f all(n) {{\n{state}\n{wait}\nlet s = wait(State::A, n)\nwait(s, n).value() }}");
+    let errs = errors(&format!("{all}\nf go(n: i32) = all(n)"));
+    assert_eq!(errs.len(), 1, "{:?}", errs);
+    assert!(errs[0].contains("cannot add"), "{:?}", errs);
+    // What always fails has no type, and doesn't need one.
+    let may = "f may(n: i32): Result<i32, string> { if n > 2 { Result::Err(\"no\")? }\n n }";
+    let both = "f go(n: i32) = match may(n) { Result::Ok(n) => n, Result::Err(_) => 0 }";
+    assert_eq!(gives(may, "may(n)"), "Result<i32, string>");
+    assert_eq!(errors(&format!("{may}\n{both}")), [""; 0]);
   }
 
   /// What a call gives isn't a function, though there's no body that says so.

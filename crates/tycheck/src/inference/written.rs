@@ -64,18 +64,33 @@ impl TyCheck {
       (self.annotated_params.contains(param) || name == "self")
         && !self.generic_param_types.contains_key(param)
         && self.says_all(&self.ty_db.expr(param).ty())
+        && Self::is_looked_into(&self.ty_db.expr(param).ty())
     });
-    // A shape says what a value has at least, so what's given back may have more.
-    written && self.says_all(ret) && !ret.any_part(&|part| matches!(part, Ty::Object(_)))
+    // A shape says what a value has at least, so what's given back may have more. And a function
+    // that's given back is looked into where it's called.
+    let more = |part: &Ty| matches!(part, Ty::Object(_) | Ty::Function { .. });
+    written && self.says_all(ret) && !ret.any_part(&more)
+  }
+
+  /// Whether `given_do` looks into each function that a parameter of the type `ty` is given. It does into one
+  /// that's the whole parameter, and not into one inside another value (`{ by: f(i32): i32 }`, `[f(i32): i32]`),
+  /// or one that such a function is called with (`f(f(i32): i32): i32`).
+  fn is_looked_into(ty: &Ty) -> bool {
+    let holds_one = |ty: &Ty| ty.any_part(&|part| matches!(part, Ty::Function { .. }));
+    match ty {
+      Ty::Function { params, .. } => !params.iter().any(holds_one),
+      ty => !holds_one(ty),
+    }
   }
 
   /// Whether the written type `ty` leaves nothing out. `number` does: it's any number type, and what's
-  /// given back is the one that was given. (So does what a function that's given gives, for now.)
+  /// given back is the one that was given. So does a function's type that doesn't say what it gives.
   fn says_all(&self, ty: &Ty) -> bool {
     !ty.any_part(&|part| match part {
       Ty::Number(num, _) => *num == NumTy::Any,
       Ty::Instance(name, args, _) => !self.has_all_args(name, args),
-      Ty::Object(None) | Ty::Function { .. } | Ty::Param(_) | Ty::Generic | Ty::Error => true,
+      Ty::Function { ret: None, .. } => true,
+      Ty::Object(None) | Ty::Param(_) | Ty::Generic | Ty::Error => true,
       _ => false,
     })
   }
@@ -91,18 +106,12 @@ impl TyCheck {
     let all = |ty: &Ty| self.tells_all(ty);
     match ty {
       Ty::Instance(name, args, _) => {
-        let fields = self.declared_fields(name);
-        self.has_all_args(name, args)
-          && args.iter().enumerate().all(|(at, arg)| {
-            let param = self.struct_params.get(&**name).and_then(|all| all.get(at));
-            let is_held = match (param, fields) {
-              (Some(param), Some(fields)) => fields.iter().any(|(_, ty)| {
-                ty.any_part(&|part| matches!(part, Ty::Param(name) if **name == **param))
-              }),
-              _ => true,
-            };
-            !is_held || all(arg)
-          })
+        let params = self.struct_params.get(&**name).into_iter().flatten();
+        let mut params = params.enumerate();
+        params.all(|(at, param)| {
+          // (A variant that holds nothing may leave them out: `Option::None`.)
+          args.get(at).is_some_and(all) || !self.holds_a(name, param)
+        })
       }
       Ty::Array(ArrayTy::Of(element)) => all(element),
       Ty::Array(ArrayTy::Elements(elements)) => elements.iter().all(all),
@@ -117,6 +126,14 @@ impl TyCheck {
     }
   }
 
+  /// Whether a field of the struct `name` is of its type parameter `param`, or of something of that.
+  fn holds_a(&self, name: &str, param: &str) -> bool {
+    self.declared_fields(name).is_none_or(|fields| {
+      let is_param = |part: &Ty| matches!(part, Ty::Param(name) if **name == *param);
+      fields.iter().any(|(_, ty)| ty.any_part(&is_param))
+    })
+  }
+
   /// What a call of `function` with these `args` gives (for an async one, the value), if it goes by
   /// what's written.
   pub(super) fn gives_as_written(
@@ -124,13 +141,71 @@ impl TyCheck {
     scope: &Scope,
     function: &TypedDatabaseIdx,
     args: &FxIndexMap<String, TypedDatabaseIdx>,
+    module_map: Option<&ModuleMap<'_>>,
   ) -> Option<Ty> {
     let gives = self.written_results.get(function)?.clone();
-    let mut args = args.values();
-    if args.all(|arg| self.is_all_known(&self.ty_db.expr(arg).ty_ref())) || follows_all() {
+    let is_known = |arg: &TypedDatabaseIdx| {
+      let ty = self.ty_db.expr(arg).ty_ref();
+      match &*ty {
+        Ty::Function { .. } => self.function_defs_of(scope, *arg, 0).is_some(),
+        ty => self.is_all_known(ty),
+      }
+    };
+    if args.values().all(is_known) || follows_all() {
       return None;
     }
-    self.is_ready(scope, function).then_some(gives)
+    let goes = self.is_ready(scope, function) && self.given_do(scope, function, args, module_map);
+    goes.then_some(gives)
+  }
+
+  /// Whether each function in `args`, given to `function`, is sure to do for the type its parameter is
+  /// written with. It's checked for the arguments which that says it's called with, in place of the calls of it
+  /// in the body of `function`: that notes what it needs. If anything's wrong with it, so that `function` is
+  /// followed, that's what says so.
+  fn given_do(
+    &mut self,
+    scope: &Scope,
+    function: &TypedDatabaseIdx,
+    args: &FxIndexMap<String, TypedDatabaseIdx>,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> bool {
+    let TypedExpr::FunctionDef(FunctionDef { params, .. }) = self.ty_db.expr(function) else {
+      return true;
+    };
+    let mut given = Vec::new();
+    for (name, arg) in args {
+      let Some(param) = params.get(name).filter(|param| *param != arg) else {
+        continue;
+      };
+      if let Ty::Function { params, ret } = self.ty_db.expr(param).ty() {
+        given.push((*arg, params, ret));
+      }
+    }
+    given.into_iter().all(|(arg, params, ret)| {
+      let wanted = ret.as_deref().unwrap_or(&Ty::Generic);
+      let does = |checker: &Self, gives: &Ty| {
+        checker.tells_all(gives) && checker.conforms(gives, wanted, module_map)
+      };
+      match self.function_defs_of(scope, arg, 0) {
+        Some(defs) => defs.into_iter().all(|def| {
+          let gives = self.result_for(scope, def, &params, module_map);
+          gives.is_some_and(|gives| does(self, &gives))
+        }),
+        // A parameter, which nothing here can look into, is what its written type says. The type of any other
+        // (`pick(by)`) was worked out, without looking into all that it may do.
+        None if self.is_written_param(scope, arg) => match &*self.ty_db.expr(&arg).ty_ref() {
+          Ty::Function { ret: Some(ret), .. } => does(self, ret),
+          _ => false,
+        },
+        None => false,
+      }
+    })
+  }
+
+  /// Whether `arg` is a parameter whose type is written, or a name for one.
+  fn is_written_param(&self, scope: &Scope, arg: TypedDatabaseIdx) -> bool {
+    let is_param = |idx| self.annotated_params.contains(&idx);
+    is_param(arg) || self.referent_of(scope, arg).is_some_and(is_param)
   }
 
   /// Whether all of a value of type `ty` is known: each number, string and boolean in it, and each field
@@ -228,11 +303,14 @@ impl TyCheck {
       is_typed: params.iter().all(is_typed),
       ..Checking::default()
     });
+    // (It may never be called.)
+    self.undecided += 1;
   }
 
   /// Keeps what was noted of the function `idx`, whose body has been checked in `scope`. Whether nothing's
   /// unsure of it.
   pub(super) fn end_checking(&mut self, scope: &Scope, idx: TypedDatabaseIdx) -> bool {
+    self.undecided -= 1;
     let Some(Checking {
       mut needs, unsure, ..
     }) = self.checking.pop()
@@ -256,6 +334,63 @@ impl TyCheck {
       self.unsure.insert(idx);
     }
     !unsure
+  }
+
+  /// Whether something's used in `idx` whose type isn't known, so that what's wrong with how it is may not
+  /// have been found. (Not in a function made there: that's followed where it's given its arguments.)
+  pub(super) fn uses_unknown(&self, idx: &TypedDatabaseIdx) -> bool {
+    let is_known = |ty: &Ty| !ty.has_unknown() || self.tells_all(ty);
+    let mut seen = FxHashSet::default();
+    // With whether what it gives is used.
+    let mut next = vec![(*idx, true)];
+    while let Some((idx, is_used)) = next.pop() {
+      if !seen.insert(idx) {
+        continue;
+      }
+      let expr = self.ty_db.expr(&idx);
+      let is_known = match expr {
+        TypedExpr::FunctionDef(_) => continue,
+        // What these give is what a part of them does.
+        TypedExpr::Block { .. } | TypedExpr::Conditional { .. } | TypedExpr::Match { .. } => true,
+        // `Result::Err(why)?` never gives anything.
+        TypedExpr::Try { expr, fails, .. } => {
+          let is_failure =
+            |ty: &Ty| matches!(ty, Ty::Instance(variant, ..) if **variant == **fails);
+          let tried = self.ty_db.expr(expr).ty();
+          tried.each().iter().all(is_failure) || is_known(&self.ty_db.expr(&idx).ty_ref())
+        }
+        // A function is looked into where it's called, or given.
+        expr if matches!(&*expr.ty_ref(), Ty::Function { .. }) => true,
+        _ => is_known(&expr.ty_ref()),
+      };
+      if is_used && !is_known {
+        return true;
+      }
+      match expr {
+        // (What's called is a function. Of a method's, what it's called on counts.)
+        TypedExpr::FunctionCall { args, def, .. } => {
+          next.extend(args.iter().map(|arg| (*arg, true)));
+          if let TypedExpr::ObjectFieldAccess { object, .. } = self.ty_db.expr(def) {
+            next.push((*object, true));
+          }
+        }
+        TypedExpr::Block { stmts, .. } => {
+          let last = stmts.len().saturating_sub(1);
+          next.extend(
+            stmts
+              .iter()
+              .enumerate()
+              .filter_map(|(at, stmt)| match stmt {
+                TypedStmt::Expr(value) => Some((*value, is_used && at == last)),
+                TypedStmt::VariableDef { value, .. } => Some((*value, true)),
+                _ => None,
+              }),
+          );
+        }
+        expr => next.extend(expr.children().into_iter().map(|part| (part, true))),
+      }
+    }
+    false
   }
 
   /// Has `check` check another function than the one that's being checked: what's noted meanwhile isn't of

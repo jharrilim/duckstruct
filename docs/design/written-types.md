@@ -1,6 +1,6 @@
 # Going by the types that are written
 
-Status: step 1 is built, of [the steps](#steps).
+Status: steps 1 and 2 are built, of [the steps](#steps).
 
 ## Why
 
@@ -14,7 +14,7 @@ Checking their bodies for calls makes about 79% of all the typed expressions tha
 | `git`, `--dev`, after a comment changed | Time | Memory |
 |---|--:|--:|
 | Every call followed | 21 to 24 s | 4.4 GB |
-| Going by the types that are written, so far (step 1) | 12 s | 1.9 GB |
+| Going by the types that are written | 11 s | 1.7 GB |
 
 ## The rule
 
@@ -44,7 +44,9 @@ Unless all that's given is known. Then the call is followed as it is now, so wha
   and gives back the one it got. `f twice(x: number): number` stays as it is now.
 - **A shape in the result doesn't count.** `{ x: i32 }` says what a value has at least, so `f same(p: { x: i32 }): { x: i32 } = p` may give back more, and
   natively that's another type. (One in a parameter is fine.)
-- A function's type is to count (`by: f(i32): i32`), if it leaves nothing out: that's step 2.
+- A function's type counts (`by: f(i32): i32`), if it leaves nothing out: what it's given, and what it gives. See [below](#functions-that-are-given).
+- **It has to be the whole parameter.** A function inside another value (`{ by: f(i32): i32 }`, `[f(i32): i32]`), or one that's given a function
+  (`f(f(i32): i32): i32`), isn't looked into there, so those calls are followed.
 - Type parameters don't yet: see below.
 
 ### The body has to give what's written
@@ -104,10 +106,25 @@ None of the 645 programs has either. So while a function is checked, it's noted 
 
 - **What it needs** that has no definition yet: functions, and methods of the `impl` that it's in. A call goes by the types if all of those are defined by then, and
   what they need in turn. If it's in the body of another function, that one needs them as well.
-- **Whether it's unsure:** a function without a definition is used as a value, gives something that isn't known, or is given something that isn't sure to
-  fit. Nor is a function sure that needs one that isn't.
+- **Whether it's unsure:** something's used in it whose type isn't known (`TyCheck::uses_unknown`), such as a function without a definition as a value, or one
+  that's being checked is given something that isn't sure to fit. Nor is a function sure that needs one that isn't. What never gives anything
+  (`Result::Err(why)?`) has no type either, but needs none.
 
 Otherwise the call is followed, and finds what it did.
+
+### Functions that are given
+
+```duckstruct nocheck
+f over(n: i32, by: f(i32): i32): i32 = by(n) + 1
+over(n, f(x) = x * 2.5)     // wrong for the `i32` that it's given
+```
+
+Following `over` is what finds that, and that what's given uses something too early, or waits. So in its place, **what's given is checked for the types that the
+parameter says it's called with** (`given_do`). It's checked as any call is: once for the same types, and noting what it needs. If anything's wrong with it, or what it
+gives isn't known or doesn't fit, `over` is followed as before, which says so. A parameter, which nothing can look into, is what its written type says.
+For any other that can't be looked into, such as one that a call gives, `over` is followed.
+
+A function that can be looked into counts as known: `over(3, f(x) = x * 2)` is still `7` while compiling.
 
 ## How it's chosen
 
@@ -162,9 +179,7 @@ annotations are explained.
   isn't warned about any more ("unreachable `match` case"), and changing the body can't break who calls it.
 - **A trait as the result is all that's known of it.** With `f same(a: Area): Area`, `same(Sq { r: n }).r` is an error, as an `Area` has no `r`.
 - **Mistakes that depend on one known argument of several** are found when the program runs, as with `share(n, 0)`, or by a build with `fold = "full"`.
-- **More may be worked out**, as less of what a statement may take (20,000 bodies) goes to calls that say nothing new. That can show an error that smaller
-  programs have already: a recursion over an array that's known, such as `f go(xs: [i32], n: i32): i32 = if xs[n] > input.n { go(xs, n + 1) } else { n }`,
-  is followed past its end, as nothing says when it stops.
+- **More may be worked out**, as less of what a statement may take (20,000 bodies) goes to calls that say nothing new.
 
 None of the test programs, the examples or `git` needed a change.
 
@@ -192,11 +207,12 @@ In `crates/tycheck/src/inference/written.rs`:
 |---|---|--:|--:|
 | | Every call followed | 17.7 s | 4.1 GB |
 | 1 | The rule, for functions that aren't given functions, with the check of what the body gives. **Built** | 4.8 s | 1.1 GB |
-| 2 | Functions that are given functions | 2.8 s | 0.7 GB |
+| 2 | Functions that are given functions. **Built** | 2.8 s | 0.7 GB |
 | 3 | `fold = "full"` | | |
 | 4 | The documentation | | |
 
-(Those are of the check alone, from trying it out, before what a function needs was looked at.)
+(Those are of the check alone, from trying it out, before what a function needs was looked at. Much of what step 2 seemed to give there was a recursion that was followed
+where it may not go on, which was fixed by itself.)
 
 After each of 1 to 3: every test, on both backends; the output of each program the same; random edits, where a message that isn't said any more has to
 be of the kinds above; and the benchmarks.
@@ -207,7 +223,7 @@ their bodies, so that known values go through them. That stays for functions wit
 
 ## What was compared
 
-With step 1, against the same compiler with `DS_FOLLOW_ALL=1`:
+With step 1, against the same compiler with `DS_FOLLOW_ALL=1`. The same was done for step 2, with 6,500 random edits:
 
 - **What's said.** 4,224 random edits of 320 test programs, 3,264 with mistakes, and 406 of projects with modules, 295 with mistakes. Where
   following every call finds a mistake, this does too, and the other way around. In 36, there were fewer messages after the first. The edits are made
@@ -221,9 +237,11 @@ Tried out before that: step 2, for the table above, and the release builds of `g
 
 ## Left for later
 
+- **What's left of the check.** Following calls isn't most of it any more. For `git`, 28% is copying scopes for the functions defined in them (`Scope::flatten`), and 27% is
+  checking functions ahead of their definition, for those above that call them (`call_ahead`). One whose types are written
+  may not need to be, for what it gives.
 - **`"${x}"` above an `impl ToString` for `x`'s type**, run too early, has the same problem as a function further down, and had it before: what the
   `impl` uses may have no value yet.
-- **A recursion that's followed past the end of an array**, as above: what's in a branch that may not be taken shouldn't be an error for one call.
 - **What takes the time.** Nothing tells that a function is checked 1,152 times. `ds check` could list those that cost most, and say which would cost
   less with their result written.
 - **Keeping checks between builds.** A body can't change what a call gives once its types are written. So a function whose code and whose used types are

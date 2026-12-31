@@ -1,0 +1,50 @@
+// A function with its types written, given functions: calls of it go by the types, and what the functions given do is
+// the same.
+use time::{ sleep }
+struct Input { n: i32, s: string }
+let input = Input::decode("{\"n\": 7, \"s\": \"a\"}")?
+let n = input.n
+
+f over(n: i32, by: f(i32): i32): i32 = by(n) + 1
+f twice(n: i32, by: f(i32): i32): Option<i32> = if n > 100 { Option::None } else { Option::Some(by(by(n))) }
+f named(x) = x * 3
+print(over(n, f(x) = x + 1))
+print(over(n, named))
+print(twice(n, f(x) = x + n))
+print(match twice(n, named) { Option::Some(x) => x, Option::None => 0 })
+print(over(3, f(x) = x * 2))
+
+// It does what it does, whether what the call gives is used or not.
+let unused = over(n, f(x) { print("given ${x}"); x })
+
+// Passed on, made here, chosen when the program runs, and with what's around it.
+f on(n: i32, by: f(i32): i32): i32 = over(n + 1, by)
+f adds(more: i32) = f(x: i32): i32 = x + more
+print(on(n, f(x) = x * x))
+print(over(n, adds(10)))
+print(over(n, if n > 5 { named } else { adds(1) }))
+let total = for i in 0..3 |0| |sum| sum + over(i, f(x) = x + n)
+print(total)
+
+// Wider than what it's given and gives: a union, a trait, and a shape, which has all that was given.
+trait Area { f area(self): i32 }
+struct Square { side: i32 }
+impl Area for Square { f area(self): i32 = self.side * self.side }
+f either(n: i32, by: f(i32 | string): i32 | string): i32 | string = if n > 5 { by(n) } else { by("small") }
+f area_of(n: i32, make: f(i32): Area): i32 = make(n).area()
+f with(p: { x: i32 }, by: f({ x: i32 }): string): string = by(p) + "!"
+print(either(n, f(v) = v))
+print(either(1, f(v) = if v is string { v + "er" } else { v }))
+print(area_of(n, f(side: i32): Area = Square { side }))
+print(with({ x: n, y: input.s }, f(p) = "${p.x}"))
+
+// One that waits.
+f slow(n: i32): Task<i32> { sleep(1).await; n }
+f later(n: i32, by: f(i32): Task<i32>): Task<i32> = { by(n).await + 1 }
+print(later(n, slow).await)
+
+// A recursion over what's known, which something that isn't decides the end of.
+f past(xs: [i32], at: i32): i32 = if xs[at] > n { at } else { past(xs, at + 1) }
+print(past([1, 5, 7, 9], 0))
+f known(xs: [i32], at: i32): i32 = if xs[at] > 6 { at } else { known(xs, at + 1) }
+print(known([1, 5, 7, 9], 0))

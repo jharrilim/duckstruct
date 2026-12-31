@@ -301,6 +301,11 @@ pub struct TyCheck {
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
+  /// How much of what's around the code being checked may not run: branches of a condition that isn't
+  /// known, what comes after a `?`, and the like.
+  undecided: usize,
+  /// What that was where the body of each of `inlining` began.
+  undecided_at: Vec<usize>,
   /// What each of those was given, by its place in `inlining`.
   inlining_given: Vec<Vec<Ty>>,
   /// Calls, of the function whose body they're in, that give what it does, whatever that
@@ -718,6 +723,8 @@ impl TyCheck {
       last_place: std::cell::Cell::new(0),
       trait_signatures,
       inlining: Vec::new(),
+      undecided: 0,
+      undecided_at: Vec::new(),
       inlining_given: Vec::new(),
       same_again: FxHashSet::default(),
       own_calls: FxHashMap::default(),
@@ -3821,13 +3828,16 @@ impl TyCheck {
         // terminates when its arguments are known values (`fact(5)`); with an unknown
         // argument the base case can never be decided and inlining would never stop. So
         // when this function is already being inlined further up, and either an argument is
-        // unknown or the recursion is already deep, emit a call whose result is unknown. The
+        // unknown or the recursion is already deep, emit a call whose result is unknown. So too
+        // where it may not be called at all (`if input.more { go(xs, n + 1) } else { n }`): nothing
+        // says when it stops, and what it gives isn't known, as the other branch may be what counts. The
         // same goes for any call once this statement has inlined its budget of bodies.
         let depth = self.inlining.iter().filter(|idx| **idx == *lhs).count();
         let all_args_known = args.iter().all(|a| self.ty_db.expr(a).ty_ref().has_value());
         let over_budget = self.inlined_bodies >= MAX_INLINED_BODIES;
         self.note_followed(*lhs, !all_args_known, depth);
-        if over_budget || (depth > 0 && (!all_args_known || depth >= MAX_CONSTANT_INLINE_DEPTH)) {
+        let is_settled = all_args_known && !self.is_undecided_in(*lhs);
+        if over_budget || (depth > 0 && (!is_settled || depth >= MAX_CONSTANT_INLINE_DEPTH)) {
           let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
           let ty = self
             .declared_for(lhs, &formals, &written_args)

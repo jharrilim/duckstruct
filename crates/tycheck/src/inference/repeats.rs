@@ -78,6 +78,9 @@ struct Followed {
   unknown: bool,
   /// How many checks of the function there were around it, at the most.
   depth: usize,
+  /// How much around it may not run (see `TyCheck::undecided`): in a check of the function around the
+  /// call, it's then as if an argument wasn't known.
+  undecided: usize,
 }
 
 /// The bodies checked before, and what's been done since the outermost body being checked
@@ -202,7 +205,7 @@ impl TyCheck {
     let fresh = std::mem::take(&mut self.fresh_body);
     let mut given = std::mem::take(&mut self.held.given);
     if !fresh {
-      if let Some(gives) = self.gives_as_written(scope, &function, bindings) {
+      if let Some(gives) = self.gives_as_written(scope, &function, bindings, module_map) {
         self.check_in(self.origin.clone());
         // There's no body to look into, as for a call that a function makes of itself. (Not the
         // definition's: what's learned of a call's body is of that call.)
@@ -236,6 +239,7 @@ impl TyCheck {
     called.push_frame();
     called.define_args(bindings);
     self.inlining.push(function);
+    self.undecided_at.push(self.undecided);
     let given_types = bindings.values().map(|a| self.ty_db.expr(a).ty());
     self.inlining_given.push(given_types.collect());
     self.inlined_bodies += 1;
@@ -254,6 +258,7 @@ impl TyCheck {
     self.repeats.body_from = around_from;
     self.diagnostics.quiet_warnings -= 1;
     self.inlining.pop();
+    self.undecided_at.pop();
     self.inlining_given.pop();
     watch.done();
     let checked = self.checked_now(scope, &watch, &start, refers_before, function, body, &ty);
@@ -379,6 +384,7 @@ impl TyCheck {
         function,
         unknown,
         depth,
+        undecided: self.undecided,
       });
     }
   }
@@ -437,13 +443,19 @@ impl TyCheck {
         if f.unknown {
           around == 0
         } else {
-          around + f.depth < MAX_CONSTANT_INLINE_DEPTH
+          around + f.depth < MAX_CONSTANT_INLINE_DEPTH && !self.is_undecided_in(f.function)
         }
       })
       && self.ty_db.changed()[checked.changes..]
         .iter()
         .all(|idx| u32::from(idx.into_raw()) >= checked.refers_before)
       && scope.gives(&checked.from_caller)
+  }
+
+  /// Whether the body of `function` is being checked for a call, and what's checked now may not run in that.
+  pub(super) fn is_undecided_in(&self, function: TypedDatabaseIdx) -> bool {
+    let at = self.inlining.iter().rposition(|f| *f == function);
+    at.is_some_and(|at| self.undecided > self.undecided_at[at])
   }
 
   fn times_inlining(&self, function: TypedDatabaseIdx) -> usize {
@@ -463,7 +475,12 @@ impl TyCheck {
     if self.repeats.within > 0 {
       for f in &checked.followed {
         let depth = f.depth + self.times_inlining(f.function);
-        self.repeats.followed.push(Followed { depth, ..f.clone() });
+        let undecided = self.undecided;
+        self.repeats.followed.push(Followed {
+          depth,
+          undecided,
+          ..f.clone()
+        });
       }
       let types = checked.types.iter().cloned();
       self.repeats.types.get_mut().extend(types);
@@ -494,11 +511,16 @@ impl TyCheck {
     let mut followed: Vec<Followed> = Vec::new();
     let mut seen: FxHashMap<(TypedDatabaseIdx, bool), usize> = FxHashMap::default();
     for f in &self.repeats.followed[start.followed..] {
+      let unknown = f.unknown || f.undecided > self.undecided;
+      let f = Followed {
+        unknown,
+        ..f.clone()
+      };
       match seen.get(&(f.function, f.unknown)) {
         Some(at) => followed[*at].depth = followed[*at].depth.max(f.depth),
         None => {
           seen.insert((f.function, f.unknown), followed.len());
-          followed.push(f.clone());
+          followed.push(f);
         }
       }
     }

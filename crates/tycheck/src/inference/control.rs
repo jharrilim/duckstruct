@@ -142,10 +142,12 @@ impl TyCheck {
       Ty::Boolean(None) | Ty::Generic => {
         let (then_branch_hir, else_branch_hir) = (then_branch, else_branch);
         let calls = self.unguessed_calls;
+        self.undecided += 1;
         let then_branch = self.infer_narrowed(scope, then_branch, &narrowed.then, module_map);
         let then_calls = self.unguessed_calls;
         let else_branch = self.infer_narrowed(scope, else_branch, &narrowed.otherwise, module_map);
         let else_calls = self.unguessed_calls;
+        self.undecided -= 1;
         let settled = self.settle_arms(vec![then_branch, else_branch], span);
         let (then_branch, else_branch) = (settled[0], settled[1]);
         let ty = self.branches_ty(&[
@@ -300,8 +302,11 @@ impl TyCheck {
         }
       }
     }
+    // (For any element. What each does, where they're known, is checked after this.)
+    self.undecided += 1;
     let where_shaped = where_clause.map(|w| self.infer_expr(scope, w, module_map));
     let body_shaped = self.infer_expr(scope, body, module_map);
+    self.undecided -= 1;
     scope.pop_frame();
     (where_shaped, body_shaped)
   }
@@ -1350,7 +1355,9 @@ impl TyCheck {
       so_far: Some(state_ty.unwrap_or(Ty::Void)),
       maps: false,
     });
+    self.undecided += 1;
     let body_typed = self.infer_expr(scope, body, module_map);
+    self.undecided -= 1;
     let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
     scope.pop_frame();
     (condition_typed, body_typed, breaks)

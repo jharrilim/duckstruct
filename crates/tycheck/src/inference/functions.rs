@@ -651,6 +651,9 @@ impl TyCheck {
     if let Some(own) = own {
       own.reach(idx);
     }
+    if goes_by.is_some() && self.uses_unknown(&body_idx) {
+      self.note_unsure();
+    }
     let is_sure = self.end_checking(scope, idx);
     // (A default's function has no name of its own: its syntax is the field's.)
     if let (None, Some(token)) = (&default_of, ast.name()) {
@@ -800,7 +803,9 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> (TypedDatabaseIdx, Ty) {
     let outer = std::mem::replace(&mut self.body_type_params, params.clone());
+    let undecided = self.undecided;
     let checked = self.infer_function_body(scope, body, module_map);
+    self.undecided = undecided;
     self.body_type_params = outer;
     checked
   }

@@ -424,7 +424,11 @@ impl TyCheck {
         space = Self::space_within(&space, fails.as_ref());
       }
       let calls = self.unguessed_calls;
+      // The first case that can match, matching all that the value may be, is the one that runs.
+      let runs = typed_cases.is_empty() && Self::space_ty(&space).is_none();
+      self.undecided += usize::from(!runs);
       let body = self.infer_expr(scope, &case.body, module_map);
+      self.undecided -= usize::from(!runs);
       scope.pop_frame();
       calls_unguessed.push(self.unguessed_calls > calls);
       typed_cases.push(TypedMatchCase {

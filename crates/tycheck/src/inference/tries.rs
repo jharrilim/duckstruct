@@ -189,6 +189,9 @@ impl TyCheck {
       TryKind::Option => format!("{}::None", name),
     };
     self.tested_structs.insert(fails.clone());
+    // What comes after it in the function may not run, then.
+    let goes_on = |ty: &Ty| matches!(ty, Ty::Instance(variant, ..) if **variant != *fails);
+    self.undecided += usize::from(!inner_ty.each().iter().all(goes_on));
     self.ty_db.alloc(TypedExpr::Try {
       expr: inner,
       fails,
