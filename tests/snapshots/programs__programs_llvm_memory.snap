@@ -382,6 +382,7 @@ sequence_operators: live=0 allocations=1235 bytes=45354
 sets: live=0 allocations=474 bytes=23836
 sets_keep_their_type: live=0 allocations=486 bytes=20843
 shadowed_functions: live=0 allocations=0 bytes=0
+shared_nested_options: live=0 allocations=337 bytes=16410
 side_effects: live=0 allocations=0 bytes=0
 simd: live=0 allocations=4095 bytes=170327
 simd_as: live=0 allocations=13398 bytes=479387

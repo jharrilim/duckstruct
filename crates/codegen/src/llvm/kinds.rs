@@ -143,6 +143,12 @@ pub(crate) struct FuncShape {
   pub(crate) captures: Vec<(String, Kind)>,
 }
 
+/// What tells the struct `name` with these type arguments from it with others.
+fn instance_name(name: &str, args: &[Ty]) -> String {
+  let args: Vec<Ty> = args.iter().map(Ty::deconst).collect();
+  format!("{}{:?}", name, args)
+}
+
 impl<'tycheck> LlvmGenerator<'tycheck> {
   /// The id of `shape`, registering it the first time it is seen.
   pub(crate) fn intern_shape(&self, shape: Shape) -> usize {
@@ -553,9 +559,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       ty if vector_of(ty).is_some() => vector_of(ty).map(|(num, count)| Kind::Vector(num, count)),
       ty if mask_of(ty).is_some() => mask_of(ty).map(Kind::Mask),
       Ty::Instance(name, args, _) if self.holds_itself(name) => self.box_kind(name, args),
-      Ty::Instance(name, _, _) if self.resolving.borrow().iter().any(|r| r == name) => None,
       Ty::Instance(name, args, _) => {
-        self.resolving.borrow_mut().push(name.to_string());
+        // (With its arguments: an `Option` in an `Option` is of another type.)
+        let this = instance_name(name, args);
+        if self.resolving.borrow().contains(&this) {
+          return None;
+        }
+        self.resolving.borrow_mut().push(this);
         let kind = self.instance_kind(name, args);
         self.resolving.borrow_mut().pop();
         kind
@@ -569,8 +579,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// the struct again is this box. `None` if the value's kind can't be told (an unknown
   /// type argument).
   fn box_kind(&self, name: &str, args: &[Ty]) -> Option<Kind> {
+    let key = instance_name(name, args);
     let args: Vec<Ty> = args.iter().map(Ty::deconst).collect();
-    let key = format!("{}{:?}", name, args);
     let found = self.boxes.borrow().iter().position(|(k, _)| *k == key);
     if let Some(id) = found {
       return match self.boxes.borrow()[id].1 {
@@ -837,7 +847,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     name: &str,
     args: &[Ty],
   ) -> Vec<(String, Option<Kind>)> {
-    self.resolving.borrow_mut().push(name.to_string());
+    self.resolving.borrow_mut().push(instance_name(name, args));
     let kinds = self
       .declared_fields(name, args)
       .iter()
