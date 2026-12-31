@@ -1,7 +1,7 @@
 // skip-js: `file` needs a native build
 // `entries`: what's in many folders at once, and what each is; and `infos` of as many paths as take
 // several threads.
-use file::{ entries, infos, list_bytes, info, make_folder, make_link, write, Listed, FileKind }
+use file::{ entries, infos, list_bytes, info, make_folder, make_link, set_mode, write, Listed, FileKind }
 use os::{ run }
 
 struct Input { folders: i32 }
@@ -56,3 +56,15 @@ let sizes = for (i, r) in about.enumerate() { match r {
   Result::Err(error) => i % 3 == 0 && error.message() == "file not found: missing/${i}",
 } }
 print("${about.length()} ${sizes.all(f(x) = x)}")
+// As many in one folder, which are looked up from there, each written another way.
+let ways = ["box/b.txt", "box//b.txt", "box/inner/../b.txt", "box/", "box/a-link/../b.txt", "box/b.txt/x", "box/none", "box/broken"]
+let same = for way in ways + ways + ways { way }
+let one_by_one = for way in same { match await info(way) { Result::Ok(i) => "${i.kind} ${i.size} ${i.mode} ${i.inode}", Result::Err(e) => e.message() } }
+let at_once = for r in await infos(same) { match r { Result::Ok(i) => "${i.kind} ${i.size} ${i.mode} ${i.inode}", Result::Err(e) => e.message() } }
+print("${at_once == one_by_one} ${at_once.slice(5, 8).join(", ")}")
+let listed = for r in await entries(for way in same { way }) { shown(r) }
+print(listed == for way in same { shown((await entries([way]))[0]) })
+print(for m in ["600", "644", "664", "755", "777", "4711", "0", "7"] {
+  let _ = (await set_mode("box/b.txt", m))?
+  (await info("box/b.txt"))?.mode
+})

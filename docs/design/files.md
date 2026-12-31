@@ -96,6 +96,9 @@ All are async. All but `exists` give `Result<_, FileError>`. Those that only do 
 17. **A large batch is shared among threads.** `infos` of more than 512 paths and `entries` of more than 32 folders
     have up to 8 threads, or as many as there are processors. They start for the job and end with it, which takes
     some 50 µs each, so that none wait for the next one.
+    The folder that all the paths are in is opened first, for 16 or more, and they're looked up from there. The
+    system would go through each folder of each path again, which was half the time for files nine folders deep: `infos`
+    of 200 took 206 µs, and takes 96. A path that isn't in it, as `a//b` isn't in `a/`, goes the usual way.
 
 18. **`map` gives plain `bytes`,** not a type of its own, so all that takes bytes takes them. The file is mapped with a
     counted block's header right before it, and a tag that has `ds_free` unmap it (`MAPPED` in `runtime.rs`). The mapping
