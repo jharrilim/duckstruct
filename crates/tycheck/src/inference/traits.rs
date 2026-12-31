@@ -14,22 +14,23 @@ pub(super) enum TraitLookup {
   None,
 }
 
-/// The methods of an impl, with how many parameters each has and what it's declared to give.
+/// The methods of an impl, and how each is declared.
 pub(super) fn declared_methods(
   hir_db: &hir::Database,
   methods: &[hir::stmt::ImplMethod],
-) -> FxIndexMap<String, (usize, Option<hir::ty::TypeExpr>)> {
+) -> FxIndexMap<String, DeclaredMethod> {
   let declared = methods
     .iter()
     .filter_map(|m| match hir_db.get_expr(&m.value) {
       Expr::Function {
-        params,
+        param_types,
         type_params,
         ret,
         ..
       } => {
         let gives = ret.clone().filter(|_| type_params.is_empty());
-        Some((m.name.clone(), (params.len(), gives)))
+        let params = param_types.clone();
+        Some((m.name.clone(), DeclaredMethod { params, gives }))
       }
       _ => None,
     });
@@ -440,7 +441,7 @@ impl TyCheck {
   ) -> Option<Ty> {
     let mut making = self.impls_making.iter().rev();
     let (_, _, methods) = making.find(|(of, ..)| of == trait_name)?;
-    let gives = methods.get(method)?.1.clone()?;
+    let gives = methods.get(method)?.gives.clone()?;
     Some(self.resolve_type(&gives, module_map))
   }
 
@@ -453,7 +454,9 @@ impl TyCheck {
     args: &[TypedDatabaseIdx],
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    let gives = self.declared_beside(object, method);
+    let declared = self.declared_beside(object, method).cloned();
+    self.note_call_beside(object, method, declared.as_ref(), args, module_map);
+    let gives = declared.and_then(|method| method.gives);
     let gives = gives.map(|ty| self.resolve_type(&ty, module_map));
     let call = self.make_dynamic_method_call(object, method, args, None);
     if let (Some(gives), TypedExpr::DynamicMethodCall { ty, .. }) =
@@ -502,14 +505,14 @@ impl TyCheck {
     }
   }
 
-  /// What `method` of `object` is declared to give by an impl being checked: for each type that `object` may
-  /// be, the same one.
-  fn declared_beside(&self, object: TypedDatabaseIdx, method: &str) -> Option<hir::ty::TypeExpr> {
+  /// How `method` of `object` is declared by an impl being checked: for each type that `object` may be, the
+  /// same one.
+  fn declared_beside(&self, object: TypedDatabaseIdx, method: &str) -> Option<&DeclaredMethod> {
     let object = self.ty_db.expr(&object);
     // A generic struct's `self` has no type yet. It's one of the innermost impl's.
     if matches!(object, TypedExpr::FunctionParameter { name, .. } if name == "self") {
       let (_, _, methods) = self.impls_making.last()?;
-      return methods.get(method)?.1.clone();
+      return methods.get(method);
     }
     let object_ty = object.ty();
     let members = object_ty.members();
@@ -527,7 +530,7 @@ impl TyCheck {
       return None;
     }
     let (_, _, methods) = self.impls_making.iter().rev().nth(first)?;
-    methods.get(method)?.1.clone()
+    methods.get(method)
   }
 
   pub(super) fn make_dynamic_method_call(

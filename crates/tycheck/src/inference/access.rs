@@ -745,6 +745,7 @@ impl TyCheck {
           var: function.hidden.as_deref().unwrap_or(var).to_string(),
           ty: Ty::Generic,
         });
+        self.note_needed(written::Need::Function(Rc::clone(&function)));
         self.refers.insert(reference, Refers::Later(function));
         return reference;
       }

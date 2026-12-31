@@ -339,6 +339,7 @@ impl TyCheck {
       own.declare(known.then_some(written));
     }
     let reported = self.diagnostics.bundle.items.len();
+    self.start_checking(own.clone(), &params);
     let logged = self.ahead_log.len();
     let left_out = self.left_out_branches;
     if let Some(annotation) = ret {
@@ -445,6 +446,7 @@ impl TyCheck {
     // they stand for there.
     let mut generic_ret = None;
     let mut unsure_ret = None;
+    let mut goes_by = None;
     let mut declared_ret = None;
     let is_async = self.ty_db.contains_await(&body_idx);
     // A field's or parameter's default: what's said of it is about that.
@@ -576,8 +578,43 @@ impl TyCheck {
         }
         self.diagnostics.push(d);
       } else {
-        if params.values().any(|p| !self.annotated_params.contains(p)) {
+        let unsaid = match (&body_ty, &declared) {
+          (_, Ty::Generic) => None,
+          (Ty::Generic, _) => self.unsaid_by(&body_idx),
+          _ => None,
+        };
+        if let Some(kept) = unsaid {
+          let what = name.as_deref().map(|n| format!("`{}`", written_name(n)));
+          let what = what.unwrap_or_else(|| "this function".to_string());
+          let d = Diagnostic::error(
+            "type::mismatch",
+            format!("nothing says that {} returns what it's declared to", what),
+            self.hir_db.get_expr(body).span(),
+          )
+          .with_primary_label(format!("what `{}` gives isn't known", kept))
+          .with_label(
+            self.type_span(annotation),
+            format!(
+              "{} is declared to return `{}` here",
+              what,
+              declared.written()
+            ),
+          )
+          .with_help(format!(
+            "say what it gives in the type of `{}`: `f(...): {}`",
+            kept,
+            declared.written()
+          ));
+          self.diagnostics.push(d);
+        }
+        let told = self.tells_all(&body_ty);
+        if !told || params.values().any(|p| !self.annotated_params.contains(p)) {
           unsure_ret = Some(self.type_span(annotation));
+        }
+        // (One that never gives anything back says more than what's written.)
+        let returns = !matches!(body_ty, Ty::Never);
+        if told && returns && generic_ret.is_none() && self.is_all_written(&params, &declared) {
+          goes_by = Some(declared.clone());
         }
         if matches!(body_ty, Ty::Generic) {
           body_ty = declared;
@@ -614,6 +651,7 @@ impl TyCheck {
     if let Some(own) = own {
       own.reach(idx);
     }
+    let is_sure = self.end_checking(scope, idx);
     // (A default's function has no name of its own: its syntax is the field's.)
     if let (None, Some(token)) = (&default_of, ast.name()) {
       self.note_name(*body, token.text_range(), idx);
@@ -625,6 +663,9 @@ impl TyCheck {
     }
     if let Some(span) = unsure_ret {
       self.unsure_ret_types.insert(idx, span);
+    }
+    if let Some(ret) = goes_by.filter(|_| is_sure) {
+      self.written_results.insert(idx, ret);
     }
     if let Some(ret) = declared_ret {
       self.declared_ret_types.insert(idx, ret);
@@ -842,6 +883,37 @@ impl TyCheck {
       }
     }
     bindings
+  }
+
+  /// The field whose function gives what `idx` comes to, if its type doesn't say what that is
+  /// (`by: f(i32)`). No call can tell either, as the function isn't known from the field.
+  fn unsaid_by(&self, idx: &TypedDatabaseIdx) -> Option<String> {
+    match self.ty_db.expr(&self.value_of(*idx)) {
+      TypedExpr::DynamicMethodCall {
+        receiver,
+        method,
+        ty: Ty::Generic,
+        ..
+      } => {
+        let Ty::Instance(name, ..) = self.ty_db.expr(receiver).ty() else {
+          return None;
+        };
+        let mut fields = self.declared_fields(&name)?.iter();
+        let unsaid = |ty: &Ty| match ty {
+          Ty::Function { ret, .. } => ret.as_deref().is_none_or(|ret| *ret == Ty::Generic),
+          _ => false,
+        };
+        let kept = fields.any(|(field, ty)| field == method && unsaid(ty));
+        kept.then(|| method.clone())
+      }
+      TypedExpr::Match { cases, .. } => cases.iter().find_map(|case| self.unsaid_by(&case.body)),
+      TypedExpr::Conditional {
+        then_branch,
+        else_branch,
+        ..
+      } => (self.unsaid_by(then_branch)).or_else(|| self.unsaid_by(else_branch)),
+      _ => None,
+    }
   }
 
   /// At a call of `def`, a generic function declared to return a type written with its

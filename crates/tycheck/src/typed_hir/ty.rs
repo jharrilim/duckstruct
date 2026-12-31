@@ -419,6 +419,22 @@ impl Ty {
     }
   }
 
+  /// Whether `is` holds for this type or any that it's made of.
+  pub fn any_part(&self, is: &dyn Fn(&Ty) -> bool) -> bool {
+    let any = |ty: &Ty| ty.any_part(is);
+    is(self)
+      || match self {
+        Ty::Array(ArrayTy::Of(ty)) | Ty::Task(ty) | Ty::Channel(ty) => any(ty),
+        Ty::Array(ArrayTy::Elements(tys)) => tys.iter().any(any),
+        Ty::Object(Some(fields)) => fields.values().any(any),
+        Ty::Tuple(tys) | Ty::Instance(_, tys, _) => tys.iter().any(any),
+        Ty::Union(tys) => tys.iter().any(any),
+        Ty::Map(key, value) => any(key) || any(value),
+        Ty::Function { params, ret } => params.iter().any(any) || ret.as_deref().is_some_and(any),
+        _ => false,
+      }
+  }
+
   pub fn has_value(&self) -> bool {
     if let Ty::Tuple(es) = self {
       return !es.is_empty() && es.iter().all(Ty::has_value);

@@ -36,6 +36,7 @@ mod tasks;
 mod traits;
 mod tries;
 mod wanted;
+mod written;
 
 pub use compared::ComparedStructs;
 
@@ -102,14 +103,18 @@ struct MethodChecked {
   calls_itself: bool,
 }
 
-/// An impl being checked: its trait, the types it's for, and its methods, with how many parameters each
-/// has and what it's declared to give. They may be called in it, on any value of the type, before what
-/// they give is known.
-type ImplMaking = (
-  String,
-  Vec<String>,
-  FxIndexMap<String, (usize, Option<hir::ty::TypeExpr>)>,
-);
+/// An impl being checked: its trait, the types it's for, and its methods. They may be called in it, on any
+/// value of the type, before what they give is known.
+type ImplMaking = (String, Vec<String>, FxIndexMap<String, DeclaredMethod>);
+
+/// How a method of an impl is declared.
+#[derive(Debug, Clone)]
+struct DeclaredMethod {
+  /// The type of each parameter where it's written, `self` first.
+  params: Vec<Option<hir::ty::TypeExpr>>,
+  /// The type of what it gives, if it's written and the method has no type parameters.
+  gives: Option<hir::ty::TypeExpr>,
+}
 
 #[derive(Debug)]
 pub struct TyCheck {
@@ -206,7 +211,7 @@ pub struct TyCheck {
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
   /// The trait method implementations whose purity is being worked out (see `is_pure`).
-  pub(crate) pure_methods_in_progress: std::cell::RefCell<FxHashSet<TypedDatabaseIdx>>,
+  pub(crate) pure_functions_in_progress: std::cell::RefCell<FxHashSet<TypedDatabaseIdx>>,
   /// See [`TyCheck::uses_block_names`].
   block_methods: FxHashSet<TypedDatabaseIdx>,
   struct_names: FxHashSet<String>,
@@ -234,8 +239,18 @@ pub struct TyCheck {
   generic_ret_types: FxHashMap<TypedDatabaseIdx, (Ty, TextRange)>,
   /// The same with every type parameter unknown (see [`TyCheck::declared_open`]).
   open_ret_types: FxHashMap<TypedDatabaseIdx, Ty>,
-  /// Functions declared to return a type, with a parameter that isn't declared to be one, so
-  /// that what the body gives may only be known at a call: where that type is written.
+  /// The functions whose calls go by the types they're written with (see `written.rs`), with the
+  /// result (an async one's value).
+  written_results: FxHashMap<TypedDatabaseIdx, Ty>,
+  /// What each function needs that had no definition yet where it's defined: the functions further
+  /// down that its body uses, or one that it calls does, and methods beside it (see `written.rs`).
+  needs: FxHashMap<TypedDatabaseIdx, Vec<written::Need>>,
+  /// Those that something's used in that wasn't known yet where they're defined.
+  unsure: FxHashSet<TypedDatabaseIdx>,
+  /// The functions being checked, innermost last.
+  checking: Vec<written::Checking>,
+  /// Functions declared to return a type, where what the body gives may only be known at a call, as
+  /// with a parameter that isn't declared to be one: where that type is written.
   unsure_ret_types: FxHashMap<TypedDatabaseIdx, TextRange>,
   /// What the `?`s of each function being checked (innermost last), and of the top level,
   /// take apart.
@@ -652,7 +667,7 @@ impl TyCheck {
       own_impls,
       trait_impl_methods: FxHashMap::default(),
       impl_method_sources: FxHashMap::default(),
-      pure_methods_in_progress: Default::default(),
+      pure_functions_in_progress: Default::default(),
       block_methods: FxHashSet::default(),
       struct_names,
       struct_params,
@@ -663,6 +678,10 @@ impl TyCheck {
       generic_param_types: FxHashMap::default(),
       generic_ret_types: FxHashMap::default(),
       open_ret_types: FxHashMap::default(),
+      written_results: FxHashMap::default(),
+      needs: FxHashMap::default(),
+      unsure: FxHashSet::default(),
+      checking: Vec::new(),
       unsure_ret_types: FxHashMap::default(),
       try_scopes: vec![tries::TryScope::top_level()],
       loop_scopes: Vec::new(),
@@ -1511,6 +1530,10 @@ impl TyCheck {
     let expr = match expr {
       Expr::VariableRef { var, ast } => {
         let t = self.infer_variable_ref(scope, var);
+        // (What it is isn't known until it's defined, so nor is what's wrong with how it's used.)
+        if matches!(self.refers.get(&t), Some(Refers::Later(_))) {
+          self.note_unsure();
+        }
         if self.built_ins.contains(&t) {
           if let Some(function) = self.hir_db.built_in_as_value(*expr_idx) {
             return self.infer_expr(scope, &function, module_map);
@@ -3455,18 +3478,24 @@ impl TyCheck {
         };
         if let Some(Unfinished { function, block }) = unfinished {
           let ty = match block {
-            Some(depth) => self.call_ahead(scope, &function, depth, args, ast, module_map),
+            Some(depth) => self.beside_checking(|checker| {
+              checker.call_ahead(scope, &function, depth, args, ast, module_map)
+            }),
             // Its own body (or one it calls) calling it: what it declares, if it does, or
             // the guess its body is being checked with (see `infer_function`). A check that
             // took a guess can't stand for another call.
             None => {
               self.repeats.note_one_off();
+              self.note_call_inside(&function, args, module_map);
               function.called_inside().unwrap_or_else(|| {
                 self.unguessed_calls += 1;
                 Ty::Generic
               })
             }
           };
+          if !self.tells_all(&ty) {
+            self.note_unsure();
+          }
           let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
             var: var.clone(),
             ty: Ty::Generic,
@@ -3520,12 +3549,13 @@ impl TyCheck {
           }
         }
       }
+      // (One that goes by the types its function is written with gives no function: see `written.rs`.)
       TypedExpr::FunctionCall {
         args: these_args,
         def,
         ret,
         ty: _,
-      } => {
+      } if !self.is_by_types(&def, &ret) => {
         if let TypedExpr::FunctionDef(func) = self.ty_db.expr(&def) {
           // Calling the result of a call (`f(a)(b)`). With an argument that isn't known yet,
           // the inner function can't be followed, so keep it as a call.

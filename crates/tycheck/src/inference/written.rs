@@ -1,0 +1,386 @@
+//! Calls that go by the types a function is written with (docs/design/written-types.md).
+//!
+//! A call is checked by checking its function's body with what it's given. If all of the
+//! function's types are written, that finds what they say already, so once its definition is
+//! found to give what's written, a call of it only looks at the types.
+//!
+//! Unless everything given is known: the call is then followed, to work out what it gives.
+
+use super::*;
+use crate::scope::Standing;
+
+/// Whether calls are all followed, whatever is written (`DS_FOLLOW_ALL=1`): what's compiled should
+/// do the same with it.
+fn follows_all() -> bool {
+  static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+  *ALL.get_or_init(|| {
+    std::env::var_os("DS_FOLLOW_ALL").is_some_and(|all| !all.is_empty() && all != "0")
+  })
+}
+
+/// Something that a function's body uses before it has a definition.
+#[derive(Debug, Clone)]
+pub(super) enum Need {
+  /// A function further down, or one whose body this is in.
+  Function(Rc<Later>),
+  /// A method of an impl that's being checked: its trait, the type it's for, and its name.
+  Method(String, String, String),
+}
+
+impl Need {
+  fn is(&self, other: &Need) -> bool {
+    match (self, other) {
+      (Need::Function(a), Need::Function(b)) => Rc::ptr_eq(a, b),
+      (Need::Method(a, b, c), Need::Method(d, e, f)) => a == d && b == e && c == f,
+      _ => false,
+    }
+  }
+}
+
+/// A function whose body is being checked, and what's noted of it.
+#[derive(Debug, Default)]
+pub(super) struct Checking {
+  /// What it's named by before it has a definition, if it has a name.
+  own: Option<Rc<Later>>,
+  params: Vec<TypedDatabaseIdx>,
+  /// Whether all of those say their types. If not, what isn't known in it may be when it's called.
+  is_typed: bool,
+  needs: Vec<Need>,
+  /// Whether something's used in it that isn't known until that has a definition, so that it may be wrong
+  /// though nothing was said of it: `f a(n: i32): i32 = if a > n { 1 } else { 2 }`.
+  unsure: bool,
+}
+
+impl TyCheck {
+  /// Whether the types that a function with these `params` is written with, and the result `ret`
+  /// it's declared to give, are all there is to know for a call of it.
+  pub(super) fn is_all_written(
+    &self,
+    params: &FxIndexMap<String, TypedDatabaseIdx>,
+    ret: &Ty,
+  ) -> bool {
+    let written = params.iter().all(|(name, param)| {
+      // (An `impl` says what its `self` is.)
+      (self.annotated_params.contains(param) || name == "self")
+        && !self.generic_param_types.contains_key(param)
+        && self.says_all(&self.ty_db.expr(param).ty())
+    });
+    // A shape says what a value has at least, so what's given back may have more.
+    written && self.says_all(ret) && !ret.any_part(&|part| matches!(part, Ty::Object(_)))
+  }
+
+  /// Whether the written type `ty` leaves nothing out. `number` does: it's any number type, and what's
+  /// given back is the one that was given. (So does what a function that's given gives, for now.)
+  fn says_all(&self, ty: &Ty) -> bool {
+    !ty.any_part(&|part| match part {
+      Ty::Number(num, _) => *num == NumTy::Any,
+      Ty::Instance(name, args, _) => !self.has_all_args(name, args),
+      Ty::Object(None) | Ty::Function { .. } | Ty::Param(_) | Ty::Generic | Ty::Error => true,
+      _ => false,
+    })
+  }
+
+  /// Whether `args` are given for each type parameter of the struct `name`.
+  fn has_all_args(&self, name: &str, args: &[Ty]) -> bool {
+    args.len() == self.struct_params.get(name).map_or(0, Vec::len)
+  }
+
+  /// Whether the type `ty` that a body was found to give says what every part of the value is. A part
+  /// that isn't there needn't be: a `Result::Ok<i32, _>` has no error.
+  pub(super) fn tells_all(&self, ty: &Ty) -> bool {
+    let all = |ty: &Ty| self.tells_all(ty);
+    match ty {
+      Ty::Instance(name, args, _) => {
+        let fields = self.declared_fields(name);
+        self.has_all_args(name, args)
+          && args.iter().enumerate().all(|(at, arg)| {
+            let param = self.struct_params.get(&**name).and_then(|all| all.get(at));
+            let is_held = match (param, fields) {
+              (Some(param), Some(fields)) => fields.iter().any(|(_, ty)| {
+                ty.any_part(&|part| matches!(part, Ty::Param(name) if **name == **param))
+              }),
+              _ => true,
+            };
+            !is_held || all(arg)
+          })
+      }
+      Ty::Array(ArrayTy::Of(element)) => all(element),
+      Ty::Array(ArrayTy::Elements(elements)) => elements.iter().all(all),
+      Ty::Object(Some(fields)) => fields.values().all(all),
+      Ty::Tuple(elements) => elements.iter().all(all),
+      Ty::Union(members) => members.iter().all(all),
+      Ty::Task(value) | Ty::Channel(value) => all(value),
+      Ty::Map(key, value) => all(key) && all(value),
+      Ty::Object(None) | Ty::Function { .. } | Ty::Param(_) | Ty::Generic | Ty::Error => false,
+      Ty::Number(..) | Ty::String(_) | Ty::Bytes(_) | Ty::Boolean(_) => true,
+      Ty::Trait(_) | Ty::Host(_) | Ty::Void | Ty::Never => true,
+    }
+  }
+
+  /// What a call of `function` with these `args` gives (for an async one, the value), if it goes by
+  /// what's written.
+  pub(super) fn gives_as_written(
+    &mut self,
+    scope: &Scope,
+    function: &TypedDatabaseIdx,
+    args: &FxIndexMap<String, TypedDatabaseIdx>,
+  ) -> Option<Ty> {
+    let gives = self.written_results.get(function)?.clone();
+    let mut args = args.values();
+    if args.all(|arg| self.is_all_known(&self.ty_db.expr(arg).ty_ref())) || follows_all() {
+      return None;
+    }
+    self.is_ready(scope, function).then_some(gives)
+  }
+
+  /// Whether all of a value of type `ty` is known: each number, string and boolean in it, and each field
+  /// and element. ([`Ty::has_value`] is so for an array of a known length whose elements aren't.)
+  fn is_all_known(&self, ty: &Ty) -> bool {
+    let all = |ty: &Ty| self.is_all_known(ty);
+    match ty {
+      Ty::Number(_, value) => value.is_some(),
+      Ty::String(value) => value.is_some(),
+      Ty::Bytes(value) => value.is_some(),
+      Ty::Boolean(value) => value.is_some(),
+      Ty::Array(ArrayTy::Elements(elements)) => elements.iter().all(all),
+      Ty::Tuple(elements) => elements.iter().all(all),
+      Ty::Object(Some(fields)) => fields.values().all(all),
+      Ty::Instance(_, _, Some(fields)) => fields.values().all(all),
+      // One without fields (`Option::None`) is what its type says.
+      Ty::Instance(name, _, None) => self.declared_fields(name).is_some_and(Vec::is_empty),
+      _ => false,
+    }
+  }
+
+  /// Whether all that `function` needs is defined when it's called from `scope`, and nothing's unsure of it
+  /// or those. If not, it may use a `let` that has no value yet:
+  ///
+  /// ```text
+  /// f twice(n: i32): i32 = more(n) * 2
+  /// print(twice(input.n))
+  /// let by = input.n
+  /// f more(n: i32): i32 = n + by
+  /// ```
+  ///
+  /// The call is followed then, which finds what's used too early, or wrongly.
+  fn is_ready(&mut self, scope: &Scope, function: &TypedDatabaseIdx) -> bool {
+    if !self.needs.contains_key(function) {
+      return true;
+    }
+    let mut looked_at = vec![*function];
+    let (mut at, mut later, mut for_good) = (0, Vec::new(), true);
+    while let Some(function) = looked_at.get(at) {
+      at += 1;
+      for need in self.needs.get(function).into_iter().flatten() {
+        let standing = match need {
+          Need::Function(function) => scope.standing(function),
+          Need::Method(of, name, method) => {
+            let key = (of.clone(), name.clone(), method.clone());
+            match self.trait_impl_methods.get(&key) {
+              Some(def) => Standing::Defined(*def),
+              None if self.checking.is_empty() => Standing::TooEarly,
+              None => Standing::Later,
+            }
+          }
+        };
+        let def = match standing {
+          Standing::Defined(def) => def,
+          Standing::Ahead(def) => {
+            for_good = false;
+            def
+          }
+          Standing::Later => {
+            later.push(need.clone());
+            continue;
+          }
+          Standing::TooEarly => return false,
+        };
+        if self.unsure.contains(&def) {
+          return false;
+        }
+        if self.needs.contains_key(&def) && !looked_at.contains(&def) {
+          looked_at.push(def);
+        }
+      }
+    }
+    if later.is_empty() && for_good {
+      for function in &looked_at {
+        self.needs.remove(function);
+      }
+    }
+    for need in later {
+      self.note_needed(need);
+    }
+    true
+  }
+
+  /// Starts noting what's found of a function while its body is checked, until [`TyCheck::end_checking`].
+  pub(super) fn start_checking(
+    &mut self,
+    own: Option<Rc<Later>>,
+    params: &FxIndexMap<String, TypedDatabaseIdx>,
+  ) {
+    let is_typed =
+      |(name, param): (&String, _)| name == "self" || self.annotated_params.contains(param);
+    self.checking.push(Checking {
+      own,
+      params: params.values().copied().collect(),
+      is_typed: params.iter().all(is_typed),
+      ..Checking::default()
+    });
+  }
+
+  /// Keeps what was noted of the function `idx`, whose body has been checked in `scope`. Whether nothing's
+  /// unsure of it.
+  pub(super) fn end_checking(&mut self, scope: &Scope, idx: TypedDatabaseIdx) -> bool {
+    let Some(Checking {
+      mut needs, unsure, ..
+    }) = self.checking.pop()
+    else {
+      return true;
+    };
+    // (Its own functions have a definition, or nothing here knows them.)
+    needs.retain(|need| match need {
+      Need::Function(later) => scope.has_yet_to_define(later),
+      Need::Method(..) => true,
+    });
+    // The function it's in may call it.
+    for need in &needs {
+      self.note_needed(need.clone());
+    }
+    if !needs.is_empty() {
+      self.needs.insert(idx, needs);
+    }
+    if unsure {
+      self.note_unsure();
+      self.unsure.insert(idx);
+    }
+    !unsure
+  }
+
+  /// Has `check` check another function than the one that's being checked: what's noted meanwhile isn't of
+  /// that.
+  pub(super) fn beside_checking<T>(&mut self, check: impl FnOnce(&mut Self) -> T) -> T {
+    self.checking.push(Checking::default());
+    let checked = check(self);
+    self.checking.pop();
+    checked
+  }
+
+  /// Notes that the function being checked, if any, uses `need`, which has no definition yet.
+  pub(super) fn note_needed(&mut self, need: Need) {
+    if let Some(Checking { needs, .. }) = self.checking.last_mut() {
+      if !needs.iter().any(|other| other.is(&need)) {
+        needs.push(need);
+      }
+    }
+  }
+
+  /// Notes that something in the function being checked, if any, is only known at a call.
+  pub(super) fn note_unsure(&mut self) {
+    if let Some(checking) = self.checking.last_mut() {
+      checking.unsure = true;
+    }
+  }
+
+  /// Notes a call, with `args`, of a function whose body is being checked. What it's given is only looked at
+  /// once it has a definition, so if that isn't sure to fit, the one that calls it is unsure.
+  pub(super) fn note_call_inside(
+    &mut self,
+    function: &Rc<Later>,
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) {
+    let is_own = |checking: &&Checking| checking.own.iter().any(|own| Rc::ptr_eq(own, function));
+    let called = self.checking.iter().rev().find(is_own);
+    // (One that leaves out its types is followed.)
+    let Some(called) = called.filter(|called| called.is_typed) else {
+      return;
+    };
+    let params = called.params.iter().map(|p| self.ty_db.expr(p).ty());
+    let params: Vec<Ty> = params.collect();
+    if !self.may_fit(&params, args, module_map) {
+      self.note_unsure();
+    }
+  }
+
+  /// The same for a call of `method`, which has no definition yet or is picked when the program runs, of
+  /// `object`: `declared` in an impl that's being checked, if it is.
+  pub(super) fn note_call_beside(
+    &mut self,
+    object: TypedDatabaseIdx,
+    method: &str,
+    declared: Option<&DeclaredMethod>,
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) {
+    if self.checking.is_empty() {
+      return;
+    }
+    let object = self.ty_db.expr(&object).ty();
+    let types: Vec<Name> = (object.each().iter())
+      .filter_map(|ty| match ty {
+        Ty::Instance(name, ..) => Some(*name),
+        _ => None,
+      })
+      .collect();
+    let Some(declared) = declared else {
+      // (Of a value that isn't known at all, nor is what's wrong with it.)
+      if !types.is_empty() {
+        self.note_unsure();
+      }
+      return;
+    };
+    let mut making = self.impls_making.iter().rev();
+    let of = making.find(|(_, of, methods)| {
+      methods.contains_key(method) && types.iter().all(|t| of.iter().any(|of| **of == **t))
+    });
+    if let Some((of, all, _)) = of {
+      // (A generic struct's `self` has no type yet: it's any of those.)
+      let types = match types.is_empty() {
+        true => all.clone(),
+        false => types.iter().map(|t| t.to_string()).collect(),
+      };
+      let needs = types
+        .into_iter()
+        .map(|name| Need::Method(of.clone(), name, method.to_string()));
+      for need in needs.collect::<Vec<_>>() {
+        self.note_needed(need);
+      }
+    }
+    // (What's wrong with a type is said where the method is defined.)
+    let reported = self.diagnostics.bundle.items.len();
+    let params = (declared.params.iter().skip(1)).map(|ty| match ty {
+      Some(ty) => self.resolve_type(ty, module_map),
+      None => Ty::Generic,
+    });
+    let params: Vec<Ty> = params.collect();
+    self.diagnostics.bundle.items.truncate(reported);
+    if !self.may_fit(&params, args, module_map) {
+      self.note_unsure();
+    }
+  }
+
+  /// Whether `args` fit parameters of the types `params`, as far as can be told: what isn't known is no
+  /// reason to be unsure of a function that's followed for what it's given.
+  fn may_fit(
+    &self,
+    params: &[Ty],
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> bool {
+    let is_typed = self.checking.last().is_some_and(|d| d.is_typed);
+    params.len() == args.len()
+      && params.iter().zip(args).all(|(param, arg)| {
+        let given = self.ty_db.expr(arg).ty();
+        let known = !given.has_unknown() || self.tells_all(&given);
+        self.conforms(&given, param, module_map) && (known || !is_typed)
+      })
+  }
+
+  /// Whether a call of `function` with the body `ret` went by the types the function is written with.
+  pub(crate) fn is_by_types(&self, function: &TypedDatabaseIdx, ret: &TypedDatabaseIdx) -> bool {
+    self.written_results.contains_key(function)
+      && matches!(self.ty_db.expr(ret), TypedExpr::Unresolved)
+  }
+}
