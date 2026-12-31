@@ -3457,7 +3457,8 @@ impl Lowerer<'_, '_> {
             fall_through(b, &mut next, fails);
           }
           // A part that must have a type: decided by its kind, or a union's tag. Past the
-          // test, a union with one member that fits is that member.
+          // test, a union is only of the members that fit: several can, as an `Option::Some` of
+          // `[]` and one of numbers do, and what's read from it may be in none of the others.
           TypedCaseStep::Is { var, tests, .. } => {
             let part = *case_scope
               .get(var)
@@ -3487,6 +3488,11 @@ impl Lowerer<'_, '_> {
             if let [i] = fits[..] {
               let member = b.emit(members[i], Op::UnionMember(part, i));
               b.bind(&mut case_scope, var, member);
+            } else if fits.len() < members.len() {
+              let fitting = self.switch_on_union_partial(b, part, |_, _, member, i| {
+                Ok(fits.contains(&i).then_some(member))
+              })?;
+              b.bind(&mut case_scope, var, fitting);
             }
           }
         }
