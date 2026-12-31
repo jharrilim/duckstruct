@@ -11,6 +11,7 @@ default = []
 llvm = ["inkwell"]
 
 [dependencies]
+data-structures = { path = "../data-structures" }
 tycheck = { path = "../tycheck" }
 hir = { path = "../hir" }
 inkwell = { version = "0.11", features = ["llvm22-1"], optional = true }
