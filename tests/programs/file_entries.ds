@@ -1,0 +1,58 @@
+// skip-js: `file` needs a native build
+// `entries`: what's in many folders at once, and what each is; and `infos` of as many paths as take
+// several threads.
+use file::{ entries, infos, list_bytes, info, make_folder, make_link, write, Listed, FileKind }
+use os::{ run }
+
+struct Input { folders: i32 }
+let input = match Input::decode("{\"folders\": 300}") { Result::Ok(v) => v, Result::Err(e) => Input { folders: 0 } }
+
+impl ToString for FileKind {
+  f to_string(self) = match self {
+    FileKind::File => "file", FileKind::Folder => "folder", FileKind::Link => "link", FileKind::Other => "other",
+  }
+}
+f shown(r: Result<[Listed], FileError>): string = match r {
+  Result::Ok(all) => "[" + (for one in all { "${one.name.to_text_lossy()}: ${one.kind}" }).join(", ") + "]",
+  Result::Err(error) => error.message(),
+}
+
+let _ = (await make_folder("box/inner"))?
+let _ = (await make_folder("empty"))?
+let _ = (await write("box/b.txt", "text"))?
+let _ = (await write("box/.hidden", ""))?
+let _ = (await write(b"box/\xff", ""))?
+let _ = (await make_link("inner", "box/a-link"))?
+let _ = (await make_link("nowhere", "box/broken"))?
+let _ = (await run("mkfifo", ["box/pipe"]))?
+
+print("-- one after another")
+for r in await entries(["box", "empty", "missing", "box/b.txt", b"box/inner", "box/a-link", ""]) { print(shown(r)) }
+print((await entries(["box"]))[0] == Result::Ok(for name in (await list_bytes("box"))? {
+  // (Of the link itself.)
+  Listed { name, kind: (await info(b"box/" + name, follow_links = false))?.kind }
+}))
+print((await entries([])).length())
+print("-- a path with a NUL in it")
+for r in await entries(["empty", "box\0", "box/inner"]) { print(shown(r)) }
+
+print("-- many")
+let folders = for i in 0..input.folders { "many/${i}" }
+for (i, folder) in folders.enumerate() {
+  let _ = (await make_folder(folder))?
+  for k in 0..(i % 4) { let _ = (await write("${folder}/${k}", "${i}"))?; }
+}
+let all = await entries(folders)
+let right = for (i, r) in all.enumerate() { match r {
+  Result::Ok(names) => names == (for k in 0..(i % 4) { Listed { name: "${k}".to_bytes(), kind: FileKind::File } }),
+  Result::Err(_) => false,
+} }
+print("${all.length()} ${right.all(f(x) = x)}")
+// More than one thread's worth, each its own: every third one isn't there.
+let paths = for i in 0..(input.folders * 9) { if i % 3 == 0 { "missing/${i}" } else { "many/${i % input.folders / 4 * 4 + 1}/0" } }
+let about = await infos(paths)
+let sizes = for (i, r) in about.enumerate() { match r {
+  Result::Ok(found) => i % 3 != 0 && found.size == "${i % input.folders / 4 * 4 + 1}".length() as f64,
+  Result::Err(error) => i % 3 == 0 && error.message() == "file not found: missing/${i}",
+} }
+print("${about.length()} ${sizes.all(f(x) = x)}")

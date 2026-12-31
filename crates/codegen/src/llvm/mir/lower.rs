@@ -5947,7 +5947,15 @@ impl Lowerer<'_, '_> {
           let sep = self.expr(b, sep, scope)?;
           match elem {
             // `[]`: nothing to join.
+            None if b.kind(sep) == Kind::Bytes => Ok(b.emit(Kind::Bytes, Op::Bytes(Vec::new()))),
             None => Ok(b.emit(Kind::Str, Op::Str(String::new()))),
+            Some(Kind::Bytes) => Ok(b.emit(
+              Kind::Bytes,
+              Op::BytesMethod {
+                method: crate::llvm::bytes_methods::BytesMethod::ArrayJoin,
+                args: vec![recv, sep],
+              },
+            )),
             Some(Kind::Str) => Ok(b.emit(
               Kind::Str,
               Op::StrMethod {
@@ -5956,7 +5964,7 @@ impl Lowerer<'_, '_> {
               },
             )),
             Some(other) => Err(format!(
-              "LLVM backend: `join` takes an array of strings, not of {}",
+              "LLVM backend: `join` takes an array of strings or of bytes, not of {}",
               other
             )),
           }
@@ -6172,6 +6180,7 @@ impl Lowerer<'_, '_> {
           ToTextLossy | ToHex => Kind::Str,
           Split => Kind::Array(self.generator.intern_array(Some(Kind::Bytes))),
           ToArray => Kind::Array(self.generator.intern_array(Some(Kind::Number))),
+          ArrayJoin => Kind::Bytes,
         };
         let out = b.emit(
           kind,

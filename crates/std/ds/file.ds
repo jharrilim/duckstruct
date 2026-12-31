@@ -181,6 +181,52 @@ pub f list_bytes(path: string | bytes): Task<Result<[bytes], FileError>> = {
   else { r.data.split(b"/") }
 }
 
+// What's in a folder, as `entries` gives it: its name, as `list_bytes` gives that, and what it is itself,
+// so that a link is one, whatever it links to.
+pub struct Listed { name: bytes, kind: FileKind }
+
+// What's in each of the folders at `paths`, in one go: far quicker than a `list` of each and then an
+// `info` of all there is in them, as the system says both at once, and it's done on several threads.
+pub f entries(paths: [string | bytes]): Task<[Result<[Listed], FileError>]> = {
+  let all = (for path in paths { __raw(path) }).join(b"\0")
+  let r = await __fs(19, all, "${paths.length()}".to_bytes(), b"")
+  // One with a NUL in it, which is what's between them: so each on its own, for that one to be the
+  // one that's wrong.
+  if !r.ok { for path in paths { __entries_alone(path).await } }
+  else { __listed_of(r.data, paths) }
+}
+
+// How many bytes `files.c` writes about each folder before what's in it: the system's name for what
+// went wrong, or zeros, in 16, and then how many names there are, and how many bytes they take. After
+// that come a byte for what each is, and the names, with a `/` between each two.
+let __LISTED = 32
+
+f __listed_of(data: bytes, paths: [string | bytes]): [Result<[Listed], FileError>] = {
+  let (found, _) = for path in paths |([], 0)| |acc| {
+    let (found, at) = acc
+    let count = data.read_i64_le(at + 16) as i32
+    let length = data.read_i64_le(at + 24) as i32
+    (found.push(__listed_at(data, at, count, length, path)), at + __LISTED + count + length)
+  }
+  found
+}
+
+f __entries_alone(path: string | bytes): Task<Result<[Listed], FileError>> = {
+  let r = await __fs(19, __raw(path), b"1", b"")
+  if r.ok { __listed_of(r.data, [path])[0] } else { Result::Err(__file_error(r.text, __named(path))) }
+}
+
+f __listed_at(data: bytes, at: i32, count: i32, length: i32, path: string | bytes): Result<[Listed], FileError> =
+  if data[at] != 0 { Result::Err(__file_error(__text_at(data, at, 16), __named(path))) }
+  else if count == 0 { Result::Ok([]) }
+  else {
+    let names = data.slice(at + __LISTED + count, at + __LISTED + count + length).split(b"/")
+    Result::Ok(for (i, name) in names.enumerate() { Listed { name, kind: __kind(data[at + __LISTED + i] as i64) } })
+  }
+
+f __kind(kind: i64): FileKind =
+  if kind == 1 { FileKind::File } else if kind == 2 { FileKind::Folder } else if kind == 3 { FileKind::Link } else { FileKind::Other }
+
 // How many bytes `files.c` writes about each path: the system's name for what went wrong, or zeros,
 // in 16, its permissions as text in 8, and then eight numbers of 8 bytes.
 let __INFO = 88
@@ -194,20 +240,12 @@ pub f info(path: string | bytes, follow_links: boolean = true): Task<Result<Info
 
 // `info` of each path, in one go: far quicker than asking about thousands one at a time.
 pub f infos(paths: [string | bytes], follow_links: boolean = true): Task<[Result<Info, FileError>]> = {
-  let all = __joined(for path in paths { __raw(path) })
+  let all = (for path in paths { __raw(path) }).join(b"\0")
   let r = await __fs(__info_job(follow_links), all, "${paths.length()}".to_bytes(), b"")
   // One with a NUL in it, which is what's between them: so each on its own, for that one to be the
   // one that's wrong.
   if !r.ok { for path in paths { await info(path, follow_links) } }
   else { for i in 0..paths.length() { __info_at(r.data, i * __INFO, paths[i]) } }
-}
-
-// `names`, with a NUL between each two, copying each byte about log2(names) times.
-f __joined(names: [bytes]): bytes = {
-  let n = names.length()
-  if n == 0 { b"" }
-  else if n == 1 { names[0] }
-  else { __joined(names.slice(0, n / 2)) + b"\0" + __joined(names.slice(n / 2)) }
 }
 
 f __info_job(follow_links: boolean): number = if follow_links { 1 } else { 12 }
@@ -219,7 +257,7 @@ f __info_at(data: bytes, at: i32, path: string | bytes): Result<Info, FileError>
     let modified_ns = data.read_i64_le(at + 40)
     Result::Ok(
       Info {
-        kind: if kind == 1 { FileKind::File } else if kind == 2 { FileKind::Folder } else if kind == 3 { FileKind::Link } else { FileKind::Other },
+        kind: __kind(kind),
         size: data.read_i64_le(at + 32) as f64,
         modified: (modified_ns / 1000000) as f64,
         mode: __text_at(data, at + 16, 8),

@@ -43,6 +43,8 @@ pub(crate) enum BytesMethod {
   /// the program if there is one); then the bytes.
   ArrayBadByte,
   ArrayToBytes,
+  /// `xs.join(sep)` on an array of bytes: as strings are joined, whose blocks are the same.
+  ArrayJoin,
 }
 
 impl BytesMethod {
@@ -75,6 +77,7 @@ impl BytesMethod {
       BytesMethod::ToHex => "to_hex",
       BytesMethod::ArrayBadByte => "__array_bad_byte",
       BytesMethod::ArrayToBytes => "__array_to_bytes",
+      BytesMethod::ArrayJoin => "__array_join",
     }
   }
 
@@ -82,9 +85,12 @@ impl BytesMethod {
     BytesMethod::ALL.iter().copied().find(|m| m.name() == name)
   }
 
-  /// Whether it takes an array of numbers rather than bytes.
+  /// Whether it takes an array rather than bytes.
   pub(crate) fn takes_an_array(self) -> bool {
-    matches!(self, BytesMethod::ArrayBadByte | BytesMethod::ArrayToBytes)
+    matches!(
+      self,
+      BytesMethod::ArrayBadByte | BytesMethod::ArrayToBytes | BytesMethod::ArrayJoin
+    )
   }
 
   /// Whether its arguments (after the receiver) are numbers; otherwise they're bytes.
@@ -106,6 +112,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     let array_t: BasicTypeEnum = super::array::array_type(self.context).into();
     let name = format!("ds_bytes_{}", method.name().trim_start_matches('_'));
     match method {
+      BytesMethod::ArrayJoin => self.string_method(StrMethod::Join),
       BytesMethod::Length => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
         let len = rc.byte_len(b, param_ptr(f, 0))?;
         let r = e(b.build_signed_int_to_float(len, f64_t, "n"))?;

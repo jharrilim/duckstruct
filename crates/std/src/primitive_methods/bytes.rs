@@ -50,7 +50,7 @@ fn known_num(ty: &Ty) -> Option<f64> {
   }
 }
 
-fn bytes(b: Vec<u8>) -> Option<Ty> {
+pub(super) fn bytes(b: Vec<u8>) -> Option<Ty> {
   (b.len() <= FOLD_LIMIT).then_some(Ty::Bytes(Some(b)))
 }
 

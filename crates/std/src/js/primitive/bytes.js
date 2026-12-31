@@ -45,6 +45,22 @@ Duckstruct.Lib.Primitive.Bytes =
       return n;
     }
     return {
+      // An array of bytes, with `sep` between each two; or one of strings, where that isn't known.
+      join: function (parts, sep) {
+        if (typeof sep === "string") return parts.join(sep);
+        var total = parts.length > 1 ? sep.length * (parts.length - 1) : 0;
+        for (var i = 0; i < parts.length; i++) total += parts[i].length;
+        var out = new Uint8Array(total);
+        for (var k = 0, at = 0; k < parts.length; k++) {
+          if (k > 0) {
+            out.set(sep, at);
+            at += sep.length;
+          }
+          out.set(parts[k], at);
+          at += parts[k].length;
+        }
+        return out;
+      },
       slice: function (b, start, end) {
         var a = position(start, b.length);
         var z = end === undefined ? b.length : position(end, b.length);

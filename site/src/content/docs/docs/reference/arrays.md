@@ -46,7 +46,7 @@ print(xs.slice(1))                  // [12, 40]
 | [`flatten`](#flatten) | Returns an array of arrays' elements in one array. |
 | [`get`](#get) | Returns the element at index `i`, if there's one. |
 | [`group_by`](#group_by) | Returns a map from each key to the elements with that key. |
-| [`join`](#join) | Returns an array of strings' elements in one string, with `sep` between each two. |
+| [`join`](#join) | Returns an array of strings' elements in one string, with `sep` between each two, or one of bytes' in one `bytes`. |
 | [`join_by`](#join_by) | Returns what `combine` makes of each element and each element of `other` whose keys are equal. |
 | [`last`](#last) | Returns the last element, if there's one. |
 | [`length`](#length) | Returns how many elements the array has. |
@@ -334,18 +334,21 @@ print(by_team.keys())            // ["red", "blue"]
 
 ```duckstruct nocheck
 f join(self, sep: string): string        // self: [string]
+f join(self, sep: bytes): bytes          // self: [bytes]
 ```
 
-Returns an array of strings' elements in one string, with `sep` between each two. The join of
-`[]` is `""`.
+Returns an array of strings' elements in one string, with `sep` between each two, or one of bytes' in one
+`bytes`. The join of `[]` is `""`, or `b""` with a `sep` of bytes.
 
-It takes an array of strings; make one of numbers into strings first, with
+It copies each element once, so it's far quicker than adding many up with `+`. It takes an array of strings or of
+bytes; make one of numbers into strings first, with
 `for n in ns { "" + n }`.
 
 ```duckstruct
 print(["a", "b", "c"].join(", "))      // a, b, c
 print("1 2 3".split(" ").join("+"))    // 1+2+3
 print((for n in [1, 2] { "" + n }).join(" < "))   // 1 < 2
+print([b"a", b"b"].join(b"\0").to_hex())          // 610062
 ```
 
 ### `join_by`

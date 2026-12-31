@@ -90,6 +90,13 @@ All are async. All but `exists` give `Result<_, FileError>`. Those that only do 
 15. **What can block for good has a helper of its own.** Opening or reading a named pipe waits until something's
     written to it. On the helper everything shares, the write came after it, and the program stopped for good.
 
+16. **`entries` lists many folders in one job, and says what each thing is.** Walking a large tree was a `list` of
+    each folder and an `info` of every name, though the system says both as it lists (`d_type`). It gives the kind
+    of a link itself, as `info` does only when it's asked to: following one takes a call for each.
+17. **A large batch is shared among threads.** `infos` of more than 512 paths and `entries` of more than 32 folders
+    have up to 8 threads, or as many as there are processors. They start for the job and end with it, which takes
+    some 50 µs each, so that none wait for the next one.
+
 ## How it works
 
 `read` and `write` without a mode, of more than 64 KiB, are as before: LLVM implements them itself, on the file

@@ -33,6 +33,7 @@
 #include <fcntl.h>
 #include <ftw.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,6 +106,9 @@ enum {
   DEFAULT_MODE = 17,
   /* All of a file of up to `SMALL` bytes. `n` is 1, and nothing's read, for what isn't one. */
   READ_SMALL = 18,
+  /* `LIST` of as many folders as `arg` says, with a NUL between each two of their paths, and what each
+   * name is of (`listed`). */
+  LISTS = 19,
   /* What's done with an open file: `__fh`'s first argument, from 100 here. */
   H_READ = 100,
   H_READ_LINE = 101,
@@ -221,6 +225,64 @@ static int mode_of(const char *text) {
   return mode;
 }
 
+/* Large jobs, of many paths, are done by several threads: the helper's, and others that start for it and
+ * end with it. Each takes some at a time until there are none left. */
+enum { MOST_THREADS = 8 };
+
+typedef struct {
+  void (*one)(void *of, int64_t i);
+  void *of;
+  int64_t count, at_a_time;
+  _Atomic int64_t next;
+} shared;
+
+static void *take_shares(void *p) {
+  shared *s = p;
+  for (;;) {
+    int64_t from = atomic_fetch_add_explicit(&s->next, s->at_a_time, memory_order_relaxed);
+    if (from >= s->count) return NULL;
+    int64_t to = s->count - from < s->at_a_time ? s->count : from + s->at_a_time;
+    for (int64_t i = from; i < to; i++) s->one(s->of, i);
+  }
+}
+
+/* Does `one(of, i)` for each `i` to `count`: on more threads than this one if there are more than
+ * `worth_it`, which is what takes longer than starting one. */
+static void for_each(int64_t count, int64_t worth_it, void (*one)(void *, int64_t), void *of) {
+  shared s = {.one = one, .of = of, .count = count, .at_a_time = 1 + worth_it / 16};
+  pthread_t threads[MOST_THREADS];
+  int64_t wanted = count / worth_it, processors = sysconf(_SC_NPROCESSORS_ONLN);
+  if (wanted > processors) wanted = processors;
+  if (wanted > MOST_THREADS) wanted = MOST_THREADS;
+  int started = 0;
+  /* (With none to be had, there's always this one.) */
+  while (started < wanted - 1 && pthread_create(&threads[started], NULL, take_shares, &s) == 0) started++;
+  take_shares(&s);
+  for (int i = 0; i < started; i++) pthread_join(threads[i], NULL);
+}
+
+/* Where each of the paths in the job's, with a NUL between each two, starts: as many as `arg` says, or one
+ * without. NULL, with the job failed, if there aren't so many, as one has a NUL in it. */
+static const char **paths_of(job *j, int64_t *count) {
+  int64_t n = j->arg_len > 0 ? strtoll(j->arg, NULL, 10) : 1, found = 0;
+  const char **paths = must(malloc((size_t)(n + 1) * sizeof *paths));
+  const char *at = j->path, *end = j->path + j->path_len;
+  while (n > 0 && found <= n) {
+    if (found < n) paths[found] = at;
+    found++;
+    const char *nul = memchr(at, 0, (size_t)(end - at));
+    if (!nul) break;
+    at = nul + 1;
+  }
+  if (found != n) {
+    free(paths);
+    failed(j, EINVAL);
+    return NULL;
+  }
+  *count = n;
+  return paths;
+}
+
 static int by_name(const void *a, const void *b) {
   return strcmp(*(char *const *)a, *(char *const *)b);
 }
@@ -310,25 +372,151 @@ static void info_of(const char *path, int follow, about *a) {
   put(a->group, (uint64_t)st.st_gid);
 }
 
+typedef struct {
+  const char **paths;
+  about *all;
+  int follow;
+} infos;
+
+static void one_info(void *of, int64_t i) {
+  infos *w = of;
+  info_of(w->paths[i], w->follow, &w->all[i]);
+}
+
 /* An `about` of the path; or, with `arg`, of as many as it says, with a NUL between each two.
  * One that's gone wrong says so in its own. */
 static void info(job *j) {
-  int64_t count = j->arg_len > 0 ? strtoll(j->arg, NULL, 10) : 1, nuls = 0;
-  for (int64_t i = 0; i < j->path_len; i++) nuls += j->path[i] == 0;
-  if (count > 0 && nuls != count - 1) {
-    /* One has a NUL in it. */
-    failed(j, EINVAL);
-    return;
-  }
+  int64_t count;
+  const char **paths = paths_of(j, &count);
+  if (!paths) return;
   about *all = must(malloc(count > 0 ? (size_t)count * sizeof *all : 1));
-  const char *path = j->path;
-  for (int64_t i = 0; i < count; i++) {
-    info_of(path, j->what == INFO, &all[i]);
-    path += strlen(path) + 1;
-  }
+  infos w = {paths, all, j->what == INFO};
+  for_each(count, 512, one_info, &w);
+  free(paths);
   j->ok = 1;
   j->out = (char *)all;
   j->out_len = count * (int64_t)sizeof *all;
+}
+
+/* What `LISTS` says of a folder, `__listed_at` in the module's code: the name of what went wrong, or zeros;
+ * how many names there are, and how many bytes they take. After it come a byte for what each is of, as in an
+ * `about`, and the names, in order, with a `/` between each two. */
+typedef struct {
+  char code[16];
+  unsigned char count[8], length[8];
+} listed;
+
+typedef struct {
+  char kind, name[];
+} entry;
+
+static int by_entry_name(const void *a, const void *b) {
+  return strcmp((*(entry *const *)a)->name, (*(entry *const *)b)->name);
+}
+
+/* What the entry is of, itself rather than what it links to. Not every file system says when it lists. */
+static char kind_of(DIR *dir, const struct dirent *e) {
+  switch (e->d_type) {
+  case DT_REG: return 1;
+  case DT_DIR: return 2;
+  case DT_LNK: return 3;
+  case DT_UNKNOWN: break;
+  default: return 4;
+  }
+  struct stat st;
+  if (fstatat(dirfd(dir), e->d_name, &st, AT_SYMLINK_NOFOLLOW) < 0) return 4;
+  return S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : S_ISLNK(st.st_mode) ? 3 : 4;
+}
+
+typedef struct {
+  char *data;
+  int64_t len;
+} piece;
+
+/* The folder at `path`, as a `listed` and what comes after it. */
+static piece list_one(const char *path) {
+  listed head;
+  memset(&head, 0, sizeof head);
+  entry **entries = NULL;
+  int64_t count = 0, room = 0, length = 0;
+  DIR *dir = opendir(path);
+  int err = dir ? 0 : errno;
+  while (dir) {
+    errno = 0;
+    struct dirent *e = readdir(dir);
+    if (!e) {
+      err = errno;
+      break;
+    }
+    const char *name = e->d_name;
+    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+    if (count == room) {
+      room = room ? room * 2 : 16;
+      entries = must(realloc(entries, (size_t)room * sizeof *entries));
+    }
+    size_t n = strlen(name);
+    entry *made = must(malloc(sizeof *made + n + 1));
+    made->kind = kind_of(dir, e);
+    memcpy(made->name, name, n + 1);
+    entries[count++] = made;
+    length += (int64_t)n + (count > 1);
+  }
+  if (dir) closedir(dir);
+  int64_t shown = err ? 0 : count;
+  if (err) {
+    snprintf(head.code, sizeof head.code, "%s", errno_name(err));
+    length = 0;
+  }
+  put(head.count, (uint64_t)shown);
+  put(head.length, (uint64_t)length);
+  if (shown > 1) qsort(entries, (size_t)shown, sizeof *entries, by_entry_name);
+  piece out = {NULL, (int64_t)sizeof head + shown + length};
+  out.data = must(malloc((size_t)out.len));
+  memcpy(out.data, &head, sizeof head);
+  char *kinds = out.data + sizeof head, *names = kinds + shown;
+  for (int64_t i = 0; i < shown; i++) {
+    kinds[i] = entries[i]->kind;
+    if (i > 0) *names++ = '/';
+    size_t n = strlen(entries[i]->name);
+    memcpy(names, entries[i]->name, n);
+    names += n;
+  }
+  for (int64_t i = 0; i < count; i++) free(entries[i]);
+  free(entries);
+  return out;
+}
+
+typedef struct {
+  const char **paths;
+  piece *pieces;
+} lists;
+
+static void one_list(void *of, int64_t i) {
+  lists *w = of;
+  w->pieces[i] = list_one(w->paths[i]);
+}
+
+static void list_all(job *j) {
+  int64_t count;
+  const char **paths = paths_of(j, &count);
+  if (!paths) return;
+  piece *pieces = must(malloc((size_t)(count + 1) * sizeof *pieces));
+  lists w = {paths, pieces};
+  for_each(count, 32, one_list, &w);
+  int64_t total = 0;
+  for (int64_t i = 0; i < count; i++) total += pieces[i].len;
+  char *out = must(malloc(total ? (size_t)total : 1));
+  int64_t at = 0;
+  for (int64_t i = 0; i < count; i++) {
+    memcpy(out + at, pieces[i].data, (size_t)pieces[i].len);
+    at += pieces[i].len;
+    free(pieces[i].data);
+  }
+  free(pieces);
+  free(paths);
+  j->ok = 1;
+  j->out = out;
+  j->out_len = total;
 }
 
 /* Whether `path` is a folder (following links). */
@@ -862,9 +1050,9 @@ static void run(letter *l) {
   job *j = (job *)l;
   j->ok = 0;
   j->code = "";
-  /* The system's paths end at a NUL, so one with a NUL in it would be another's. (`INFO` has them
-   * between its paths, and says so itself.) */
-  int has_nul = j->path && j->what != INFO && j->what != LINK_INFO &&
+  /* The system's paths end at a NUL, so one with a NUL in it would be another's. (`INFO` and `LISTS` have them
+   * between their paths, and says so itself.) */
+  int has_nul = j->path && j->what != INFO && j->what != LINK_INFO && j->what != LISTS &&
                 memchr(j->path, 0, (size_t)j->path_len);
   if (has_nul || (j->arg && memchr(j->arg, 0, (size_t)j->arg_len))) {
     failed(j, EINVAL);
@@ -881,6 +1069,7 @@ static void run(letter *l) {
   case LIST: list(j); break;
   case INFO:
   case LINK_INFO: info(j); break;
+  case LISTS: list_all(j); break;
   case MAKE: make(j, 0); break;
   case MAKE_ALL: make(j, 1); break;
   case REMOVE:
@@ -939,6 +1128,8 @@ static int quick(job *j) {
   case READ_SMALL: return 1;
   case INFO:
   case LINK_INFO: return j->path_len <= SMALL;
+  /* (One folder can have any number of names in it, but nobody waits while there's nothing else.) */
+  case LISTS: return j->path_len <= SMALL / 16;
   case OPEN: return !ds_path_blocks(j->path);
   case WRITE: return j->data_len <= SMALL && !ds_path_blocks(j->path);
   case H_READ_LINE:

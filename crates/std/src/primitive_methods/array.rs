@@ -1,4 +1,4 @@
-//! Arrays' built-in methods: `length`, `push`, `set`, and `join` (an array of strings' elements
+//! Arrays' built-in methods: `length`, `push`, `set`, and `join` (an array of strings' or bytes' elements
 //! with `sep` between each two, `""` for none), and `__order`, which the prelude's `sort` and
 //! `sort_by` are written with.
 
@@ -234,7 +234,13 @@ pub(super) fn array_dot_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
 }
 
 pub(super) fn array_join_signature(recv: &Ty) -> Option<Ty> {
-  // Strings only (`[]`, and elements not known yet, may be): a number's text is `"" + n`.
+  // Bytes, or strings (`[]`, and elements not known yet, may be): a number's text is `"" + n`.
+  if matches!(recv, Ty::Array(_)) && matches!(array_element_ty(recv), Ty::Bytes(_)) {
+    return Some(Ty::Function {
+      params: vec![Ty::Bytes(None)],
+      ret: Some(Box::new(Ty::Bytes(None))),
+    });
+  }
   if !matches!(recv, Ty::Array(_))
     || !matches!(
       array_element_ty(recv),
@@ -243,13 +249,30 @@ pub(super) fn array_join_signature(recv: &Ty) -> Option<Ty> {
   {
     return None;
   }
+  // Where the elements aren't known, `sep` says which they are (`array_join_evaluate`).
+  let sep = match array_element_ty(recv) {
+    Ty::String(_) => Ty::String(None),
+    _ => Ty::union(vec![Ty::String(None), Ty::Bytes(None)]),
+  };
   Some(Ty::Function {
-    params: vec![Ty::String(None)],
+    params: vec![sep],
     ret: Some(Box::new(Ty::String(None))),
   })
 }
 
 pub(super) fn array_join_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  if let (Some(Ty::Bytes(Some(sep))), Ty::Array(ArrayTy::Elements(elems))) = (args.first(), recv) {
+    let known = |e: &Ty| match e {
+      Ty::Bytes(Some(b)) => Some(b.clone()),
+      _ => None,
+    };
+    let parts: Option<Vec<Vec<u8>>> = elems.iter().map(known).collect();
+    let joined = parts.and_then(|parts| super::bytes::bytes(parts.join(&sep[..])));
+    return Some(joined.unwrap_or(Ty::Bytes(None)));
+  }
+  if matches!(args.first(), Some(Ty::Bytes(_))) {
+    return Some(Ty::Bytes(None));
+  }
   let Some(Ty::String(Some(sep))) = args.first() else {
     return None;
   };
