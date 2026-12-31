@@ -249,6 +249,8 @@ read as the first element as much as the first to finish.
 - **It's `within` with many tasks and no timer.** It's written over one leaf,
   `__task_race(tasks)`, a task that ends when the first of them does and gives its index as
   `n`. `race` then awaits that one, which has ended, for its value.
+- **A record is used again** for a later task, up to 1,024 of them on each thread: every task has one, though few are ever
+  cancelled. It took `dgit` 58 for each commit it went through, and 8 to 11% of the time.
 - **Natively** (`cancel.c`) the leaf is a race record: each task in it has a `racer` on its
   record. The first to end (`ds_task_ended`) takes every racer of that race off its task,
   cancels the other tasks, and queues the leaf's end with its index, so the losers go on, and
