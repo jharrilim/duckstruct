@@ -1,0 +1,7 @@
+Option::Some([])
+Option::Some([0, 1, 2, 3])
+Option::None
+Result::Ok(Option::Some([0, 10, 2, 30]))
+Result::Err("too many")
+Option::Some([0, 1, 2, 3])
+Result::Err("two!")
