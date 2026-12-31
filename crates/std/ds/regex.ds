@@ -23,7 +23,9 @@ pub struct Match { start: i32, end: i32, text: string, groups: [Option<string>] 
 //   7 a match
 struct Inst { op: i32, x: i32, y: i32, set: [i32] }
 
-pub opaque struct Regex { pattern: string, prog: [Inst], groups: i32, fold: boolean }
+// `start` is what every match starts with (after anything that takes no character), or "" if that can't be
+// said, and `plain` whether it's all there is to the pattern: then a match is that text, wherever it is.
+pub opaque struct Regex { pattern: string, prog: [Inst], groups: i32, fold: boolean, start: string, plain: boolean }
 
 f __inst(op: i32, x: i32, y: i32): Inst = Inst { op, x, y, set: [] }
 
@@ -366,9 +368,21 @@ f __compile(pattern: string): Result<Regex, RegexError> = {
   else {
     let prog = __cat([__inst(5, 0, 0)], __finish(p.cur)).push(__inst(5, 1, 0)).push(__inst(7, 0, 0))
     if prog.length() > __limit() { Result::Err(RegexError { reason: "the pattern is too large", at: 0 }) }
-    else { Result::Ok(Regex { pattern, prog, groups: p.groups, fold: fl.fold }) }
+    else {
+      let start = __start(prog)
+      let plain = start != "" && p.groups == 0 && prog.all(f(i) = (i.op == 0 && i.y == 0) || i.op == 5 || i.op == 7)
+      Result::Ok(Regex { pattern, prog, groups: p.groups, fold: fl.fold, start, plain })
+    }
   }
 }
+
+// The characters that `prog` takes first, whatever the text is. Notes and assertions take none.
+f __start(prog: [Inst]): string =
+  for i in prog |""| |all| {
+    if i.op == 0 && i.y == 0 { all + from_code(i.x as f64) }
+    else if i.op == 5 || i.op == 6 { all }
+    else { break all }
+  }
 
 impl Regex {
   f compile(pattern: string): Result<Regex, RegexError> = __compile(pattern)
@@ -377,7 +391,7 @@ impl Regex {
 // A `re"..."` literal's pattern, already checked.
 pub f __literal(pattern: string): Regex = match __compile(pattern) {
   Result::Ok(value) => value,
-  Result::Err(error) => Regex { pattern, prog: [Inst { op: 2, x: 0, y: 0, set: [] }], groups: 0, fold: false },
+  Result::Err(error) => Regex { pattern, prog: [Inst { op: 2, x: 0, y: 0, set: [] }], groups: 0, fold: false, start: "", plain: false },
 }
 
 // Matching.
@@ -560,35 +574,78 @@ pub trait Pattern {
   f replace_all(self, text: string, with: string): string;
 }
 
-f __is_match(re: Regex, text: string): boolean = __search(re, __text(text, re.fold), 0).length() > 0
+// Taking the text apart, a character at a time, is most of what a search costs. Where the pattern says what
+// a match starts with, the text is first searched for that as text: with none, there's no match, and
+// with one, there's none before it. A pattern that's only text needs nothing else.
 
-f __find(re: Regex, text: string): Option<Match> = {
-  let t = __text(text, re.fold)
-  let caps = __search(re, t, 0)
-  if caps.length() == 0 { Option::None } else { Option::Some(__match(t, caps, re.groups)) }
-}
+// Whether there can be a match.
+f __may(re: Regex, text: string): boolean = re.start == "" || text.contains(re.start)
 
-f __find_all(re: Regex, text: string): [Match] = {
-  let t = __text(text, re.fold)
-  for caps in __all(re, t) __match(t, caps, re.groups)
-}
+// Where the first match can be.
+f __from(re: Regex, text: string): i32 = if re.start == "" { 0 } else { text.index_of(re.start) }
 
-f __split(re: Regex, text: string): [string] = {
+f __is_match(re: Regex, text: string): boolean =
+  if re.plain || !__may(re, text) { __may(re, text) }
+  else { __search(re, __text(text, re.fold), __from(re, text)).length() > 0 }
+
+// A match of a pattern that's only text.
+f __plain_match(re: Regex, at: i32): Match = Match { start: at, end: at + re.start.length(), text: re.start, groups: [] }
+
+f __find(re: Regex, text: string): Option<Match> =
+  if !__may(re, text) { Option::None }
+  else if re.plain { Option::Some(__plain_match(re, __from(re, text))) }
+  else {
+    let t = __text(text, re.fold)
+    let caps = __search(re, t, __from(re, text))
+    if caps.length() == 0 { Option::None } else { Option::Some(__match(t, caps, re.groups)) }
+  }
+
+struct Plain { found: [Match], at: i32 }
+
+f __find_all(re: Regex, text: string): [Match] =
+  if !__may(re, text) { [] }
+  else if re.plain {
+    let pieces = text.split(re.start)
+    let r = for piece in pieces.slice(0, pieces.length() - 1) |Plain { found: [], at: 0 }| |r| {
+      let one = __plain_match(re, r.at + piece.length())
+      Plain { found: r.found.push(one), at: one.end }
+    }
+    r.found
+  }
+  else {
+    let t = __text(text, re.fold)
+    for caps in __all(re, t) __match(t, caps, re.groups)
+  }
+
+f __split(re: Regex, text: string): [string] =
+  if re.plain { text.split(re.start) } else if !__may(re, text) { [text] } else { __split_at(re, text) }
+
+f __split_at(re: Regex, text: string): [string] = {
   let t = __text(text, re.fold)
   let r = for caps in __all(re, t) |Pieces { out: [], from: 0 }| |r| Pieces { out: r.out.push(__sub(t, r.from, caps[0])), from: caps[1] }
   r.out.push(__sub(t, r.from, t.n))
 }
 
-f __replace_first(re: Regex, text: string, with: string): string = {
-  let t = __text(text, re.fold)
-  let caps = __search(re, t, 0)
-  if caps.length() == 0 { text } else { __replace(t, [caps], with) }
-}
+// What each match of a pattern that's only text becomes: that text is its group 0, and it has no others.
+f __plain_with(re: Regex, with: string): string =
+  for p in __template(with) |""| |out| out + (if p.group == 0 { re.start } else { p.text })
 
-f __replace_all(re: Regex, text: string, with: string): string = {
-  let t = __text(text, re.fold)
-  __replace(t, __all(re, t), with)
-}
+f __replace_first(re: Regex, text: string, with: string): string =
+  if !__may(re, text) { text }
+  else if re.plain { text.split(re.start, 1).join(__plain_with(re, with)) }
+  else {
+    let t = __text(text, re.fold)
+    let caps = __search(re, t, __from(re, text))
+    if caps.length() == 0 { text } else { __replace(t, [caps], with) }
+  }
+
+f __replace_all(re: Regex, text: string, with: string): string =
+  if !__may(re, text) { text }
+  else if re.plain { text.split(re.start).join(__plain_with(re, with)) }
+  else {
+    let t = __text(text, re.fold)
+    __replace(t, __all(re, t), with)
+  }
 
 impl Pattern for Regex {
   f is_match(self, text: string) = __is_match(self, text)

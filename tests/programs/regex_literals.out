@@ -1,0 +1,27 @@
+ab: true, true
+a: true, true
+aa: true, true
+é🦆: true, true
+\n: true, true
+a\x{62}: true, true
+ab*: true, true
+ab+: true, true
+ab?a: true, true
+a(b|é): true, true
+(a)b: true, true
+(ab)+: true, true
+^ab: true, true
+(?m)^a: true, true
+\ba: true, true
+a$: true, true
+a|b: true, true
+(?i)ab: true, true
+a{2}: true, true
+a{0}b: true, true
+(?:a|ab)b: true, true
+(?s)a.: true, true
+a\b: true, true
+a.*?b: true, true
+a <cat$>, a <cat$>
+["", "a", "b", ""]
+[0, 2]
