@@ -64,11 +64,23 @@ impl TyCheck {
       (self.annotated_params.contains(param) || name == "self")
         && !self.generic_param_types.contains_key(param)
         && self.says_all(&self.ty_db.expr(param).ty())
+        && Self::is_looked_into(&self.ty_db.expr(param).ty())
     });
     // A shape says what a value has at least, so what's given back may have more. And a function
     // that's given back is looked into where it's called.
     let more = |part: &Ty| matches!(part, Ty::Object(_) | Ty::Function { .. });
     written && self.says_all(ret) && !ret.any_part(&more)
+  }
+
+  /// Whether `given_do` looks into each function that a parameter of the type `ty` is given. It does into one
+  /// that's the whole parameter, and not into one inside another value (`{ by: f(i32): i32 }`, `[f(i32): i32]`),
+  /// or one that such a function is called with (`f(f(i32): i32): i32`).
+  fn is_looked_into(ty: &Ty) -> bool {
+    let holds_one = |ty: &Ty| ty.any_part(&|part| matches!(part, Ty::Function { .. }));
+    match ty {
+      Ty::Function { params, .. } => !params.iter().any(holds_one),
+      ty => !holds_one(ty),
+    }
   }
 
   /// Whether the written type `ty` leaves nothing out. `number` does: it's any number type, and what's
@@ -179,13 +191,21 @@ impl TyCheck {
           let gives = self.result_for(scope, def, &params, module_map);
           gives.is_some_and(|gives| does(self, &gives))
         }),
-        // One that nothing here can look into, a parameter or a field, is what its type says.
-        None => match &*self.ty_db.expr(&arg).ty_ref() {
+        // A parameter, which nothing here can look into, is what its written type says. The type of any other
+        // (`pick(by)`) was worked out, without looking into all that it may do.
+        None if self.is_written_param(scope, arg) => match &*self.ty_db.expr(&arg).ty_ref() {
           Ty::Function { ret: Some(ret), .. } => does(self, ret),
           _ => false,
         },
+        None => false,
       }
     })
+  }
+
+  /// Whether `arg` is a parameter whose type is written, or a name for one.
+  fn is_written_param(&self, scope: &Scope, arg: TypedDatabaseIdx) -> bool {
+    let is_param = |idx| self.annotated_params.contains(&idx);
+    is_param(arg) || self.referent_of(scope, arg).is_some_and(is_param)
   }
 
   /// Whether all of a value of type `ty` is known: each number, string and boolean in it, and each field

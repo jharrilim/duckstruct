@@ -2272,6 +2272,47 @@ mod written_results {
     assert_eq!(given(kept), [""; 0]);
   }
 
+  /// A function that isn't looked into where it's given has the call followed, which says what's wrong.
+  #[test]
+  fn whats_wrong_in_a_function_that_isnt_looked_into_is_found() {
+    let shape = "f over(n: i32, p: { by: f(i32): i32 }): i32 = p.by(n)";
+    let each = "f over(n: i32, fs: [f(i32): i32]): i32 = for g in fs |0| |sum| sum + g(n)";
+    let takes = "f over(n: i32, by: f(f(i32): i32): i32): i32 = by(f(x) = x * 2.5)";
+    let one = "f over(n: i32, by: f(i32): i32): i32 = by(n)";
+    let pick = format!("{one}\nf pick(p: {{ by: f(i32): i32 }}) = p.by");
+    let wrong = "f(x) { let y = x * 2.5\n 1 }";
+    for (over, call, says) in [
+      (shape, format!("over(n, {{ by: {wrong} }})"), "don't mix"),
+      (
+        shape,
+        "over(n, { by: f(x) = x / 0 })".to_string(),
+        "divides an integer by zero",
+      ),
+      (each, format!("over(n, [{wrong}])"), "don't mix"),
+      (takes, "over(n, f(g) = g(n))".to_string(), "don't mix"),
+      (
+        &pick,
+        format!("over(n, pick({{ by: {wrong} }}))"),
+        "don't mix",
+      ),
+    ] {
+      let errs = errors(&format!("{over}\nf go(n: i32) = {call}"));
+      assert_eq!(errs.len(), 1, "{}: {:?}", call, errs);
+      assert!(errs[0].contains(says), "{}: {:?}", call, errs);
+    }
+    // What it uses has to have a value.
+    let early =
+      "f start(n: i32): i32 = start(n)\nlet run = over(start(1), { by: f(x) = below(x) })\n\
+                 let by = start(2)\nf below(n: i32): i32 = n + by";
+    let errs = errors(&format!("{shape}\n{early}"));
+    assert_eq!(errs.len(), 1, "{:?}", errs);
+    assert!(
+      errs[0].contains("`below` is used before its definition"),
+      "{:?}",
+      errs
+    );
+  }
+
   /// Nor is one with anything in it that isn't known: what's wrong with that may be found by a call.
   #[test]
   fn nothing_in_the_definition_is_unknown() {

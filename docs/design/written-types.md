@@ -45,6 +45,8 @@ Unless all that's given is known. Then the call is followed as it is now, so wha
 - **A shape in the result doesn't count.** `{ x: i32 }` says what a value has at least, so `f same(p: { x: i32 }): { x: i32 } = p` may give back more, and
   natively that's another type. (One in a parameter is fine.)
 - A function's type counts (`by: f(i32): i32`), if it leaves nothing out: what it's given, and what it gives. See [below](#functions-that-are-given).
+- **It has to be the whole parameter.** A function inside another value (`{ by: f(i32): i32 }`, `[f(i32): i32]`), or one that's given a function
+  (`f(f(i32): i32): i32`), isn't looked into there, so those calls are followed.
 - Type parameters don't yet: see below.
 
 ### The body has to give what's written
@@ -119,7 +121,8 @@ over(n, f(x) = x * 2.5)     // wrong for the `i32` that it's given
 
 Following `over` is what finds that, and that what's given uses something too early, or waits. So in its place, **what's given is checked for the types that the
 parameter says it's called with** (`given_do`). It's checked as any call is: once for the same types, and noting what it needs. If anything's wrong with it, or what it
-gives isn't known or doesn't fit, `over` is followed as before, which says so. One that nothing can look into, a parameter or a field, is what its type says.
+gives isn't known or doesn't fit, `over` is followed as before, which says so. A parameter, which nothing can look into, is what its written type says.
+For any other that can't be looked into, such as one that a call gives, `over` is followed.
 
 A function that can be looked into counts as known: `over(3, f(x) = x * 2)` is still `7` while compiling.
 

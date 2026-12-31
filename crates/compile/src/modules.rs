@@ -2253,6 +2253,19 @@ mod linked_tests {
       "{}",
       given
     );
+    // And in one that's inside what's given, which has the call followed.
+    let over = "f over(n: i32, p: { by: f(i32): i32 }): i32 = p.by(n)\n";
+    let held = "print(shared(1).read(f(v) = over(v, { by: f(x) = sync slow(x) })))\n";
+    let (_, held) = check_for(
+      &format!("use thread::{{ shared }}\n{slow}{over}{held}"),
+      &[],
+      duckstruct_std::Backend::Llvm,
+    );
+    assert!(
+      held.contains("a function given to a `Shared`'s `read` can't wait"),
+      "{}",
+      held
+    );
   }
 
   #[test]
