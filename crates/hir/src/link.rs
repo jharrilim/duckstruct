@@ -199,6 +199,8 @@ fn link_as(
   // Each module's statements, added once the functions they and the program ask for are
   // written: those go right after their module, ahead of any use.
   let mut linked_stmts: Vec<(String, Vec<Stmt>)> = Vec::new();
+  // The modules' functions and `let`s, by their qualified names: what isn't a type.
+  let mut values: FxHashSet<String> = FxHashSet::default();
   let mut lowered = if prune {
     crate::prune::reached(&program, imports, &modules)
   } else {
@@ -215,6 +217,22 @@ fn link_as(
     db.standard_library = true;
     let redefined = crate::prelude::Redefined::by(&module.root);
     let keep = lowered.remove(&module.name);
+    let functions = module.root.stmts().filter_map(|stmt| match stmt {
+      ast::Stmt::FunctionDef(d) => d.name(),
+      ast::Stmt::VariableDef(d) => d.name(),
+      _ => None,
+    });
+    values.extend(functions.map(|name| qualified(&module.name, name.text())));
+    // (One that a type of the file's has too is that, where it's a type that's meant.)
+    let types = module.root.stmts().filter_map(|stmt| match stmt {
+      ast::Stmt::StructDef(d) => d.name(),
+      ast::Stmt::EnumDef(d) => d.name(),
+      ast::Stmt::TraitDef(d) => d.name(),
+      _ => None,
+    });
+    for name in types {
+      values.remove(&qualified(&module.name, name.text()));
+    }
     let left_out = left_out(&module.root, keep.as_deref());
     let methods = methods_left_out(&module.root, keep.as_deref());
     db.left_out.extend(methods.into_iter().map(|m| LeftOut {
@@ -279,6 +297,7 @@ fn link_as(
       given.items.entry(name).or_insert((q, public));
     }
     let mut renamer = Renamer {
+      values: &values,
       own: names.keys().cloned().collect(),
       names,
       exports: &exports,
@@ -318,6 +337,7 @@ fn link_as(
     .map(|(name, _)| name)
     .collect();
   let mut renamer = Renamer {
+    values: &values,
     own: own.clone(),
     names: FxHashMap::default(),
     exports: &exports,
@@ -624,6 +644,7 @@ fn add_generated(
   }
   let mut ignored = Vec::new();
   let mut renamer = Renamer {
+    values: &FxHashSet::default(),
     names,
     exports,
     imports: &Imports::default(),
@@ -794,6 +815,7 @@ pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
     return stmt;
   }
   let mut renamer = Renamer {
+    values: &FxHashSet::default(),
     names: db.redefined.hidden.clone(),
     exports: &FxHashMap::default(),
     imports: &Imports::default(),
@@ -812,6 +834,7 @@ impl Database {
   /// `stmt`, of a program with nothing linked, with the types its blocks define renamed.
   pub(crate) fn rename_block_types(&mut self, stmt: Stmt) -> Stmt {
     let mut renamer = Renamer {
+      values: &FxHashSet::default(),
       names: FxHashMap::default(),
       exports: &FxHashMap::default(),
       imports: &Imports::default(),
@@ -855,6 +878,8 @@ fn item_name(stmt: &Stmt) -> Option<(String, bool)> {
 
 /// Renames a module's (or the program's) references to linked items.
 struct Renamer<'a> {
+  /// The linked items that aren't types, by their qualified names.
+  values: &'a FxHashSet<String>,
   /// Each name the code can use for a linked item: its own items, and what it imports.
   names: FxHashMap<String, String>,
   exports: &'a FxHashMap<String, Exports>,
@@ -1046,7 +1071,14 @@ impl<'a> Renamer<'a> {
     match ty {
       TypeExpr::Named { path, args, span } => {
         let span = *span;
-        self.path(path, span);
+        // (A function called `number` isn't what `x: number` means.)
+        let is_value = path.len() == 1
+          && self
+            .lookup(&path[0])
+            .is_some_and(|q| self.values.contains(&q));
+        if !is_value {
+          self.path(path, span);
+        }
         for a in args {
           self.ty(a);
         }
@@ -1907,6 +1939,35 @@ pub f unit(): Shape = Shape::Square { side: 1 }
       1,
       "{refs:?}"
     );
+  }
+
+  #[test]
+  fn a_function_isnt_the_type_of_its_name() {
+    let (db, problems) = linked(
+      "use a::{ string }\nlet s: string = string(1)",
+      &[(
+        "a",
+        "struct Holds { n: number, w: wide }\nstruct wide { n: number }\nf wide() = 1\npub f number(x: number): number = x\npub f string(x) = Holds { n: number(x) }",
+      )],
+    );
+    assert!(problems.is_empty(), "{problems:?}");
+    let types = db
+      .defs_iter()
+      .into_iter()
+      .filter_map(|(name, stmt)| match stmt {
+        Stmt::StructDef { fields, .. } if name == "a/Holds" => {
+          Some(fields.iter().map(|f| f.ty.clone()).collect())
+        }
+        Stmt::VariableDef { ty: Some(ty), .. } if name == "s" => Some(vec![ty.clone()]),
+        _ => None,
+      })
+      .flat_map(|types: Vec<TypeExpr>| types);
+    let written = |ty| match ty {
+      TypeExpr::Named { path, .. } => path.join("::"),
+      ty => format!("{ty:?}"),
+    };
+    let types: Vec<String> = types.map(written).collect();
+    assert_eq!(types, ["number", "a/wide", "string"]);
   }
 
   #[test]
