@@ -528,6 +528,10 @@ fn check_kinds(
       }
     }
     Op::BytesLen(v) => expect(*v, "bytes", |k| k == Kind::Bytes),
+    Op::WordAt { bytes, at, .. } => {
+      expect(*bytes, "bytes", |k| k == Kind::Bytes);
+      expect(*at, "an int index", |k| k == Kind::Int);
+    }
     Op::ByteAt(a, i) => {
       expect(*a, "bytes", |k| k == Kind::Bytes);
       expect(*i, "an int index", |k| k == Kind::Int);
@@ -968,6 +972,7 @@ fn check_kinds(
   let result = match op {
     Op::Number(_) | Op::NumberIntrinsic(..) | Op::IntToNumber(_) => Some(Kind::Number),
     Op::ByteAt(..) => Some(Kind::Num(tycheck::typed_hir::NumTy::U8)),
+    Op::WordAt { ty, .. } => Some(Kind::Num(*ty)),
     Op::Int(_)
     | Op::IntAdd(..)
     | Op::IntSub(..)

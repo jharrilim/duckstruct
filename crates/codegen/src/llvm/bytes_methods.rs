@@ -38,6 +38,9 @@ pub(crate) enum BytesMethod {
   TextErrorAt,
   ToArray,
   ToHex,
+  /// `__from_hex`: the bytes that pairs of hex digits say, or none if anything else is there
+  /// (`hex::decode`).
+  FromHex,
   /// Not methods of bytes, but `xs.to_bytes()` on an array of numbers: first where the
   /// array holds something that isn't a byte, or -1, which the lowering checks (stopping
   /// the program if there is one); then the bytes.
@@ -60,6 +63,7 @@ impl BytesMethod {
     BytesMethod::TextErrorAt,
     BytesMethod::ToArray,
     BytesMethod::ToHex,
+    BytesMethod::FromHex,
   ];
 
   pub(crate) fn name(self) -> &'static str {
@@ -75,6 +79,7 @@ impl BytesMethod {
       BytesMethod::TextErrorAt => "__text_error_at",
       BytesMethod::ToArray => "to_array",
       BytesMethod::ToHex => "to_hex",
+      BytesMethod::FromHex => "__from_hex",
       BytesMethod::ArrayBadByte => "__array_bad_byte",
       BytesMethod::ArrayToBytes => "__array_to_bytes",
       BytesMethod::ArrayJoin => "__array_join",
@@ -315,6 +320,51 @@ impl<'ctx> Rc<'_, 'ctx> {
             e(b.build_store(rc.byte_ptr(b, out, to)?, c))?;
           }
           Ok(())
+        })?;
+        e(b.build_return(Some(&out))).map(|_| ())
+      }),
+      // Two loops without a branch in them, which LLVM does many digits at a time in: whether all are
+      // digits, and then the bytes.
+      BytesMethod::FromHex => self.str_fn(&name, ptr.into(), &[ptr.into()], |rc, b, f| {
+        let s = param_ptr(f, 0);
+        let len = rc.byte_len(b, s)?;
+        let i8_t = rc.context.i8_type();
+        let k = |n: u64| i8_t.const_int(n, false);
+        // What the digit at `i` says, and whether it's one.
+        let digit = |b: &Builder<'ctx>, i: IntValue<'ctx>| -> Result<_, String> {
+          let c = e(b.build_load(i8_t, rc.byte_ptr(b, s, i)?, "c"))?.into_int_value();
+          let number = e(b.build_int_sub(c, k(48), "number"))?;
+          let lower = e(b.build_or(c, k(32), "lower"))?;
+          let letter = e(b.build_int_sub(lower, k(97), "letter"))?;
+          let is_number = e(b.build_int_compare(IntPredicate::ULT, number, k(10), "is_number"))?;
+          let is_letter = e(b.build_int_compare(IntPredicate::ULT, letter, k(6), "is_letter"))?;
+          let said = e(b.build_int_add(letter, k(10), "said"))?;
+          let said = e(b.build_select(is_number, number, said, "said"))?.into_int_value();
+          Ok((said, e(b.build_or(is_number, is_letter, "is_digit"))?))
+        };
+        let fine = e(b.build_alloca(i8_t, "fine"))?;
+        let odd = e(b.build_int_truncate(len, i8_t, "len8"))?;
+        let odd = e(b.build_and(odd, k(1), "odd"))?;
+        let even = e(b.build_xor(odd, k(1), "even"))?;
+        e(b.build_store(fine, even))?;
+        rc.each_index(b, f, len, |b, i| {
+          let (_, is_digit) = digit(b, i)?;
+          let is_digit = e(b.build_int_z_extend(is_digit, i8_t, "is_digit"))?;
+          let so_far = e(b.build_load(i8_t, fine, "so_far"))?.into_int_value();
+          e(b.build_store(fine, e(b.build_and(so_far, is_digit, "fine"))?)).map(|_| ())
+        })?;
+        let all = e(b.build_load(i8_t, fine, "all"))?.into_int_value();
+        let all = e(b.build_int_z_extend(all, i64_t, "all"))?;
+        let half = e(b.build_right_shift(len, i64_t.const_int(1, false), false, "half"))?;
+        let n = e(b.build_int_mul(half, all, "n"))?;
+        let out = rc.new_string(b, n)?;
+        rc.each_index(b, f, n, |b, i| {
+          let at = e(b.build_left_shift(i, i64_t.const_int(1, false), "at"))?;
+          let next = e(b.build_or(at, i64_t.const_int(1, false), "next"))?;
+          let ((high, _), (low, _)) = (digit(b, at)?, digit(b, next)?);
+          let high = e(b.build_left_shift(high, k(4), "high"))?;
+          let byte = e(b.build_or(high, low, "byte"))?;
+          e(b.build_store(rc.byte_ptr(b, out, i)?, byte)).map(|_| ())
         })?;
         e(b.build_return(Some(&out))).map(|_| ())
       }),

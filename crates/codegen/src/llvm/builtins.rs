@@ -60,6 +60,7 @@ pub fn implements(receiver: PrimitiveReceiverKind, method: &str) -> bool {
     PrimitiveReceiverKind::Bytes => {
       super::bytes_methods::BytesMethod::from_name(method).is_some()
         || tycheck::primitive_methods::numbers_read_by(method).is_some()
+        || tycheck::primitive_methods::number_read_by(method).is_some()
     }
     PrimitiveReceiverKind::Map => MAP_METHODS.contains(&method),
     PrimitiveReceiverKind::Channel => CHANNEL_METHODS.contains(&method),

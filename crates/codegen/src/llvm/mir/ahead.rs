@@ -813,6 +813,7 @@ pub(super) fn is_light(func: &Function, op: &Op) -> bool {
         | Op::Not(_)
         | Op::BytesLen(_)
         | Op::ByteAt(..)
+        | Op::WordAt { .. }
         | Op::MakeObject { .. }
         | Op::Field(..)
         | Op::IntAdd(..)

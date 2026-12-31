@@ -85,6 +85,10 @@ secret shown in groups decodes as it is. base32 reads either case (secrets are o
 in lowercase) and padding left out, but padding that's there must be all of it, and bits left
 over in the last character must be 0, so each bytes value has one encoding.
 
+Text that's only digits, as a hash is, is decoded by a built-in, `__from_hex`: 40 digits take 70 ns natively, where
+going through them in Duckstruct took 920. It gives no bytes for anything else, and then they're gone through, for the
+spaces to be skipped or for what's wrong and where.
+
 ### 7. TOML is read into a `Json`
 
 A program reads its settings as it reads JSON: `Config::from_json(toml::parse(text)?)`. That

@@ -146,11 +146,14 @@ pub fn call(
         Some(super::VALUES_RUNTIME_ID),
       )
     }
+    (Bytes, m) if tycheck::primitive_methods::number_read_by(m).is_some() => {
+      bytes_call(m, recv, args)
+    }
     (Bytes, "length") => (format!("{}.length", recv), None),
     (
       Bytes,
       m @ ("slice" | "index_of" | "contains" | "starts_with" | "ends_with" | "split"
-      | "to_text_lossy" | "__text_error_at" | "to_array" | "to_hex"),
+      | "to_text_lossy" | "__text_error_at" | "to_array" | "to_hex" | "__from_hex"),
     ) => bytes_call(m, recv, args),
     (
       Map,

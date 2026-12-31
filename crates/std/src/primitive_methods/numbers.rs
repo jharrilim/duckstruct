@@ -88,6 +88,21 @@ fn read_signature(recv: &Ty, ty: NumTy) -> Option<Ty> {
   })
 }
 
+fn read_one_signature(recv: &Ty, ty: NumTy) -> Option<Ty> {
+  matches!(recv, Ty::Bytes(_)).then(|| Ty::Function {
+    params: vec![Ty::i32()],
+    ret: Some(Box::new(Ty::num(ty))),
+  })
+}
+
+fn read_one(recv: &Ty, args: &[Ty], ty: NumTy, big: bool) -> Option<Ty> {
+  let one = Ty::i32_value(1);
+  match read(recv, &[args.first()?.clone(), one], ty, big)? {
+    Ty::Array(ArrayTy::Elements(xs)) => xs.first().cloned(),
+    _ => None,
+  }
+}
+
 fn read(recv: &Ty, args: &[Ty], ty: NumTy, big: bool) -> Option<Ty> {
   let (Ty::Bytes(Some(b)), [Ty::Number(_, Some(at)), Ty::Number(_, Some(count))]) = (recv, args)
   else {
@@ -129,6 +144,30 @@ macro_rules! reads {
       }
     })*
   };
+}
+
+/// The same for what reads one number: its bits, which the prelude makes any type of.
+macro_rules! reads_one {
+  ($($name:ident = $ty:ident;)*) => {
+    $(pub(super) mod $name {
+      use super::*;
+      pub fn signature(recv: &Ty) -> Option<Ty> {
+        read_one_signature(recv, NumTy::$ty)
+      }
+      pub fn le(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+        read_one(recv, args, NumTy::$ty, false)
+      }
+      pub fn be(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+        read_one(recv, args, NumTy::$ty, true)
+      }
+    })*
+  };
+}
+
+reads_one! {
+  u16 = U16;
+  u32 = U32;
+  u64 = U64;
 }
 
 reads! {

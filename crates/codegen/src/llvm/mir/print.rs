@@ -261,6 +261,10 @@ impl Display for Op {
           xs
         )
       }
+      Op::WordAt { bytes, at, ty, big } => {
+        let order = if *big { "be" } else { "le" };
+        write!(f, "{}_at.{} {} {}", ty.name(), order, bytes, at)
+      }
       Op::NumbersOfBytes {
         bytes,
         at,

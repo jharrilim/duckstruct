@@ -223,6 +223,7 @@ fn only_reads(op: &Op) -> bool {
       | Op::ArrayGet(..)
       | Op::BytesLen(_)
       | Op::ByteAt(..)
+      | Op::WordAt { .. }
       | Op::UnionTag(_)
   )
 }

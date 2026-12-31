@@ -310,10 +310,11 @@ f __read(b: bytes, at: i32, n: i32, big: boolean): u64 = {
   if at < 0 || at > b.length() - n {
     __stop("can't read " + n + " bytes at " + at + ": the bytes' length is " + b.length())
   }
-  for k in 0..n |0u64| |sum| {
-    let shift = if big { 8 * (n - 1 - k) } else { 8 * k }
-    sum | ((b[at + k] as u64) << (shift as u64))
-  }
+  if n == 1 { b[at] as u64 }
+  else if n == 2 { (if big { b.__u16_be(at) } else { b.__u16_le(at) }) as u64 }
+  else if n == 4 { (if big { b.__u32_be(at) } else { b.__u32_le(at) }) as u64 }
+  else if big { b.__u64_be(at) }
+  else { b.__u64_le(at) }
 }
 // `count` numbers one after another, from a position.
 trait ReadManyNumbers {

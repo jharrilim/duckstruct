@@ -1592,6 +1592,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
         };
         Some(e(builder.build_load(i8_t, at, "byte"))?)
       }
+      Op::WordAt { bytes, at, ty, big } => {
+        let (rc, bytes) = (self.rc(), value(bytes).into_pointer_value());
+        let word = rc.word_at(builder, bytes, value(at).into_int_value(), *ty, *big)?;
+        Some(word.into())
+      }
       Op::NumConst(n) => Some(self.num_const(dest_kind()?, *n)),
       Op::Arith(a, l, r) => Some(match func.kind(*l) {
         Kind::Num(t) if t.is_int() => {

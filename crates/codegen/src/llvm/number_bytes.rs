@@ -105,6 +105,23 @@ impl<'ctx> Rc<'_, 'ctx> {
     )
   }
 
+  /// The `ty` that the bytes of `bytes` from `at` are, which are there: one load, wherever it starts.
+  pub(crate) fn word_at(
+    &self,
+    b: &inkwell::builder::Builder<'ctx>,
+    bytes: inkwell::values::PointerValue<'ctx>,
+    at: IntValue<'ctx>,
+    ty: NumTy,
+    big: bool,
+  ) -> Result<IntValue<'ctx>, String> {
+    let bits_t = super::kinds::int_type(self.context, ty.bits());
+    let from = self.byte_ptr(b, bytes, at)?;
+    let x = e(b.build_load(bits_t, from, "word"))?;
+    let load = x.as_instruction_value().expect("a load is an instruction");
+    load.set_alignment(1).map_err(|e| e.to_string())?;
+    self.in_order(b, x.into_int_value(), big)
+  }
+
   /// `x`, with its bytes the other way around if `big`. (Every processor we compile for has the
   /// least significant first.)
   fn in_order(

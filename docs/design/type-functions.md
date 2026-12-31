@@ -144,7 +144,8 @@ print(Point::origin().shift(1, dy=2))
 - **Readers:** `read_u8` and `read_i8`, and `read_{u,i}{16,32,64}_{le,be}` and
   `read_f{32,64}_{le,be}`, each from a position `at: i32`. `__read` checks that the bytes are all
   there first, stopping the program with "can't read 4 bytes at 3: the bytes' length is 6", and
-  then puts them together in a `u64`; signed ones wrap with `as` from the unsigned type of their
+  then gives them as a `u64`, which a built-in for each width and order (`b.__u32_be(at)`) reads
+  in one load natively; signed ones wrap with `as` from the unsigned type of their
   width.
 - **Fixed on the way:** LLVM did arithmetic between a number of one type and a constant of
   another (`n - 1`, `n` a `u64`, in a body lowered for arguments the checker didn't see) as

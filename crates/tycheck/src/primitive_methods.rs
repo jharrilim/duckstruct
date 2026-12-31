@@ -28,12 +28,23 @@ pub enum PrimitiveReceiverKind {
 /// each is first: `f32`s and `false` for `__f32s_le`, `u8`s for `__u8s`. `None` for the other
 /// built-ins.
 pub fn numbers_read_by(method: &str) -> Option<(NumTy, bool)> {
+  let (name, big) = ordered(method)?;
+  Some((NumTy::from_name(name.strip_suffix('s')?)?, big))
+}
+
+/// The same for one that reads a single number: `u32` and `true` for `__u32_be`.
+pub fn number_read_by(method: &str) -> Option<(NumTy, bool)> {
+  let (name, big) = ordered(method)?;
+  Some((NumTy::from_name(name)?, big))
+}
+
+/// `u32s` and `true` for `__u32s_be`.
+fn ordered(method: &str) -> Option<(&str, bool)> {
   let name = method.strip_prefix("__")?;
-  let (name, big) = match name.strip_suffix("_be") {
+  Some(match name.strip_suffix("_be") {
     Some(name) => (name, true),
     None => (name.strip_suffix("_le").unwrap_or(name), false),
-  };
-  Some((NumTy::from_name(name.strip_suffix('s')?)?, big))
+  })
 }
 
 /// A primitive method's partial evaluator: the receiver's and arguments' types in, a

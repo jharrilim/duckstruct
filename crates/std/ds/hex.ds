@@ -35,6 +35,13 @@ pub f encode(data: string | bytes): string = (if data is string { data.to_bytes(
 // The bytes hex `text` holds: two digits for each, in either case. Spaces, tabs and line
 // breaks between them are skipped, as in `de ad be ef`.
 pub f decode(text: string | bytes): Result<bytes, HexError> = {
+  // Nearly always it's only digits. If not, what's among them is looked at one by one.
+  let raw = if text is string { text.to_bytes() } else { text }
+  let all = raw.__from_hex()
+  if all.length() * 2 == raw.length() { Result::Ok(all) } else { __decode_each(text) }
+}
+
+f __decode_each(text: string | bytes): Result<bytes, HexError> = {
   let codes = __codes(text)
   let start = __Dec { out: [], high: -1, last: 0, error: "", at: 0 }
   let d = for c in codes |start| |d, i| {

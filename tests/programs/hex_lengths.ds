@@ -1,0 +1,24 @@
+// hex of every length and byte, both cases, and one character that isn't a digit at each place.
+use hex
+
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 256}") { Result::Ok(v) => v, Result::Err(e) => Input { n: 0 } }
+let data = (for i in 0..input.n { i as u8 }).to_bytes()
+
+f right(text: string, expected: bytes): boolean = match hex::decode(text) { Result::Ok(b) => b == expected, Result::Err(_) => false }
+print((for n in 0..(input.n + 1) { let part = data.slice(0, n); right(hex::encode(part), part) && right(hex::encode(part).to_uppercase(), part) }).all(f(x) = x))
+print(match hex::decode(hex::encode(data).to_bytes()) { Result::Ok(b) => b == data, Result::Err(_) => false })
+// Spaces among them, a digit missing, and mixed cases.
+print(right(" 00 01\n0203 ", data.slice(0, 4)))
+print(right("aAbBcCdDeEfF", b"\xaa\xbb\xcc\xdd\xee\xff"))
+let text = hex::encode(data.slice(0, 40))
+print(match hex::decode(text.slice(0, 79)) { Result::Ok(_) => "?", Result::Err(e) => e.message() })
+// What's next to the digits' codes on either side, at every place.
+for bad in ["/", ":", "@", "G", "`", "g", "é", "\0"] {
+  let found = for at in 0..text.length() {
+    match hex::decode(text.slice(0, at) + bad + text.slice(at + 1)) { Result::Ok(_) => false, Result::Err(e) => e.at == at }
+  }
+  print("${found.all(f(x) = x)}")
+}
+// Known as it's compiled.
+print(match hex::decode("c0ffee") { Result::Ok(b) => b.length(), Result::Err(_) => -1 })

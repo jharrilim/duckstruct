@@ -44,7 +44,38 @@ Duckstruct.Lib.Primitive.Bytes =
       }
       return n;
     }
+    // The `n` bytes of `b` from `at`, as a number: the prelude has checked that they're there.
+    function word(b, at, n, big) {
+      var sum = 0;
+      // (Not `<<`, which gives a signed one.)
+      for (var k = 0; k < n; k++) sum = sum * 256 + b[big ? at + k : at + n - 1 - k];
+      return sum;
+    }
+    // 8 of them are a `BigInt`, as every `u64` is.
+    function wide(b, at, big) {
+      var high = word(b, big ? at : at + 4, 4, big);
+      var low = word(b, big ? at + 4 : at, 4, big);
+      return (BigInt(high) << 32n) | BigInt(low);
+    }
     return {
+      __u16_le: function (b, at) {
+        return word(b, at, 2, false);
+      },
+      __u16_be: function (b, at) {
+        return word(b, at, 2, true);
+      },
+      __u32_le: function (b, at) {
+        return word(b, at, 4, false);
+      },
+      __u32_be: function (b, at) {
+        return word(b, at, 4, true);
+      },
+      __u64_le: function (b, at) {
+        return wide(b, at, false);
+      },
+      __u64_be: function (b, at) {
+        return wide(b, at, true);
+      },
       // An array of bytes, with `sep` between each two; or one of strings, where that isn't known.
       join: function (parts, sep) {
         if (typeof sep === "string") return parts.join(sep);
@@ -105,6 +136,19 @@ Duckstruct.Lib.Primitive.Bytes =
       },
       to_array: function (b) {
         return Array.from(b);
+      },
+      // `b""` for what isn't pairs of digits.
+      __from_hex: function (b) {
+        if (b.length % 2 !== 0) return new Uint8Array(0);
+        var out = new Uint8Array(b.length / 2);
+        for (var i = 0; i < b.length; i++) {
+          var c = b[i];
+          var lower = c | 32;
+          var digit = c >= 48 && c <= 57 ? c - 48 : lower >= 97 && lower <= 102 ? lower - 87 : -1;
+          if (digit < 0) return new Uint8Array(0);
+          out[i >> 1] = out[i >> 1] * 16 + digit;
+        }
+        return out;
       },
       to_hex: function (b) {
         var out = "";

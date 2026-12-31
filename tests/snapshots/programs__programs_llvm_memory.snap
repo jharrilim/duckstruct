@@ -42,7 +42,7 @@ block_types_in_use: live=0 allocations=99 bytes=4398
 boolean_arrays: live=0 allocations=351 bytes=37570
 booleans: live=0 allocations=0 bytes=0
 borrowed_values: live=0 allocations=117 bytes=7206
-brotli: live=0 allocations=55734 bytes=34246375
+brotli: live=0 allocations=36386 bytes=33296183
 built_ins_as_values: live=0 allocations=11 bytes=354
 bytes: live=0 allocations=3 bytes=107
 bytes_added_to: live=0 allocations=3881 bytes=692629
@@ -52,6 +52,7 @@ bytes_join: live=0 allocations=1044 bytes=46558
 bytes_long_text: live=0 allocations=2491 bytes=133710
 bytes_methods: live=0 allocations=35 bytes=1280
 bytes_order: live=0 allocations=447 bytes=27952
+bytes_words: live=0 allocations=45 bytes=3604
 calling_each_other_with_functions: live=0 allocations=48 bytes=1760
 cancel_converted_task: live=0 allocations=91 bytes=3642
 captured_under_another_name: live=0 allocations=19 bytes=1053
@@ -75,7 +76,7 @@ crypto_kdfs: live=0 allocations=86 bytes=4913
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821
 crypto_sha_lengths: live=0 allocations=4238 bytes=9996826
-csv_hex_base32: live=0 allocations=1859 bytes=87953
+csv_hex_base32: live=0 allocations=1861 bytes=87942
 dataframe: live=0 allocations=1440 bytes=59139
 dataframe_groups: live=0 allocations=4377 bytes=188803
 dataframe_joins: live=0 allocations=3100 bytes=148382
@@ -143,8 +144,8 @@ folds_pushing_arrays: live=0 allocations=12 bytes=481
 folds_skipping_the_last_element: live=0 allocations=2 bytes=96
 folds_that_add_numbers: live=0 allocations=609 bytes=22798
 folds_widening_type_arguments: live=0 allocations=14 bytes=482
-font: live=0 allocations=306036 bytes=30791774
-font_scripts: live=0 allocations=12244 bytes=811302
+font: live=0 allocations=287424 bytes=29900590
+font_scripts: live=0 allocations=5392 bytes=501830
 for_patterns: live=0 allocations=19 bytes=792
 for_shadowed_names: live=0 allocations=10 bytes=240768
 forward_calls: live=0 allocations=0 bytes=0
@@ -167,7 +168,8 @@ grouping_in_expressions: live=0 allocations=61 bytes=2743
 guards: live=0 allocations=59 bytes=2896
 half_floats: live=0 allocations=63 bytes=3034
 held_values: live=0 allocations=3860 bytes=132517
-hid_hidden: live=0 allocations=8220 bytes=389419
+hex_lengths: live=0 allocations=58618 bytes=2613158
+hid_hidden: live=0 allocations=7897 bytes=375375
 html: live=0 allocations=15146 bytes=1185201
 http_after: live=0 allocations=807 bytes=46512
 http_bad_headers: live=0 allocations=1778 bytes=91059
@@ -215,7 +217,7 @@ known_parts: live=0 allocations=18 bytes=1181
 known_values_equal: live=0 allocations=7 bytes=445
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
-large_inputs_in_linear_time: live=0 allocations=819026 bytes=36656818
+large_inputs_in_linear_time: live=0 allocations=719022 bytes=32070290
 large_values: live=0 allocations=757 bytes=27238
 large_whole_numbers: live=0 allocations=20 bytes=971
 last_pushed: live=0 allocations=468 bytes=19439
@@ -483,12 +485,12 @@ type_test_after_use: live=0 allocations=8 bytes=274
 typed_traits: live=0 allocations=0 bytes=0
 types_of_one_name: live=0 allocations=11 bytes=804
 types_tested_in_loop_heads: live=0 allocations=43 bytes=1775
-ui: live=0 allocations=662270 bytes=327617093
-ui_choices: live=0 allocations=314018 bytes=562613030
-ui_described: live=0 allocations=441666 bytes=183381870
-ui_preferences: live=0 allocations=65230 bytes=14174600
-ui_scripts: live=0 allocations=197593 bytes=106076487
-ui_text_area: live=0 allocations=765101 bytes=379498787
+ui: live=0 allocations=659906 bytes=327502741
+ui_choices: live=0 allocations=311654 bytes=562498678
+ui_described: live=0 allocations=439290 bytes=183267070
+ui_preferences: live=0 allocations=62866 bytes=14060248
+ui_scripts: live=0 allocations=192749 bytes=105843319
+ui_text_area: live=0 allocations=762737 bytes=379384435
 ui_themes: live=0 allocations=904 bytes=34399
 unicode: live=0 allocations=1821 bytes=67799
 unicode_samples: live=0 allocations=336557 bytes=12163343
@@ -497,7 +499,7 @@ union_types: live=0 allocations=1 bytes=72
 unions_have_methods: live=0 allocations=34 bytes=1824
 url: live=0 allocations=970 bytes=37135
 usb_hidden: live=0 allocations=1036 bytes=1377886
-web_fonts: live=0 allocations=420045 bytes=97500575
+web_fonts: live=0 allocations=386233 bytes=95921815
 while_loops: live=0 allocations=11 bytes=340
 while_true_breaks: live=0 allocations=13 bytes=907
 whole_literals_together: live=0 allocations=54 bytes=3557
