@@ -345,7 +345,8 @@ impl TyCheck {
     if let Some(annotation) = ret {
       self.want_written(body, annotation, module_map);
     }
-    let (mut body_idx, mut body_ty) = self.infer_body_with(&in_body, scope, body, module_map);
+    let (mut body_idx, mut body_ty) =
+      self.infer_body_with_ahead(&in_body, scope, body, ret.as_ref(), module_map);
     // A function that calls itself and doesn't declare what it gives: the call inside gave
     // a type that isn't known, which a `match` around it leaves out (`match n { 0 =>
     // Option::None, _ => f(n - 1) }` would give only `Option::None`). So the body is checked

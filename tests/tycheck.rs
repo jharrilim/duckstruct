@@ -2332,6 +2332,67 @@ mod written_results {
     assert_eq!(errors(&format!("{may}\n{both}")), [""; 0]);
   }
 
+  /// So does a call of one further down, which needn't be checked for it before it's reached.
+  #[test]
+  fn a_call_of_one_further_down_does_too() {
+    let go = |later: &str, call: &str| {
+      let code = format!("struct Sq {{ r: i32 }}\nf go(n: i32, s: string) = {call}\n{later}");
+      let tycheck = check(&code);
+      let go = tycheck.ty_db.definition_expr("go").map(|e| e.ty());
+      (go.map(|ty| ty.written().to_string()), errors(&code))
+    };
+    let is = |ty: &str| Some(format!("f(i32, string): {ty}"));
+    let fine: Vec<String> = Vec::new();
+    let some = "f some(n: i32): Option<i32> = Option::Some(n)";
+    assert_eq!(go(some, "some(n)"), (is("Option<i32>"), fine.clone()));
+    let task =
+      "f some(t: Task<i32>): Task<i32> { t.await + 1 }\nf start(n: i32): Task<i32> = start(n)";
+    assert_eq!(go(task, "some(start(n))"), (is("Task<i32>"), fine.clone()));
+    // One whose types leave something out is looked at.
+    let some = "f some(n) = Option::Some(n)";
+    assert_eq!(go(some, "some(n)"), (is("Option::Some<i32>"), fine.clone()));
+    let first = "f first<T>(xs: [T], n: i32): T = xs[n]";
+    assert_eq!(go(first, "first([s], n)"), (is("string"), fine));
+    // What's wrong with the call is said there, and with what it gives where that's defined.
+    let share = "f share(total: i32, among: i32): i32 = total / among";
+    for (later, call, says) in [
+      (
+        share,
+        "share(n, s)",
+        "`s` doesn't fit `share`'s `among` parameter",
+      ),
+      (
+        share,
+        "share(n)",
+        "`share` takes 2 arguments but 1 was given",
+      ),
+      (share, "share(12, 0)", "this divides an integer by zero"),
+      (
+        "f told(n: i32): string = n",
+        "told(n)",
+        "`told` returns the wrong type",
+      ),
+      (
+        "f over(n: i32, by: f(i32): i32): i32 = by(n)",
+        "over(n, f(x) = s)",
+        "this argument doesn't fit",
+      ),
+    ] {
+      let (_, errs) = go(later, call);
+      assert_eq!(errs.len(), 1, "{}: {:?}", call, errs);
+      assert!(errs[0].contains(says), "{}: {:?}", call, errs);
+    }
+    // If it isn't sure to give what's written, nor is what went by that: calls of that are followed.
+    let state = "enum State { A, B { v: i32 } }\n\
+                 impl State { f value(self) = match self { State::B { v } => all, State::A => 0 } }";
+    let above = "f above(k: i32): State = wait(State::B { v: k }, k)";
+    let wait = "f wait(s: State, k: i32): State { State::B { v: s.value() + k } }";
+    let all = format!("f all(n) {{\n{state}\n{above}\n{wait}\nabove(n).value() }}");
+    let errs = errors(&format!("{all}\nf go(n: i32) = all(n)"));
+    assert_eq!(errs.len(), 1, "{:?}", errs);
+    assert!(errs[0].contains("cannot add"), "{:?}", errs);
+  }
+
   /// What a call gives isn't a function, though there's no body that says so.
   #[test]
   fn what_a_call_gives_cant_be_called() {

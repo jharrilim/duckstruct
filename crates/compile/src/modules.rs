@@ -2268,6 +2268,25 @@ mod linked_tests {
     );
   }
 
+  /// A function that never gives anything isn't what it's written to give, also where it's called above its
+  /// definition.
+  #[test]
+  fn one_that_never_returns_isnt_as_its_written() {
+    let name = "f name(n: i32): string = if n > 1 { \"a\" } else { quit(n) }\n";
+    let quit = "f quit(n: i32): i32 = os::exit(n)\n";
+    let run = "f go(n: i32) = name(n)\n";
+    for defined in [format!("{quit}{name}"), format!("{name}{quit}")] {
+      let code = format!("use os\n{defined}{run}");
+      let (t, out) = check_for(&code, &[], duckstruct_std::Backend::Llvm);
+      assert!(t.diagnostics.bundle.items.is_empty(), "{}", out);
+    }
+    // One that does is, and what's wrong is said once.
+    let wrong = format!("use os\n{name}f quit(n: i32): i32 = n\n{run}");
+    let (t, out) = check_for(&wrong, &[], duckstruct_std::Backend::Llvm);
+    assert_eq!(t.diagnostics.bundle.items.len(), 1, "{}", out);
+    assert!(out.contains("`name` returns the wrong type"), "{}", out);
+  }
+
   #[test]
   fn imports_of_private_and_missing_items_are_errors() {
     let (_, out) = check(

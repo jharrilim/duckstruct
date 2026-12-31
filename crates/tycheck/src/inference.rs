@@ -361,6 +361,10 @@ pub struct TyCheck {
   /// known once they're reached.
   ahead_wrong: FxHashSet<(DatabaseIdx, usize)>,
   ahead_calls: FxHashMap<(DatabaseIdx, usize, String), Ty>,
+  /// How many calls of functions further down went by their written types, rather than have those checked
+  /// ahead, and whether none is to now (see `written.rs`).
+  went_ahead: usize,
+  looks_ahead: bool,
   /// What was put in `ahead_defs` and `ahead_calls`, in order: a function whose body is
   /// checked again (see `infer_function`) forgets what checking it before found ahead, as
   /// that was found with an earlier guess for what its call to itself gives.
@@ -742,6 +746,8 @@ impl TyCheck {
       ahead_defs: FxHashMap::default(),
       ahead_wrong: FxHashSet::default(),
       ahead_calls: FxHashMap::default(),
+      went_ahead: 0,
+      looks_ahead: false,
       calls_through_variables: FxHashMap::default(),
       settled_literals: FxHashMap::default(),
       kept_casts: FxHashSet::default(),
@@ -2542,6 +2548,9 @@ impl TyCheck {
       return Ty::Generic;
     };
     let value = *value;
+    if let Some(gives) = self.gives_as_written_ahead(&value, args, module_map) {
+      return gives;
+    }
     let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
     let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
     let call_key = (value, depth, format!("{:?} {:?}", arg_tys, held));

@@ -112,6 +112,17 @@ None of the 645 programs has either. So while a function is checked, it's noted 
 
 Otherwise the call is followed, and finds what it did.
 
+### Functions further down
+
+A function that calls one further down needs to know what that gives before it's been checked. So that was checked ahead (`call_ahead`), and
+again when it was reached: a third of the check of `git`, once the rest of this was built. If all its types are written, a call of it goes by them right away (`gives_as_written_ahead`), and it's only checked where it's defined.
+What calls it needs it, as above. So if it isn't sure to give what's written, calls of what calls it are followed.
+
+It's still checked ahead where that may find something wrong with the call: an argument isn't sure to fit, one is a function, or all of them are known.
+
+Nor is what's written always so: `f quit(n: i32): i32 = os::exit(n)` never gives anything, and is fine where a string is needed. So if there's something wrong with a definition that
+went by such types, it's checked again with those functions checked ahead, before anything's said (`infer_body_with_ahead`).
+
 ### Functions that are given
 
 ```duckstruct nocheck
@@ -237,9 +248,6 @@ Tried out before that: step 2, for the table above, and the release builds of `g
 
 ## Left for later
 
-- **What's left of the check.** Following calls isn't most of it any more. For `git`, 28% is copying scopes for the functions defined in them (`Scope::flatten`), and 27% is
-  checking functions ahead of their definition, for those above that call them (`call_ahead`). One whose types are written
-  may not need to be, for what it gives.
 - **`"${x}"` above an `impl ToString` for `x`'s type**, run too early, has the same problem as a function further down, and had it before: what the
   `impl` uses may have no value yet.
 - **What takes the time.** Nothing tells that a function is checked 1,152 times. `ds check` could list those that cost most, and say which would cost
