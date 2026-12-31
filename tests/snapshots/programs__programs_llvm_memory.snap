@@ -120,10 +120,10 @@ field_named_as_method: live=0 allocations=10 bytes=323
 field_named_proto: live=0 allocations=15 bytes=977
 fields_of_unions: live=0 allocations=9 bytes=744
 fields_on_one_side: live=0 allocations=249 bytes=9007
-file_entries: live=0 allocations=24057 bytes=1784340
+file_entries: live=0 allocations=24027 bytes=1783410
 file_errors: live=0 allocations=287 bytes=12207
 file_open: live=0 allocations=554 bytes=22819
-file_pipes: live=0 allocations=244 bytes=18675
+file_pipes: live=0 allocations=244 bytes=18659
 file_system: live=0 allocations=1307 bytes=55179
 filled_inner_array: live=0 allocations=31 bytes=1352
 flags_optional: live=0 allocations=494 bytes=32872

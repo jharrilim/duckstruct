@@ -280,7 +280,11 @@ static void *worker(void *unused) {
   return NULL;
 }
 
+/* Set, on the main thread, before the first thread starts: counts are changed atomically from then. */
+int ds_counts_shared;
+
 static void setup(void) {
+  ds_counts_shared = 1;
   int64_t cpus = ds_thread_processors();
   most = cpus > 4 ? cpus : 4;
   struct rlimit files;

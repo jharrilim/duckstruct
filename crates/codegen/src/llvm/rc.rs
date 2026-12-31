@@ -19,7 +19,7 @@
 //! counted when they hold something counted. Numbers and booleans need nothing.
 //!
 //! In a program that starts threads, they share values (docs/design/sharing.md), and every count is
-//! changed atomically. Any other program has none of that (`LlvmGenerator::threads`).
+//! changed atomically from when the first one starts. Any other program has none of that (`LlvmGenerator::threads`).
 
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::basic_block::BasicBlock;
@@ -503,9 +503,23 @@ impl<'ctx> Rc<'_, 'ctx> {
     self.when_counted(&b, f, p, |rc, b, count_ptr, count| {
       let one = rc.context.i64_type().const_int(1, false);
       if rc.generator.threads() {
+        // (See `has_threads`.)
+        let plain_bb = rc.context.append_basic_block(f, "alone");
+        let atomic_bb = rc.context.append_basic_block(f, "shared");
+        let done_bb = rc.context.append_basic_block(f, "counted_up");
+        let shared = rc.has_threads(b)?;
+        e(b.build_conditional_branch(shared, atomic_bb, plain_bb))?;
+        b.position_at_end(plain_bb);
+        let next = e(b.build_int_add(count, one, "count"))?;
+        e(b.build_store(count_ptr, next))?;
+        e(b.build_unconditional_branch(done_bb))?;
+        b.position_at_end(atomic_bb);
         // (Nothing else has to have happened by then: it's held already, by who gives it.)
         let add = AtomicRMWBinOp::Add;
-        return e(b.build_atomicrmw(add, count_ptr, one, AtomicOrdering::Monotonic)).map(|_| ());
+        e(b.build_atomicrmw(add, count_ptr, one, AtomicOrdering::Monotonic))?;
+        e(b.build_unconditional_branch(done_bb))?;
+        b.position_at_end(done_bb);
+        return Ok(());
       }
       let next = e(b.build_int_add(count, one, "count"))?;
       e(b.build_store(count_ptr, next)).map(|_| ())
@@ -577,6 +591,14 @@ impl<'ctx> Rc<'_, 'ctx> {
       let only = e(b.build_int_compare(eq, count, one, "only"))?;
       e(b.build_conditional_branch(only, free_bb, shared_bb))?;
       b.position_at_end(shared_bb);
+      let (alone_bb, atomic_bb) = (block("alone"), block("atomic"));
+      let shared = self.has_threads(b)?;
+      e(b.build_conditional_branch(shared, atomic_bb, alone_bb))?;
+      b.position_at_end(alone_bb);
+      let next = e(b.build_int_sub(count, one, "count"))?;
+      e(b.build_store(count_ptr, next))?;
+      e(b.build_unconditional_branch(kept_bb))?;
+      b.position_at_end(atomic_bb);
       let (sub, order) = (AtomicRMWBinOp::Sub, AtomicOrdering::AcquireRelease);
       let before = e(b.build_atomicrmw(sub, count_ptr, one, order))?;
       let last = e(b.build_int_compare(eq, before, one, "last"))?;
@@ -590,6 +612,21 @@ impl<'ctx> Rc<'_, 'ctx> {
     }
     b.position_at_end(free_bb);
     Ok(kept_bb)
+  }
+
+  /// Whether a thread has been started (`thread.c`'s `ds_counts_shared`). Before that nobody else can change a
+  /// count, and an atomic change takes some 10 times as long as this check and a plain one. The runtime's other threads
+  /// change no counts.
+  fn has_threads(&self, b: &Builder<'ctx>) -> Result<IntValue<'ctx>, String> {
+    let i32_t = self.context.i32_type();
+    let name = "ds_counts_shared";
+    let flag = self.module.get_global(name).unwrap_or_else(|| {
+      let flag = self.module.add_global(i32_t, None, name);
+      flag.set_linkage(Linkage::External);
+      flag
+    });
+    let flag = e(b.build_load(i32_t, flag.as_pointer_value(), "threads"))?.into_int_value();
+    e(b.build_int_compare(IntPredicate::NE, flag, i32_t.const_zero(), "has_threads"))
   }
 
   /// Where the count of the block whose payload is `p` is, and what it is. Where threads share

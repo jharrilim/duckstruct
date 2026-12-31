@@ -86,6 +86,21 @@ How each part is done:
 | "Am I the only one?", before changing in place | count is 1 | the same, with an acquire load |
 | A literal (never counted) | count is below 0 | the same |
 
+**Until the first thread starts, counts are changed plainly.** A program that uses `thread` often starts none in a run, or starts them
+late, and until then nobody else can hold anything. So each change looks at a flag (`ds_counts_shared`), which is set right before the
+first one starts, as the channels' lock is. The benchmarks above said that atomic counts cost about 2%. `dgit`, a git in Duckstruct,
+showed that it can be far more: it made 1,971 atomic changes for each commit it went through, in async code with many small structs.
+
+| `dgit`, in ms | Always atomic | From the first thread on |
+|---|--:|--:|
+| `rev-list --count`, 20,000 commits | 469 | 340 |
+| `log --oneline`, 90,000 commits | 2,041 | 1,361 |
+| `rev-list --objects` | 190 | 148 |
+| `log -p -100` | 100 | 93 |
+
+The check makes a program with threads larger: `dgit` by 10%. It costs no time: the 23 programs of `bench/` take 0.999 times as long on
+average once a thread has been started, and 0.989 before, each within 5 to 14% of noise.
+
 **A "no" can turn into a "yes" at any time, though:** the other holder may let go right after it was asked. On one thread that
 couldn't happen between asking and copying, so the code was gone over for places that relied on it. Most give the old value up with an
 ordinary drop, which frees it if it was the last one after all. The map's copy just took 1 off, and would've left the map to nobody.
