@@ -97,6 +97,15 @@ All are async. All but `exists` give `Result<_, FileError>`. Those that only do 
     have up to 8 threads, or as many as there are processors. They start for the job and end with it, which takes
     some 50 µs each, so that none wait for the next one.
 
+18. **`map` gives plain `bytes`,** not a type of its own, so all that takes bytes takes them. The file is mapped with a
+    counted block's header right before it, and a tag that has `ds_free` unmap it (`MAPPED` in `runtime.rs`). The mapping
+    is private: writing the header, or changing bytes in place that nothing else has, copies that page of it and leaves
+    the file alone. The header has to be at a multiple of 8, so a part that starts elsewhere is read.
+    - **The file changing** is the program's to avoid, as it is in every language: a shortened one is a `SIGBUS`. Going
+      on after one would mean checking each read, or giving bytes that change as they're read.
+    - **Small ones are read,** as asking the system for a page costs more than reading 64 KiB does.
+    - Under AddressSanitizer blocks have no tags, so all are read.
+
 ## How it works
 
 `read` and `write` without a mode, of more than 64 KiB, are as before: LLVM implements them itself, on the file

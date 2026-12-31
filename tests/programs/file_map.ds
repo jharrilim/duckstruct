@@ -1,0 +1,57 @@
+// skip-js: `file` needs a native build
+// `map`: a file's bytes without reading them, which are used as any others: read, sliced, given to
+// another thread, added to, kept after the file is gone; and parts of one.
+use file::{ map, read_bytes, remove, write, write_bytes }
+use thread::{ thread, Stop }
+use crypto::{ sha256 }
+
+struct Input { count: i32 }
+let input = match Input::decode("{\"count\": 50000}") { Result::Ok(v) => v, Result::Err(e) => Input { count: 0 } }
+
+// 200,000 bytes: numbers, so that each place has its own.
+let whole = (for i in 0..input.count { ((i * 7919) as u32).to_le_bytes() }).join(b"")
+let _ = (await write_bytes("large", whole))?
+let _ = (await write("small", "a few bytes"))?
+let _ = (await write("empty", ""))?
+
+print("-- all of one")
+let large = (await map("large"))?
+print("${large.length()} ${large == whole} ${large.read_u32_le(4 * 777) == (777 * 7919) as u32}")
+print(sha256(large).to_hex() == sha256(whole).to_hex())
+print((await map("small"))?.to_text_lossy())
+print((await map("empty"))?.length())
+print(match await map("/proc/self/status") { Result::Ok(text) => text.length() > 0, Result::Err(_) => true })
+
+print("-- parts")
+// Each start in a page, at its ends and where there's no room before it for a block's header, and lengths that
+// end at a page's end, or past the file's.
+for from in [0, 8, 40, 48, 4096, 8192 - 8, 65536, 65536 + 48, 3, 131072 + 5] {
+  let right = for length in [0, 1, 65536, 65537, 69632, 98304, 1000000, -1] {
+    let part = (await map("large", from, length))?
+    part == whole.slice(from, if length < 0 { whole.length() } else { from + length })
+  }
+  print("${from}: ${right.all(f(x) = x)}")
+}
+print((await map("large", from = 1000000))?.length())
+
+print("-- used as any bytes")
+// Added to, over and over, which may be done in place where nothing else has them.
+f longer(n: i32): Task<Result<bytes, FileError>> = {
+  let mine = (await map("large"))?
+  for i in 0..n |mine| |b| b + [(i % 256) as u8].to_bytes()
+}
+let added = (await longer(1000))?
+print("${added.length()} ${added.slice(0, whole.length()) == whole} ${added[whole.length() + 999]}")
+// The file is as it was.
+print((await read_bytes("large"))? == whole)
+print(await thread(f(_s: Stop): boolean = large == whole))
+print((for _ in 0..200 { (await map("large"))?.length() }).all(f(n) = n == whole.length()))
+let _ = (await remove("large"))?
+print(large == whole)
+
+print("-- what can't be")
+print(await map("missing"))
+print(await map("."))
+print(await map("/dev/null"))
+print(await map("small", from = -8))
+print(await map("small", from = 1.5))

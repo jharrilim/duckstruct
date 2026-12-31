@@ -1,0 +1,30 @@
+-- all of one
+200000 true true
+true
+a few bytes
+0
+true
+-- parts
+0: true
+8: true
+40: true
+48: true
+4096: true
+8184: true
+65536: true
+65584: true
+3: true
+131077: true
+0
+-- used as any bytes
+201000 true 231
+true
+true
+true
+true
+-- what can't be
+Result::Err(FileError::NotFound { path: "missing" })
+Result::Err(FileError::IsFolder { path: "." })
+Result::Err(FileError::Failed { path: "/dev/null", code: "ENODEV" })
+Result::Err(FileError::Failed { path: "small", code: "EINVAL" })
+Result::Err(FileError::Failed { path: "small", code: "EINVAL" })

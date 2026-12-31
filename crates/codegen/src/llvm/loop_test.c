@@ -66,6 +66,7 @@ static char *block(const char *text, int64_t length) {
 }
 static void drop(void *b) { free((int64_t *)b - 3); }
 void *ds_net_block(const char *text, int64_t length) { return block(text, length); }
+void ds_net_mapped(void *mapped) { (void)mapped; }
 
 void ds_net_finish(void *of, int64_t ok, double n, void *data, void *text) {
   task *t = of;

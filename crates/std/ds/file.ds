@@ -283,6 +283,15 @@ pub f exists(path: string | bytes): Task<boolean> = {
   r.ok && r.data[0] == 0
 }
 
+// The bytes of a file from `from` on, `length` of them unless that's below 0: as `read_bytes`, but the
+// system reads each part when it's first looked at, and takes the memory back when it needs it. So it costs
+// next to nothing until then, however large the file is. The file mustn't be shortened or changed while
+// they're used.
+pub f map(path: string | bytes, from: number = 0, length: number = -1): Task<Result<bytes, FileError>> = {
+  let r = await __fs(20, __raw(path), "${from},${length}".to_bytes(), b"")
+  if r.ok { Result::Ok(r.data) } else { Result::Err(__file_error(r.text, __named(path))) }
+}
+
 // Makes a folder, and with `parents`, the folders it's in that aren't there: then one that's
 // there already is fine. Whether it was made.
 pub f make_folder(path: string | bytes, parents: boolean = true): Task<Result<boolean, FileError>> = {

@@ -39,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -50,6 +51,9 @@ void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_
                           const char *text);
 /* The same, but the bytes are malloc'd, and `net.c`'s from here on. */
 void ds_net_end_giving(void *task, int ok, double n, char *data, int64_t len, const char *text);
+
+/* The same, with a block of the program's (`mapped`). */
+void ds_net_end_with_block(void *task, void *block);
 
 /* `net.c`'s: what goes to a loop's inbox, and is given to a helper thread. */
 typedef struct letter {
@@ -109,6 +113,9 @@ enum {
   /* `LIST` of as many folders as `arg` says, with a NUL between each two of their paths, and what each
    * name is of (`listed`). */
   LISTS = 19,
+  /* A file, or the part of it that `arg` says ("from,length"), as bytes that the system reads when they're
+   * looked at. */
+  MAP = 20,
   /* What's done with an open file: `__fh`'s first argument, from 100 here. */
   H_READ = 100,
   H_READ_LINE = 101,
@@ -156,6 +163,7 @@ typedef struct job {
   char *out; /* malloc'd, or NULL */
   int64_t out_len;
   const char *code;
+  void *block; /* a mapped file, or NULL */
 } job;
 
 /* Those this loop has asked for that aren't done. */
@@ -201,6 +209,7 @@ static const char *errno_name(int err) {
   case ENOMEM: return "ENOMEM";
   case EBADF: return "EBADF";
   case ESPIPE: return "ESPIPE";
+  case ENODEV: return "ENODEV";
   case EMLINK: return "EMLINK";
   case EFBIG: return "EFBIG";
   case EDQUOT: return "EDQUOT";
@@ -710,6 +719,114 @@ static void read_small(job *j) {
   }
 }
 
+/* Whether blocks have a tag before them that says how to free one: not under AddressSanitizer, where they're
+ * all `malloc`'s own (`runtime.rs`). */
+#if defined(__SANITIZE_ADDRESS__)
+#define HAS_TAGS 0
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define HAS_TAGS 0
+#endif
+#endif
+#ifndef HAS_TAGS
+#define HAS_TAGS 1
+#endif
+
+/* What's before a mapped file's bytes: where its mapping starts and how long it is, then the tag that says
+ * it's one (`runtime.rs`'s `MAPPED`), and a counted block's header. */
+typedef struct {
+  void *base;
+  int64_t bytes, tag;
+  int64_t count, length, capacity;
+} before_mapped;
+
+/* `n` bytes of the file from `from` on, as a counted block, or NULL if it can't be done. The mapping is
+ * private, so that what's written to it, the header and what a program does to bytes that only it has among
+ * that, takes a page of memory and never reaches the file. */
+static void *mapped(int fd, int64_t from, int64_t n) {
+  int64_t page = sysconf(_SC_PAGESIZE), into = from % page;
+  /* A count has to be at a multiple of 8. */
+  if (!HAS_TAGS || from % 8 != 0) return NULL;
+  /* With a page before it, if there isn't room in the first for what's before the bytes; and after the last
+   * byte a NUL, as every block has. */
+  int64_t head = into >= (int64_t)sizeof(before_mapped) ? 0 : page;
+  int64_t total = head + (into + n + 1 + page - 1) / page * page;
+  char *base = mmap(NULL, (size_t)total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (base == MAP_FAILED) return NULL;
+  if (mmap(base + head, (size_t)(into + n), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd,
+           (off_t)(from - into)) == MAP_FAILED) {
+    munmap(base, (size_t)total);
+    return NULL;
+  }
+  char *data = base + head + into;
+  data[n] = 0;
+  before_mapped *b = (before_mapped *)data - 1;
+  *b = (before_mapped){base, total, INT64_MIN, 1, n, n};
+  return data;
+}
+
+static void unmap(void *data) {
+  before_mapped *b = (before_mapped *)data - 1;
+  munmap(b->base, (size_t)b->bytes);
+}
+
+/* The part of the file at the path that `arg` says: mapped if it's large, and can be, or else read. */
+static void map_file(job *j) {
+  char *comma, *end;
+  double from_n = strtod(j->arg, &comma), length_n = strtod(*comma ? comma + 1 : comma, &end);
+  int64_t from = (int64_t)from_n, length = (int64_t)length_n;
+  if (from_n != (double)from || length_n != (double)length || from < 0) {
+    failed(j, EINVAL);
+    return;
+  }
+  if (ds_path_blocks(j->path)) {
+    failed(j, ENODEV);
+    return;
+  }
+  int fd = open(j->path, O_RDONLY | O_CLOEXEC);
+  struct stat st;
+  if (fd < 0 || fstat(fd, &st) < 0) {
+    failed(j, errno);
+    if (fd >= 0) close(fd);
+    return;
+  }
+  if (st.st_size == 0 && from == 0 && length < 0) {
+    /* It may be one of the system's, which says so whatever's in it. */
+    close(fd);
+    read_small(j);
+    j->n = 0;
+    return;
+  }
+  int64_t left = st.st_size > from ? st.st_size - from : 0;
+  int64_t n = length < 0 || length > left ? left : length;
+  j->ok = 1;
+  if (n > SMALL && (j->block = mapped(fd, from, n))) {
+    close(fd);
+    return;
+  }
+  char *out = must(malloc(n > 0 ? (size_t)n : 1));
+  int64_t at = 0;
+  while (at < n) {
+    ssize_t got = pread(fd, out + at, (size_t)(n - at), (off_t)(from + at));
+    if (got < 0 && errno == EINTR) continue;
+    if (got < 0) {
+      failed(j, errno);
+      break;
+    }
+    if (got == 0) break;
+    at += got;
+  }
+  /* (A folder's size says nothing, but reading one does.) */
+  if (n == 0 && S_ISDIR(st.st_mode)) failed(j, EISDIR);
+  close(fd);
+  if (!j->ok) {
+    free(out);
+    return;
+  }
+  j->out = out;
+  j->out_len = at;
+}
+
 /* Where the link at the path points. */
 static void read_link(job *j) {
   for (size_t room = 256;; room *= 2) {
@@ -1093,6 +1210,7 @@ static void run(letter *l) {
   case ADOPT: adopt(j); break;
   case READ: read_all(j); break;
   case READ_SMALL: read_small(j); break;
+  case MAP: map_file(j); break;
   case LINK:
     if (symlink(j->arg, j->path) < 0) failed(j, errno);
     else j->ok = 1;
@@ -1126,6 +1244,8 @@ static int quick(job *j) {
   case READ_LINK:
   case DEFAULT_MODE:
   case READ_SMALL: return 1;
+  /* (Any other part is read, and that can be large.) */
+  case MAP: return strtoll(j->arg, NULL, 10) % 8 == 0;
   case INFO:
   case LINK_INFO: return j->path_len <= SMALL;
   /* (One folder can have any number of names in it, but nobody waits while there's nothing else.) */
@@ -1280,7 +1400,10 @@ static void over(job *j) {
     }
   }
   if (j->what == TEMP_FOLDER && j->ok && !j->task) rmdir(j->path);
-  if (j->task) {
+  if (j->block) {
+    if (j->task) ds_net_end_with_block(j->task, j->block);
+    else unmap(j->block);
+  } else if (j->task) {
     const char *text = j->ok ? "" : j->code;
     ds_net_end_giving(j->task, j->ok, j->n, j->out, j->out_len, text);
     j->out = NULL;

@@ -108,6 +108,7 @@
 /* The program's side (net.rs). */
 extern void ds_net_finish(void *task, int64_t ok, double n, void *data, void *text);
 extern void *ds_net_block(const char *text, int64_t length);
+extern void ds_net_mapped(void *block);
 
 /* TLS (`tls.c`): each gives how far it got, or one of these. */
 enum { TLS_WANT_READ = -1, TLS_WANT_WRITE = -2, TLS_END = -3, TLS_FAILED = -4 };
@@ -262,6 +263,7 @@ typedef struct done {
   double n;
   char *data; /* malloc'd, or NULL */
   int64_t len;
+  void *block; /* or a block already, that isn't counted yet (`files.c`'s mapped file) */
   const char *code; /* a failure's code, or "" */
   char *from;       /* a datagram's sender: malloc'd, or NULL */
 } done;
@@ -495,6 +497,7 @@ static void ready(void *task, int ok, double n, char *data, int64_t len, const c
   d->len = len;
   d->code = code;
   d->from = NULL;
+  d->block = NULL;
   if (ready_tail) ready_tail->next = d;
   else ready_head = d;
   ready_tail = d;
@@ -2771,6 +2774,12 @@ void ds_net_end_giving(void *task, int ok, double n, char *data, int64_t len, co
   ready(task, ok, n, data, data ? len : 0, "");
   if (*text) ready_tail->from = copy(text, (int64_t)strlen(text) + 1);
 }
+
+/* The same, with a block of the program's own. */
+void ds_net_end_with_block(void *task, void *block) {
+  ready(task, 1, 0, NULL, 0, "");
+  ready_tail->block = block;
+}
 #endif
 
 #if defined(DS_PROCESS) || defined(DS_SIGNALS) || defined(DS_CANCEL)
@@ -2920,7 +2929,8 @@ static int deliver(void) {
     ready_head = ready_tail = NULL;
     while (d) {
       done *next = d->next;
-      void *data = ds_net_block(d->data ? d->data : "", d->len);
+      void *data = d->block ? d->block : ds_net_block(d->data ? d->data : "", d->len);
+      if (d->block) ds_net_mapped(d->block);
       const char *said = d->from ? d->from : d->code;
       void *text = ds_net_block(said, (int64_t)strlen(said));
       pending--;

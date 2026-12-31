@@ -85,10 +85,11 @@ pub(crate) fn host_target_machine(level: OptLevel) -> Result<TargetMachine, Stri
 
 /// What's called from outside the module: `main` by the system, and the rest by the C
 /// runtimes (`net.c`, `sqlite.c`, `window.c`, `audio.c`, `crypto.c`, `compress.c`, `big.c`, `thread.c`) linked with it.
-pub(super) const CALLED_FROM_OUTSIDE: [&str; 13] = [
+pub(super) const CALLED_FROM_OUTSIDE: [&str; 14] = [
   "main",
   super::net::FINISH,
   super::net::BLOCK,
+  super::net::MAPPED,
   super::sqlite::BLOCK,
   super::window::BLOCK,
   super::audio::BLOCK,

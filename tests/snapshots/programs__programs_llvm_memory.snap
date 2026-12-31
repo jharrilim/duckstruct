@@ -121,6 +121,7 @@ fields_of_unions: live=0 allocations=9 bytes=744
 fields_on_one_side: live=0 allocations=249 bytes=9007
 file_entries: live=0 allocations=26513 bytes=1830015
 file_errors: live=0 allocations=287 bytes=12207
+file_map: live=0 allocations=105978 bytes=13706986
 file_open: live=0 allocations=554 bytes=22819
 file_pipes: live=0 allocations=244 bytes=18675
 file_system: live=0 allocations=1323 bytes=55667
