@@ -87,16 +87,15 @@ impl Scalar {
   }
 }
 
-/// A scalar in a value of some kind: the fields to go through to it, and how many bytes from
-/// the start of the value it is in memory.
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// A scalar in a value of some kind, and how many bytes from the start of the value it is in memory.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Leaf {
-  path: Vec<u32>,
   at: u64,
   scalar: Scalar,
 }
 
-/// All that a value of some kind is made of, in the order it's in memory.
+/// All that a value of some kind is made of, in the order it's in memory, which is the order that
+/// [`parts_of`] takes it apart in and [`made_of`] puts it together in.
 struct Layout {
   leaves: Vec<Leaf>,
   size: u64,
@@ -105,22 +104,16 @@ struct Layout {
 
 impl Layout {
   fn of(scalar: Scalar) -> Layout {
-    let leaf = Leaf {
-      path: vec![],
-      at: 0,
-      scalar,
-    };
     Layout {
-      leaves: vec![leaf],
+      leaves: vec![Leaf { at: 0, scalar }],
       size: scalar.size(),
       align: scalar.size(),
     }
   }
 
-  /// A vector's: its words, whatever numbers those are of, each as if it were a field (see `part_of`).
+  /// A vector's: its words, whatever numbers those are of (see `words_of`).
   fn of_vector(bytes: u64) -> Layout {
     let word = |i: u64| Leaf {
-      path: vec![i as u32],
       at: i * WORD,
       scalar: Scalar::Int(64),
     };
@@ -138,14 +131,13 @@ impl Layout {
       size: 0,
       align: 1,
     };
-    for (i, field) in fields.into_iter().enumerate() {
+    for field in fields {
       let start = all.size.next_multiple_of(field.align);
       all.align = all.align.max(field.align);
       all.size = start + field.size;
-      all.leaves.extend(field.leaves.into_iter().map(|mut leaf| {
-        leaf.path.insert(0, i as u32);
-        leaf.at += start;
-        leaf
+      all.leaves.extend(field.leaves.into_iter().map(|leaf| Leaf {
+        at: start + leaf.at,
+        ..leaf
       }));
     }
     all.size = all.size.next_multiple_of(all.align);
@@ -305,11 +297,11 @@ impl LlvmGenerator<'_> {
     // What it doesn't use is left as it is: nothing reads it.
     let mut union = e(b.build_insert_value(ty.get_undef(), tag, 0, "tag"))?.into_struct_value();
     let mut words: Vec<Option<IntValue<'ctx>>> = vec![None; slots.len()];
-    for leaf in self.layout(self.members(kind)[member]).leaves {
-      let mut part = value;
-      for field in &leaf.path {
-        part = part_of(b, part, *field)?;
-      }
+    let mut parts = Vec::new();
+    parts_of(b, value, &mut parts)?;
+    let leaves = self.layout(self.members(kind)[member]).leaves;
+    debug_assert_eq!(leaves.len(), parts.len());
+    for (leaf, part) in leaves.into_iter().zip(parts) {
       match held(&slots, &leaf) {
         Held::Whole(i) => {
           union = e(b.build_insert_value(union, part, i as u32 + 1, "member"))?.into_struct_value();
@@ -353,12 +345,9 @@ impl LlvmGenerator<'_> {
     let i64_t = context.i64_type();
     let slots = self.union_slots(kind);
     let member = self.members(kind)[member];
-    let mut value: BasicValueEnum<'ctx> = match self.kind_type(member, context) {
-      BasicTypeEnum::StructType(t) => t.get_undef().into(),
-      t => t.const_zero(),
-    };
+    let mut parts = Vec::new();
     for leaf in self.layout(member).leaves {
-      let part = match held(&slots, &leaf) {
+      parts.push(match held(&slots, &leaf) {
         Held::Whole(i) => e(b.build_extract_value(union, i as u32 + 1, "member"))?,
         Held::Bits(i, first) => {
           let mut bits = e(b.build_extract_value(union, i as u32 + 1, "word"))?.into_int_value();
@@ -378,10 +367,9 @@ impl LlvmGenerator<'_> {
             _ => e(b.build_bit_cast(bits, ty, "member"))?,
           }
         }
-      };
-      value = with_part(b, value, &leaf.path, part)?;
+      });
     }
-    Ok(value)
+    made_of(b, self.kind_type(member, context), &mut parts.into_iter())
   }
 
   /// The address of what a union at `union` holds, whichever that is.
@@ -414,51 +402,59 @@ fn words_of<'ctx>(
   Ok(e(b.build_bit_cast(vector, words, "words"))?.into_vector_value())
 }
 
-/// The field `field` of `value`, a struct, or that word of it if it's a vector.
-fn part_of<'ctx>(
+/// Adds all that `value` is made of to `parts`: each struct in it is taken apart once.
+fn parts_of<'ctx>(
   b: &Builder<'ctx>,
   value: BasicValueEnum<'ctx>,
-  field: u32,
-) -> Result<BasicValueEnum<'ctx>, String> {
-  if let BasicValueEnum::VectorValue(vector) = value {
-    let at = vector
-      .get_type()
-      .get_context()
-      .i64_type()
-      .const_int(field.into(), false);
-    return e(b.build_extract_element(words_of(b, vector)?, at, "word"));
+  parts: &mut Vec<BasicValueEnum<'ctx>>,
+) -> Result<(), String> {
+  match value {
+    BasicValueEnum::StructValue(value) => {
+      for i in 0..value.get_type().count_fields() {
+        let field = e(b.build_extract_value(value, i, ""))?;
+        parts_of(b, field, parts)?;
+      }
+    }
+    BasicValueEnum::VectorValue(vector) => {
+      let words = words_of(b, vector)?;
+      let i64_t = words.get_type().get_context().i64_type();
+      for i in 0..words.get_type().get_size() {
+        let at = i64_t.const_int(i.into(), false);
+        parts.push(e(b.build_extract_element(words, at, "word"))?);
+      }
+    }
+    scalar => parts.push(scalar),
   }
-  e(b.build_extract_value(value.into_struct_value(), field, ""))
+  Ok(())
 }
 
-/// `value` with `part` as the field that `path` goes to.
-fn with_part<'ctx>(
+/// The value of type `ty` made of what's next in `parts`: each struct in it is put together once.
+fn made_of<'ctx>(
   b: &Builder<'ctx>,
-  value: BasicValueEnum<'ctx>,
-  path: &[u32],
-  part: BasicValueEnum<'ctx>,
+  ty: BasicTypeEnum<'ctx>,
+  parts: &mut impl Iterator<Item = BasicValueEnum<'ctx>>,
 ) -> Result<BasicValueEnum<'ctx>, String> {
-  let Some((field, rest)) = path.split_first() else {
-    return Ok(part);
-  };
-  if let BasicValueEnum::VectorValue(vector) = value {
-    let ty = vector.get_type();
-    let at = ty
-      .get_context()
-      .i64_type()
-      .const_int((*field).into(), false);
-    let words = e(b.build_insert_element(words_of(b, vector)?, part, at, "words"))?;
-    return e(b.build_bit_cast(words, ty, "vector"));
+  match ty {
+    BasicTypeEnum::StructType(ty) => {
+      let mut value = ty.get_undef();
+      for (i, field) in ty.get_field_types().into_iter().enumerate() {
+        let part = made_of(b, field, parts)?;
+        value = e(b.build_insert_value(value, part, i as u32, ""))?.into_struct_value();
+      }
+      Ok(value.into())
+    }
+    BasicTypeEnum::VectorType(ty) => {
+      let mut words = words_of(b, ty.get_undef())?;
+      let i64_t = words.get_type().get_context().i64_type();
+      for i in 0..words.get_type().get_size() {
+        let at = i64_t.const_int(i.into(), false);
+        let word = parts.next().expect("a word of a vector");
+        words = e(b.build_insert_element(words, word, at, "words"))?;
+      }
+      e(b.build_bit_cast(words, ty, "vector"))
+    }
+    _ => Ok(parts.next().expect("a scalar of a value")),
   }
-  let value = value.into_struct_value();
-  let part = if rest.is_empty() {
-    part
-  } else {
-    let inner = e(b.build_extract_value(value, *field, ""))?;
-    with_part(b, inner, rest, part)?
-  };
-  let value = e(b.build_insert_value(value, part, *field, ""))?;
-  Ok(value.into_struct_value().into())
 }
 
 #[cfg(test)]

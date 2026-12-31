@@ -9,8 +9,9 @@ Status: done (steps 1 to 7). The Modules and Imports page describes it for users
   name in it: the path that first named it (`shapes`), or its path from the project
   root (or the entry's directory) when that's taken (`geometry::shapes`). Each file's
   `use` paths are mapped to those names, since a path means the module beside the file.
-  Each module is also checked on its own, linked with the modules it uses, so its own
-  mistakes are reported once, against it. (Not the standard library's, which are the same
+  What's wrong in a module is said by a check of it on its own, linked with the modules it uses, so its own
+  mistakes are reported once, against it. The program's check finds out which modules need one
+  ([modules-at-once.md](modules-at-once.md)). (Not the standard library's, which are the same
   in every program: the `duckstruct-std` tests check those.)
 - A trait method can be called where its trait is in scope: the file's own traits, the
   prelude's, and those it imports (`type::trait_not_in_scope` otherwise, naming the
@@ -72,7 +73,8 @@ on both backends, and is worked out when compiling.
 ## Design
 
 1. **Each module is still checked on its own, for its own errors.** A mistake in
-   `lib/shapes.ds` is reported once, against that file, as now.
+   `lib/shapes.ds` is reported once, against that file, as now. (Since [modules-at-once.md](modules-at-once.md), only one that
+   may have some.)
 2. **The linker lowers a program's modules into its HIR.** Before the program is checked,
    each module it uses (and the modules those use) is lowered into the program's own HIR
    database.

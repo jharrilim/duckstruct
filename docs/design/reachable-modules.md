@@ -170,7 +170,8 @@ again on every change.
   module's exports, before linking, as now.
 - **The standard library's own tests.** `check_stdlib_module` checks a module with
   nothing pruned: there's no program, so every item is a root.
-- **A project's own modules.** Each is still checked on its own with nothing pruned, so
+- **A project's own modules.** (Now what's pruned is checked at the same time, for whether anything is wrong with it:
+  [modules-at-once.md](modules-at-once.md).) Each is still checked on its own with nothing pruned, so
   their mistakes are reported. Only the modules linked into another module's check are
   pruned.
 - **The language server.** Hover and go-to-definition work on the program's own

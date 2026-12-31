@@ -30,7 +30,7 @@ use data_structures::{FxHashMap, FxHashSet};
 use rowan::Language;
 use syntax::{SyntaxKind, SyntaxNode};
 
-use crate::link::{Imports, Module};
+use crate::link::{Imports, Module, Unreached};
 
 /// A file's top-level statements, and what they define and import.
 struct File<'a> {
@@ -57,11 +57,13 @@ struct File<'a> {
 }
 
 /// For each module, by name, whether to lower each of its top-level statements other than
-/// its `use`s (in order, as `ast::Root::stmts` gives them).
+/// its `use`s (in order, as `ast::Root::stmts` gives them). Those in `kept` are, whatever reaches
+/// them.
 pub(crate) fn reached(
   program: &ast::Root,
   imports: &Imports,
   modules: &[Module],
+  kept: &Unreached,
 ) -> FxHashMap<String, Vec<bool>> {
   let linked: FxHashSet<&str> = modules.iter().map(|m| m.name.as_str()).collect();
   let program_file = file(program, imports, &linked);
@@ -78,7 +80,8 @@ pub(crate) fn reached(
     (0..program_file.stmts.len()).map(|i| (None, i)).collect();
   for (name, f) in &files {
     for (i, stmt) in f.stmts.iter().enumerate() {
-      if runs_or_stays(f, stmt) {
+      let asked_for = kept.get(*name).is_some_and(|its| its.contains(&i));
+      if asked_for || runs_or_stays(f, stmt) {
         keep.get_mut(name).expect("each file")[i] = true;
         work.push((Some(name), i));
       }

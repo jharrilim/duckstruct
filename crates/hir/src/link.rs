@@ -7,10 +7,13 @@
 //! items, and its imports, are renamed to match, except where a local name shadows them.
 //! A program's own items keep their names; its imports are renamed the same way.
 
+use std::cell::RefCell;
+
 use data_structures::{FxHashMap, FxHashSet};
 
 use syntax::TextRange;
 
+use crate::db::{TopLevel, Written};
 use crate::expr::{CaseStep, Piece};
 use crate::pat::Pat;
 use crate::stmt::Stmt;
@@ -30,6 +33,10 @@ pub struct Module {
 /// files (`shapes` beside each), and two paths the same module. A path that isn't here is
 /// the module's name itself.
 pub type Imports = FxHashMap<String, String>;
+
+/// Statements of modules, by the modules' names: which of each file's they are, its `use`s not
+/// counted.
+pub type Unreached = FxHashMap<String, FxHashSet<usize>>;
 
 /// Where a problem is: a module (by name), or the program (`None`), and the span in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +68,16 @@ pub enum LinkProblem {
     reason: String,
     at: Location,
   },
+}
+
+impl LinkProblem {
+  /// The module it's in, if that isn't the program.
+  fn module(&self) -> Option<&str> {
+    let (LinkProblem::NotFound { at, .. }
+    | LinkProblem::Private { at, .. }
+    | LinkProblem::Unconvertible { at, .. }) = self;
+    at.module.as_deref()
+  }
 }
 
 /// A conversion written from a type's declaration.
@@ -134,7 +151,8 @@ pub fn link(
   imports: &Imports,
   modules: Vec<Module>,
 ) -> (Database, Vec<LinkProblem>) {
-  link_as(program, imports, modules, None, false, Tests::LeftOut)
+  let kept = Unreached::default();
+  link_as(program, imports, modules, None, false, Tests::LeftOut, kept)
 }
 
 /// `link`, for running the program's tests or benchmarks, or checking them too.
@@ -145,7 +163,8 @@ pub fn link_tests(
   tests: Tests,
 ) -> (Database, Vec<LinkProblem>) {
   let prune = !tests.is_run();
-  link_as(program, imports, modules, None, prune, tests)
+  let kept = Unreached::default();
+  link_as(program, imports, modules, None, prune, tests, kept)
 }
 
 /// `link`, lowering only the modules' items the program may reach (`crate::prune`): the
@@ -156,7 +175,23 @@ pub fn link_reached(
   imports: &Imports,
   modules: Vec<Module>,
 ) -> (Database, Vec<LinkProblem>) {
-  link_as(program, imports, modules, None, true, Tests::LeftOut)
+  let kept = Unreached::default();
+  link_as(program, imports, modules, None, true, Tests::LeftOut, kept)
+}
+
+/// `modules` linked with no program, for the statements `unreached` of theirs (which a program that uses
+/// them doesn't reach) to be checked: those, and what they may reach.
+pub fn link_unreached(modules: Vec<Module>, unreached: &Unreached) -> (Database, Vec<LinkProblem>) {
+  let nothing = ast::Root::cast(parser::parse("").syntax()).expect("a root");
+  link_as(
+    nothing,
+    &Imports::default(),
+    modules,
+    None,
+    true,
+    Tests::LeftOut,
+    unreached.clone(),
+  )
 }
 
 /// `link`, for the standard library module named `module` checked on its own with the
@@ -175,6 +210,7 @@ pub fn link_standard_library(
     Some(module),
     false,
     Tests::LeftOut,
+    Unreached::default(),
   )
 }
 
@@ -185,6 +221,7 @@ fn link_as(
   standard_library: Option<&str>,
   prune: bool,
   tests: Tests,
+  kept: Unreached,
 ) -> (Database, Vec<LinkProblem>) {
   // The modules' code means the prelude's items, also one the program's own hides.
   let mut db = Database::default();
@@ -198,14 +235,20 @@ fn link_as(
   let mut module_names: FxHashMap<String, FxHashMap<String, String>> = FxHashMap::default();
   // Each module's statements, added once the functions they and the program ask for are
   // written: those go right after their module, ahead of any use.
-  let mut linked_stmts: Vec<(String, Vec<Stmt>)> = Vec::new();
+  let mut linked_stmts: Vec<(String, Vec<TopLevel>)> = Vec::new();
+  // The modules' functions and `let`s, by their qualified names: what isn't a type.
+  let mut values: FxHashSet<String> = FxHashSet::default();
+  // The parts of the prelude that each module has when it's checked by itself.
+  let mut parts_of: Vec<(String, Vec<String>)> = Vec::new();
   let mut lowered = if prune {
-    crate::prune::reached(&program, imports, &modules)
+    crate::prune::reached(&program, imports, &modules, &kept)
   } else {
     FxHashMap::default()
   };
+  db.kept = kept;
   for module in modules {
     used.push(module.name.clone());
+    let mistakes = db.mistakes();
     // A module's references aren't the program's: hover and go to definition look up
     // the program's spans, which a module's would overlap.
     let refs = std::mem::take(&mut db.ref_expr_hir_idx_by_span);
@@ -215,6 +258,27 @@ fn link_as(
     db.standard_library = true;
     let redefined = crate::prelude::Redefined::by(&module.root);
     let keep = lowered.remove(&module.name);
+    let not_lowered = keep.iter().flatten().enumerate();
+    let not_lowered: FxHashSet<usize> = not_lowered.filter(|(_, k)| !**k).map(|(i, _)| i).collect();
+    if !not_lowered.is_empty() {
+      db.unreached.insert(module.name.clone(), not_lowered);
+    }
+    let functions = module.root.stmts().filter_map(|stmt| match stmt {
+      ast::Stmt::FunctionDef(d) => d.name(),
+      ast::Stmt::VariableDef(d) => d.name(),
+      _ => None,
+    });
+    values.extend(functions.map(|name| qualified(&module.name, name.text())));
+    // (One that a type of the file's has too is that, where it's a type that's meant.)
+    let types = module.root.stmts().filter_map(|stmt| match stmt {
+      ast::Stmt::StructDef(d) => d.name(),
+      ast::Stmt::EnumDef(d) => d.name(),
+      ast::Stmt::TraitDef(d) => d.name(),
+      _ => None,
+    });
+    for name in types {
+      values.remove(&qualified(&module.name, name.text()));
+    }
     let left_out = left_out(&module.root, keep.as_deref());
     let methods = methods_left_out(&module.root, keep.as_deref());
     db.left_out.extend(methods.into_iter().map(|m| LeftOut {
@@ -234,9 +298,9 @@ fn link_as(
     let mut given = Exports::default();
     // An item declared as the prelude's is the prelude's, for what imports it too.
     let prelude_name = |name: &str| db.prelude_name(name).to_string();
-    let stmts: Vec<Stmt> = stmts
+    let stmts: Vec<(Option<usize>, Stmt)> = stmts
       .into_iter()
-      .filter(|stmt| {
+      .filter(|(_, stmt)| {
         let Some((name, public)) = item_name(stmt) else {
           return true;
         };
@@ -253,7 +317,7 @@ fn link_as(
       })
       .collect();
     db.redefined_in.insert(module.name.clone(), redefined);
-    for stmt in &stmts {
+    for (_, stmt) in &stmts {
       let Some((name, public)) = item_name(stmt) else {
         continue;
       };
@@ -279,6 +343,7 @@ fn link_as(
       given.items.entry(name).or_insert((q, public));
     }
     let mut renamer = Renamer {
+      values: &values,
       own: names.keys().cloned().collect(),
       names,
       exports: &exports,
@@ -289,6 +354,7 @@ fn link_as(
       scopes: Vec::new(),
       at: Some(module.name.clone()),
       problems: &mut problems,
+      unresolved: RefCell::default(),
     };
     renamer.import(&uses);
     db.lower_pending_exports(Some(&module.name), renamer.names.clone());
@@ -297,11 +363,27 @@ fn link_as(
     }
     let imported = std::mem::take(&mut renamer.imported);
     db.imported.insert(Some(module.name.clone()), imported);
-    let stmts: Vec<Stmt> = stmts
+    let written = db.linked.len() - 1;
+    let stmts: Vec<TopLevel> = stmts
       .into_iter()
-      .map(|stmt| renamer.top_level(&mut db, stmt))
+      .map(|(at, stmt)| {
+        let written = Written {
+          module: written,
+          at,
+        };
+        TopLevel {
+          written: Some(written),
+          ..top_level(renamer.top_level(&mut db, stmt))
+        }
+      })
       .collect();
+    let unresolved = renamer.unresolved.take();
     linked_stmts.push((module.name.clone(), stmts));
+    if db.forget_mistakes(mistakes) {
+      db.suspects.insert(module.name.clone());
+    }
+    parts_of.push((module.name.clone(), parts_used(&db, &used)));
+    db.unresolved.insert(module.name.clone(), unresolved);
     exports.insert(module.name, given);
   }
 
@@ -314,10 +396,18 @@ fn link_as(
   used.extend(standard_library.map(str::to_string));
   let own: FxHashSet<String> = stmts
     .iter()
-    .filter_map(item_name)
+    .filter_map(|(_, stmt)| item_name(stmt))
     .map(|(name, _)| name)
     .collect();
+  let types = stmts.iter().filter_map(|(_, stmt)| match stmt {
+    Stmt::StructDef { name, .. } | Stmt::TraitDef { name, .. } | Stmt::Host { name, .. } => {
+      Some(name.split("::").next().unwrap_or(name).to_string())
+    }
+    _ => None,
+  });
+  let own_types: FxHashSet<String> = types.collect();
   let mut renamer = Renamer {
+    values: &values,
     own: own.clone(),
     names: FxHashMap::default(),
     exports: &exports,
@@ -328,6 +418,7 @@ fn link_as(
     scopes: Vec::new(),
     at: None,
     problems: &mut problems,
+    unresolved: RefCell::default(),
   };
   renamer.import(&uses);
   let imported = std::mem::take(&mut renamer.imported);
@@ -335,15 +426,15 @@ fn link_as(
   // The program's own items win over what it imports.
   renamer.names.retain(|name, _| !own.contains(name));
   db.lower_pending_exports(None, renamer.names.clone());
-  let stmts: Vec<Stmt> = stmts
+  let stmts: Vec<TopLevel> = stmts
     .into_iter()
-    .map(|stmt| renamer.top_level(&mut db, stmt))
+    .map(|(_, stmt)| top_level(renamer.top_level(&mut db, stmt)))
     .collect();
   let structs: Vec<crate::decode::StructInfo> = linked_stmts
     .iter()
     .flat_map(|(_, s)| s.iter())
     .chain(&stmts)
-    .filter_map(|stmt| match stmt {
+    .filter_map(|stmt| match &stmt.stmt {
       Stmt::StructDef {
         name,
         type_params,
@@ -356,7 +447,7 @@ fn link_as(
     .collect();
   let generated = link_generated(&mut db, &structs, module_names, &exports, &mut problems);
   let modules_end: usize = linked_stmts.iter().map(|(_, s)| s.len()).sum();
-  let mut all: Vec<Stmt> = Vec::new();
+  let mut all: Vec<TopLevel> = Vec::new();
   let mut module_ends: FxHashMap<String, usize> = FxHashMap::default();
   for (name, module_stmts) in linked_stmts {
     all.extend(module_stmts);
@@ -368,7 +459,7 @@ fn link_as(
   // the others can be used before it.
   let mut type_ends: FxHashMap<&str, usize> = FxHashMap::default();
   for (i, stmt) in all.iter().enumerate() {
-    if let Stmt::StructDef { name, .. } = stmt {
+    if let Stmt::StructDef { name, .. } = &stmt.stmt {
       type_ends.insert(name, i + 1);
       if let Some((enum_name, _)) = name.split_once("::") {
         type_ends.insert(enum_name, i + 1);
@@ -387,7 +478,7 @@ fn link_as(
   let mut add_after = |db: &mut Database, i: usize| {
     for (after, stmt) in &mut generated {
       if *after == i {
-        stmt.take().into_iter().for_each(|s| add(db, s));
+        stmt.take().into_iter().for_each(|s| add(db, top_level(s)));
       }
     }
   };
@@ -415,8 +506,38 @@ fn link_as(
   if db.has_extern_js {
     used.push("browser".to_string());
   }
+  // A name that a module doesn't have, and the program does, or a part of the prelude that the module
+  // hasn't by itself: there it means nothing.
+  let all_parts = parts_used(&db, &used);
+  let item = |name: &String| name.split("::").next().unwrap_or(name).to_string();
+  let own_items: FxHashSet<String> = own.iter().map(item).collect();
+  for (module, parts) in parts_of {
+    let more = all_parts.iter().filter(|part| !parts.contains(part));
+    let more: FxHashSet<String> = more.flat_map(|p| crate::prelude::items_of(p)).collect();
+    let unresolved = &db.unresolved[&module];
+    let mut values = unresolved.values.iter();
+    let mut types = unresolved.types.iter();
+    if values.any(|name| own_items.contains(name) || more.contains(name))
+      || types.any(|name| own_types.contains(name) || more.contains(name))
+    {
+      db.suspects.insert(module);
+    }
+  }
+  let in_modules = problems.iter().filter_map(LinkProblem::module);
+  db.suspects.extend(in_modules.map(str::to_string));
   db.lower_prelude(&used);
   (db, problems)
+}
+
+/// The modules whose parts of the prelude a program has that's linked as far as `db` is, and uses `used`.
+fn parts_used(db: &Database, used: &[String]) -> Vec<String> {
+  let extern_c = db.has_extern.then_some("extern");
+  let extern_js = db.has_extern_js.then_some("browser");
+  let used = used.iter().map(String::as_str);
+  let used: Vec<&str> = used.chain(extern_c).chain(extern_js).collect();
+  let parts = crate::MODULE_PRELUDES.iter().map(|(module, _)| *module);
+  let its = parts.filter(|part| Database::uses_part(&used, part));
+  its.map(str::to_string).collect()
 }
 
 /// Where each of `stmts`, functions written for a module that ends at `module_end`, goes:
@@ -614,6 +735,7 @@ fn add_generated(
   let refs = std::mem::take(&mut db.ref_expr_hir_idx_by_span);
   let start = db.next_expr();
   let (stmts, _) = lower_items(db, root, None);
+  let stmts: Vec<Stmt> = stmts.into_iter().map(|(_, stmt)| stmt).collect();
   db.linked.push((module.to_string(), start..db.next_expr()));
   db.ref_expr_hir_idx_by_span = refs;
   names.extend(decoders.types);
@@ -624,6 +746,7 @@ fn add_generated(
   }
   let mut ignored = Vec::new();
   let mut renamer = Renamer {
+    values: &FxHashSet::default(),
     names,
     exports,
     imports: &Imports::default(),
@@ -634,6 +757,7 @@ fn add_generated(
     scopes: Vec::new(),
     at: Some(module.to_string()),
     problems: &mut ignored,
+    unresolved: RefCell::default(),
   };
   let stmts: Vec<Stmt> = stmts
     .into_iter()
@@ -661,9 +785,13 @@ struct Use {
 
 /// A module's (or the program's) top-level statements, lowered into `db` but not yet
 /// added to it, and its `use` statements.
-/// `root`'s statements, lowered, and its `use`s. With `keep`, only the statements other
-/// than `use`s it says to (in order).
-fn lower_items(db: &mut Database, root: ast::Root, keep: Option<&[bool]>) -> (Vec<Stmt>, Vec<Use>) {
+/// `root`'s statements, lowered, each with which of those of the file other than `use`s it's from
+/// (`None` for what's made for them all), and its `use`s. With `keep`, only those it says to (in order).
+fn lower_items(
+  db: &mut Database,
+  root: ast::Root,
+  keep: Option<&[bool]>,
+) -> (Vec<(Option<usize>, Stmt)>, Vec<Use>) {
   db.check_foreign_names(&root);
   db.forget_type_functions();
   let mut stmts = Vec::new();
@@ -681,25 +809,26 @@ fn lower_items(db: &mut Database, root: ast::Root, keep: Option<&[bool]>) -> (Ve
       });
       continue;
     }
+    let at = i;
     i += 1;
-    if keep.is_some_and(|k| !k[i - 1]) {
+    if keep.is_some_and(|k| !k[at]) {
       continue;
     }
     if db.tests.is_run() {
       if let ast::Stmt::Test(_) | ast::Stmt::Bench(_) = stmt {
-        tests.extend(db.lower_stmts(stmt));
+        tests.extend(db.lower_stmts(stmt).into_iter().map(|s| (Some(at), s)));
         continue;
       }
       if let ast::Stmt::Expr(_) | ast::Stmt::Guard(_) = stmt {
         continue;
       }
     }
-    stmts.extend(db.lower_stmts(stmt));
+    stmts.extend(db.lower_stmts(stmt).into_iter().map(|s| (Some(at), s)));
   }
   stmts.extend(tests);
   // The file's regex literals' patterns, compiled before anything uses them.
-  let stmts: Vec<Stmt> = db.take_regex_lets().into_iter().chain(stmts).collect();
-  (stmts, uses)
+  let regexes = db.take_regex_lets().into_iter().map(|s| (None, s));
+  (regexes.chain(stmts).collect(), uses)
 }
 
 /// The items of `root` that `keep` leaves out, each with whether it's `pub`: an enum, and
@@ -770,18 +899,24 @@ fn methods_left_out(root: &ast::Root, keep: Option<&[bool]>) -> Vec<LeftOut> {
   out
 }
 
+/// `stmt`, with the name it defines.
+fn top_level(stmt: Stmt) -> TopLevel {
+  let name = item_name(&stmt).map(|(name, _)| name);
+  TopLevel::new(name.unwrap_or_default(), stmt)
+}
+
 /// A top-level statement added to `db`, as `Database::lower` adds it.
-fn add(db: &mut Database, stmt: Stmt) {
-  match &stmt {
-    Stmt::VariableDef { name, .. }
-    | Stmt::FunctionDef { name, .. }
-    | Stmt::StructDef { name, .. }
-    | Stmt::Host { name, .. }
-    | Stmt::TraitDef { name, .. } => db.define(name.clone(), stmt),
-    Stmt::ImplDef { .. } => db.stmts.push((String::new(), stmt)),
+fn add(db: &mut Database, stmt: TopLevel) {
+  match &stmt.stmt {
+    Stmt::VariableDef { .. }
+    | Stmt::FunctionDef { .. }
+    | Stmt::StructDef { .. }
+    | Stmt::Host { .. }
+    | Stmt::TraitDef { .. } => db.define(stmt),
+    Stmt::ImplDef { .. } => db.stmts.push(stmt),
     Stmt::Expr(_) => {
       db.defs.insert(String::new(), db.stmts.len());
-      db.stmts.push((String::new(), stmt));
+      db.stmts.push(stmt);
     }
     Stmt::Use { .. } => {}
   }
@@ -794,6 +929,7 @@ pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
     return stmt;
   }
   let mut renamer = Renamer {
+    values: &FxHashSet::default(),
     names: db.redefined.hidden.clone(),
     exports: &FxHashMap::default(),
     imports: &Imports::default(),
@@ -804,6 +940,7 @@ pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
     scopes: Vec::new(),
     at: None,
     problems: &mut Vec::new(),
+    unresolved: RefCell::default(),
   };
   renamer.top_level(db, stmt)
 }
@@ -812,6 +949,7 @@ impl Database {
   /// `stmt`, of a program with nothing linked, with the types its blocks define renamed.
   pub(crate) fn rename_block_types(&mut self, stmt: Stmt) -> Stmt {
     let mut renamer = Renamer {
+      values: &FxHashSet::default(),
       names: FxHashMap::default(),
       exports: &FxHashMap::default(),
       imports: &Imports::default(),
@@ -822,6 +960,7 @@ impl Database {
       scopes: Vec::new(),
       at: None,
       problems: &mut Vec::new(),
+      unresolved: RefCell::default(),
     };
     renamer.top_level(self, stmt)
   }
@@ -855,6 +994,8 @@ fn item_name(stmt: &Stmt) -> Option<(String, bool)> {
 
 /// Renames a module's (or the program's) references to linked items.
 struct Renamer<'a> {
+  /// The linked items that aren't types, by their qualified names.
+  values: &'a FxHashSet<String>,
   /// Each name the code can use for a linked item: its own items, and what it imports.
   names: FxHashMap<String, String>,
   exports: &'a FxHashMap<String, Exports>,
@@ -875,6 +1016,18 @@ struct Renamer<'a> {
   /// The module being renamed (`None`: the program), for problems.
   at: Option<String>,
   problems: &'a mut Vec<LinkProblem>,
+  /// The names it met that are neither local nor linked items (see [`Database::unresolved`]).
+  unresolved: RefCell<Unresolved>,
+}
+
+/// Names in a module's code that are neither its own nor imported: the prelude's, a built-in's, or a
+/// mistake.
+#[derive(Debug, Default)]
+pub(crate) struct Unresolved {
+  /// Of values, and of what's named as they are: a trait or a type in an `impl`.
+  pub values: FxHashSet<String>,
+  /// Of types where only a type can be: a function called `number` isn't what they mean.
+  pub types: FxHashSet<String>,
 }
 
 impl<'a> Renamer<'a> {
@@ -980,23 +1133,34 @@ impl<'a> Renamer<'a> {
   /// What `name` stands for here, if it's a linked item not shadowed by a local name.
   fn lookup(&self, name: &str) -> Option<String> {
     if self.bound(name) {
-      None
-    } else {
-      self.names.get(name).cloned()
+      return None;
     }
+    self.names.get(name).cloned()
   }
 
+  /// `name`, of what's defined there, as it's called in the linked program.
   fn rename(&self, name: &mut String) {
     if let Some(q) = self.lookup(name) {
       *name = q;
     }
   }
 
+  /// `name`, that something else is meant by, as it's called in the linked program.
+  fn refer(&self, name: &mut String) {
+    match self.lookup(name) {
+      Some(q) => *name = q,
+      None if self.bound(name) => {}
+      None => {
+        self.unresolved.borrow_mut().values.insert(name.clone());
+      }
+    }
+  }
+
   /// A path (`Shape::Circle`, `math::pi`, `root::lib::shapes::ring`): its first segment if
-  /// that's a linked item, else the item a module path names.
-  fn path(&mut self, path: &mut Vec<String>, span: TextRange) {
+  /// that's a linked item, else the item a module path names. Whether it's something here.
+  fn path(&mut self, path: &mut Vec<String>, span: TextRange) -> bool {
     let Some(first) = path.first() else {
-      return;
+      return true;
     };
     // A function has nothing after `::`, so where one of the file's own is called as a module is (`f
     // message` beside `use message`), `message::marked` is the module's. An enum's variant is its own.
@@ -1010,16 +1174,16 @@ impl<'a> Renamer<'a> {
         .is_some_and(|given| given.items.contains_key(&path[1]));
     if is_member {
       self.rename(&mut path[0]);
-      return;
+      return true;
     }
     if let Some(q) = self.lookup(first).filter(|_| !is_modules) {
       path[0] = q;
-      return;
+      return true;
     }
     // A local value has nothing after `::`, so `path::join` with a local `path` is still the
     // module's.
     if self.bound(first) && !(path.len() > 1 && self.is_module(first)) {
-      return;
+      return true;
     }
     // What a regex literal calls, which needs no `use` (see `Database::lower_regex`).
     let is_literal =
@@ -1037,16 +1201,28 @@ impl<'a> Renamer<'a> {
           let rest = path.split_off(k + 1);
           *path = std::iter::once(q).chain(rest).collect();
         }
-        return;
+        return true;
       }
     }
+    false
   }
 
   fn ty(&mut self, ty: &mut TypeExpr) {
     match ty {
       TypeExpr::Named { path, args, span } => {
         let span = *span;
-        self.path(path, span);
+        // (A function called `number` isn't what `x: number` means.)
+        let is_value = path.len() == 1
+          && self
+            .lookup(&path[0])
+            .is_some_and(|q| self.values.contains(&q));
+        if is_value || !self.path(path, span) {
+          self
+            .unresolved
+            .borrow_mut()
+            .types
+            .extend(path.first().cloned());
+        }
         for a in args {
           self.ty(a);
         }
@@ -1130,8 +1306,8 @@ impl<'a> Renamer<'a> {
         for_type,
         methods,
       } => {
-        self.rename(trait_name);
-        self.rename(for_type);
+        self.refer(trait_name);
+        self.refer(for_type);
         for m in methods {
           self.expr(db, m.value);
         }
@@ -1200,8 +1376,8 @@ impl<'a> Renamer<'a> {
         for_type,
         methods,
       } => {
-        self.rename(trait_name);
-        self.rename(for_type);
+        self.refer(trait_name);
+        self.refer(for_type);
         for m in methods {
           self.expr(db, m.value);
         }
@@ -1374,10 +1550,16 @@ impl<'a> Renamer<'a> {
           self.expr(db, *v);
         }
       }
-      Expr::VariableRef { var, .. } => self.rename(var),
+      Expr::VariableRef { var, .. } => self.refer(var),
       Expr::PathRef { path, ast } => {
         let span = ast.span();
-        self.path(path, span);
+        if !self.path(path, span) {
+          self
+            .unresolved
+            .borrow_mut()
+            .values
+            .extend(path.first().cloned());
+        }
       }
       Expr::Function {
         name,
@@ -1399,7 +1581,7 @@ impl<'a> Renamer<'a> {
         }
         for (_, bound) in type_params.iter_mut() {
           if let Some(b) = bound {
-            self.rename(b);
+            self.refer(b);
           }
         }
         let mut scope: FxHashSet<String> = params.iter().cloned().collect();
@@ -1907,6 +2089,35 @@ pub f unit(): Shape = Shape::Square { side: 1 }
       1,
       "{refs:?}"
     );
+  }
+
+  #[test]
+  fn a_function_isnt_the_type_of_its_name() {
+    let (db, problems) = linked(
+      "use a::{ string }\nlet s: string = string(1)",
+      &[(
+        "a",
+        "struct Holds { n: number, w: wide }\nstruct wide { n: number }\nf wide() = 1\npub f number(x: number): number = x\npub f string(x) = Holds { n: number(x) }",
+      )],
+    );
+    assert!(problems.is_empty(), "{problems:?}");
+    let types = db
+      .defs_iter()
+      .into_iter()
+      .filter_map(|(name, stmt)| match stmt {
+        Stmt::StructDef { fields, .. } if name == "a/Holds" => {
+          Some(fields.iter().map(|f| f.ty.clone()).collect())
+        }
+        Stmt::VariableDef { ty: Some(ty), .. } if name == "s" => Some(vec![ty.clone()]),
+        _ => None,
+      })
+      .flat_map(|types: Vec<TypeExpr>| types);
+    let written = |ty| match ty {
+      TypeExpr::Named { path, .. } => path.join("::"),
+      ty => format!("{ty:?}"),
+    };
+    let types: Vec<String> = types.map(written).collect();
+    assert_eq!(types, ["number", "a/wide", "string"]);
   }
 
   #[test]

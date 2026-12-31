@@ -1599,6 +1599,18 @@ mod struct_fields {
     );
   }
 
+  /// A struct's name isn't one of it: it has no fields to read, nor to learn of.
+  #[test]
+  fn a_structs_name_has_no_fields() {
+    for read in ["Point.x", "Point.x()", "Point.moved(1).x"] {
+      let errs = errors(&format!(
+        "struct Point {{ x: number }}\nf go() = {read}\nlet a = {read}"
+      ));
+      assert_eq!(errs.len(), 2, "{}: {:?}", read, errs);
+      assert!(errs[0].contains("has no field"), "{}: {:?}", read, errs);
+    }
+  }
+
   #[test]
   fn field_access_has_the_fields_value() {
     let code = format!("{}let p = Point {{ x: 1, y: 2 }}\nlet a = p.x", POINT);

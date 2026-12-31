@@ -38,7 +38,9 @@ impl TyCheck {
   fn says_its_text(&self, name: &str) -> bool {
     self.note_type(name);
     let name = name.split("::").next().unwrap_or(name);
-    self.text_impls.contains(name)
+    let place = self.text_impls.get(name);
+    self.note_first_place(place.copied().into_iter());
+    place.is_some()
   }
 
   /// Whether `trait_name` is the prelude's `ToString`, as it's called in this program.
@@ -63,8 +65,10 @@ impl TyCheck {
   /// Checks each `to_string` of the program's types, for any value of the type: `print` and `"${x}"` call it
   /// where nothing's left to check the call.
   pub(super) fn check_own_texts(&mut self, scope: &Scope, module_map: Option<&ModuleMap<'_>>) {
-    for (def, name) in std::mem::take(&mut self.own_texts) {
-      self.check_own_text(scope, def, &name, module_map);
+    for (def, name, module) in std::mem::take(&mut self.own_texts) {
+      self.for_module(module.as_deref(), |this| {
+        this.check_own_text(scope, def, &name, module_map);
+      });
     }
   }
 

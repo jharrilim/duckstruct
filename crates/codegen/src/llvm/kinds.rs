@@ -126,7 +126,7 @@ pub(crate) fn field_order(a: &str, b: &str) -> std::cmp::Ordering {
 /// The layout of an object: its fields sorted by name (so `{ a, b }` and `{ b, a }` share
 /// one layout), plus the struct name for `Name { }` instances. Lowered to an LLVM
 /// struct with the fields in this order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Shape {
   pub(crate) name: Option<String>,
   pub(crate) fields: Vec<(String, Kind)>,
@@ -136,7 +136,7 @@ pub(crate) struct Shape {
 /// its name if it has one, and the variables it captured, sorted by name. At runtime the
 /// value is just an LLVM struct of the captured values; which code to run is known at
 /// compile time, so calls through function values are direct calls.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FuncShape {
   pub(crate) def: TypedDatabaseIdx,
   pub(crate) name: Option<String>,
@@ -152,17 +152,14 @@ fn instance_name(name: &str, args: &[Ty]) -> String {
 impl<'tycheck> LlvmGenerator<'tycheck> {
   /// The id of `shape`, registering it the first time it is seen.
   pub(crate) fn intern_shape(&self, shape: Shape) -> usize {
-    let mut shapes = self.shapes.borrow_mut();
-    if let Some(i) = shapes.iter().position(|s| *s == shape) {
-      return i;
+    if let Some(id) = self.shapes.borrow().get_index_of(&shape) {
+      return id;
     }
     let mut description = format!("{:?}", shape.name);
     for (field, kind) in &shape.fields {
       description.push_str(&format!(" {}:{}", field, self.code(*kind)));
     }
-    shapes.push(shape);
-    let id = shapes.len() - 1;
-    drop(shapes);
+    let (id, _) = self.shapes.borrow_mut().insert_full(shape);
     self.name_kind(Kind::Object(id), &description);
     id
   }
@@ -174,11 +171,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// The id of `shape`, registering it the first time it is seen. Fails past a generous
   /// limit, which only a function that builds ever-deeper closures of itself reaches.
   pub(crate) fn intern_func(&self, shape: FuncShape) -> Result<usize, String> {
-    let mut shapes = self.func_shapes.borrow_mut();
-    if let Some(i) = shapes.iter().position(|s| *s == shape) {
-      return Ok(i);
+    if let Some(id) = self.func_shapes.borrow().get_index_of(&shape) {
+      return Ok(id);
     }
-    if shapes.len() >= 10_000 {
+    if self.func_shapes.borrow().len() >= 10_000 {
       return Err(
         "LLVM backend: too many distinct function values (closures nesting without end?)"
           .to_string(),
@@ -196,9 +192,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       let written = name.split("__ds_local").next().unwrap_or(name);
       description.push_str(&format!(" {}:{}", written, self.code(*kind)));
     }
-    shapes.push(shape);
-    let id = shapes.len() - 1;
-    drop(shapes);
+    let (id, _) = self.func_shapes.borrow_mut().insert_full(shape);
     self.name_kind(Kind::Func(id), &description);
     Ok(id)
   }
@@ -209,13 +203,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   /// The id of arrays whose elements are `elem` (`None`: no elements, kind unknown).
   pub(crate) fn intern_array(&self, elem: Option<Kind>) -> usize {
-    let mut arrays = self.arrays.borrow_mut();
-    if let Some(i) = arrays.iter().position(|e| *e == elem) {
-      return i;
+    let (id, is_new) = self.arrays.borrow_mut().insert_full(elem);
+    if !is_new {
+      return id;
     }
-    arrays.push(elem);
-    let id = arrays.len() - 1;
-    drop(arrays);
     let description = elem.map_or("?".to_string(), |k| self.code(k));
     self.name_kind(Kind::Array(id), &description);
     id
@@ -223,13 +214,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   /// The kind of maps of `key`s to `value`s.
   pub(crate) fn map_kind(&self, parts: Option<(Kind, Kind)>) -> Kind {
-    let mut maps = self.maps.borrow_mut();
-    if let Some(i) = maps.iter().position(|m| *m == parts) {
-      return Kind::Map(i);
+    let (id, is_new) = self.maps.borrow_mut().insert_full(parts);
+    let kind = Kind::Map(id);
+    if !is_new {
+      return kind;
     }
-    maps.push(parts);
-    let kind = Kind::Map(maps.len() - 1);
-    drop(maps);
     let description = parts.map_or("?".to_string(), |(k, v)| {
       format!("{} {}", self.code(k), self.code(v))
     });
@@ -259,27 +248,20 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   /// The id of tasks whose result is `result`.
   pub(crate) fn intern_task(&self, result: Kind) -> usize {
-    let mut tasks = self.tasks.borrow_mut();
-    if let Some(i) = tasks.iter().position(|k| *k == result) {
-      return i;
+    let (id, is_new) = self.tasks.borrow_mut().insert_full(result);
+    if is_new {
+      self.name_kind(Kind::Task(id), &self.code(result));
     }
-    tasks.push(result);
-    let id = tasks.len() - 1;
-    drop(tasks);
-    self.name_kind(Kind::Task(id), &self.code(result));
     id
   }
 
   /// The kind of channels that carry `carries` (`None`: not said yet).
   pub(crate) fn channel_kind(&self, carries: Option<Kind>) -> Kind {
-    let mut channels = self.channels.borrow_mut();
-    if let Some(i) = channels.iter().position(|k| *k == carries) {
-      return Kind::Channel(i);
+    let (id, is_new) = self.channels.borrow_mut().insert_full(carries);
+    let kind = Kind::Channel(id);
+    if is_new {
+      self.name_kind(kind, &carries.map_or("?".to_string(), |k| self.code(k)));
     }
-    channels.push(carries);
-    let kind = Kind::Channel(channels.len() - 1);
-    drop(channels);
-    self.name_kind(kind, &carries.map_or("?".to_string(), |k| self.code(k)));
     kind
   }
 
@@ -386,22 +368,19 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// same union.
   pub(crate) fn intern_union(&self, members: Vec<Kind>) -> usize {
     let mut flat: Vec<Kind> = members.into_iter().flat_map(|k| self.members(k)).collect();
-    flat.sort_by_key(|k| self.code(*k));
+    flat.sort_by_cached_key(|k| self.code(*k));
     flat.dedup();
     let mut flat = Self::one_number(flat);
-    flat.sort_by_key(|k| self.code(*k));
-    let mut unions = self.unions.borrow_mut();
-    if let Some(i) = unions.iter().position(|u| *u == flat) {
-      return i;
+    flat.sort_by_cached_key(|k| self.code(*k));
+    if let Some(id) = self.unions.borrow().get_index_of(&flat) {
+      return id;
     }
     let description = flat
       .iter()
       .map(|k| self.code(*k))
       .collect::<Vec<_>>()
       .join(" ");
-    unions.push(flat);
-    let id = unions.len() - 1;
-    drop(unions);
+    let (id, _) = self.unions.borrow_mut().insert_full(flat);
     self.name_kind(Kind::Union(id), &description);
     id
   }
@@ -562,12 +541,23 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       Ty::Instance(name, args, _) => {
         // (With its arguments: an `Option` in an `Option` is of another type.)
         let this = instance_name(name, args);
+        if let Some(kind) = self.instance_kinds.borrow().get(&this) {
+          return Some(*kind);
+        }
         if self.resolving.borrow().contains(&this) {
           return None;
         }
-        self.resolving.borrow_mut().push(this);
+        self.resolving.borrow_mut().push(this.clone());
         let kind = self.instance_kind(name, args);
         self.resolving.borrow_mut().pop();
+        // It's the same wherever it's asked about, unless it has a type parameter of the function
+        // being lowered in it, or a box or a `Ptr` that turns out to have no kind.
+        let is_settled = self.boxing.borrow().is_empty() && self.pointing.borrow().is_empty();
+        if let Some(kind) = kind.filter(|_| is_settled) {
+          if !args.iter().any(tycheck::TyCheck::mentions_param) {
+            self.instance_kinds.borrow_mut().insert(this, kind);
+          }
+        }
         kind
       }
       _ => None,

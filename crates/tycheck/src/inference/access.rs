@@ -1560,6 +1560,10 @@ impl TyCheck {
           if is_variable && !named && matches!(*value.ty_ref(), Ty::Generic) {
             return;
           }
+          // (A struct's name is what makes one: there's nothing to learn of it.)
+          if matches!(value, TypedExpr::StructConstructor { .. }) {
+            return;
+          }
           self
             .ty_db
             .edit_ty(&param_idx, |original_ty| match original_ty {

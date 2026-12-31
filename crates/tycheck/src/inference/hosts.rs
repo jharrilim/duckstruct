@@ -556,7 +556,7 @@ impl TyCheck {
     item: &HostItem,
     module_map: Option<&ModuleMap<'_>>,
   ) {
-    if hir::own_name(name) != name {
+    if hir::own_name(name) != name && self.owner.is_none() {
       return;
     }
     for ty in item.types() {

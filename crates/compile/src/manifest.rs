@@ -403,11 +403,18 @@ pub fn find_manifest_dir(from: &Path) -> Result<PathBuf, String> {
   };
 
   for _ in 0..MAX_MANIFEST_SEARCH_DEPTH {
+    // (`src/main.ds` is in `src`, which is in the working directory: that has an empty path.)
+    if current.as_os_str().is_empty() {
+      current = PathBuf::from(".");
+    }
     let manifest_path = current.join(MANIFEST_FILENAME);
     if manifest_path.is_file() {
       return Ok(current);
     }
-    current = match current.parent() {
+    let above_here = (current == Path::new("."))
+      .then(|| std::path::absolute(".").ok())
+      .flatten();
+    current = match above_here.as_deref().unwrap_or(&current).parent() {
       Some(p) => p.to_path_buf(),
       None => {
         return Err(format!(

@@ -16,6 +16,7 @@
 
 use data_structures::{FxHashMap, FxHashSet};
 
+use crate::db::TopLevel;
 use crate::expr::{CaseStep, Expr, Piece};
 use crate::stmt::Stmt;
 use crate::ty::TypeExpr;
@@ -45,11 +46,16 @@ impl Database {
       new_index.push(k.then_some(next));
       next += usize::from(*k);
     }
-    let mut i = 0;
-    self.stmts.retain(|_| {
-      i += 1;
-      keep[i - 1]
-    });
+    let mut kept = keep.iter();
+    let (stmts, unreached) = std::mem::take(&mut self.stmts)
+      .into_iter()
+      .partition(|_| *kept.next().expect("each statement"));
+    self.stmts = stmts;
+    for left_out in unreached.into_iter().filter_map(|s: TopLevel| s.written) {
+      let module = self.linked[left_out.module].0.clone();
+      let its = self.unreached.entry(module).or_default();
+      its.extend(left_out.at);
+    }
     self.defs = std::mem::take(&mut self.defs)
       .into_iter()
       .filter_map(|(name, at)| new_index[at].map(|at| (name, at)))
@@ -69,8 +75,21 @@ impl Database {
     // What C calls, and the types it holds (docs/design/ffi.md, phase 4), are kept.
     let exported: FxHashSet<DatabaseIdx> = self.exports().iter().map(|e| e.value).collect();
     let held: FxHashSet<&str> = self.export_types().iter().map(|t| t.ty.as_str()).collect();
-    for (i, (name, stmt)) in self.stmts.iter().enumerate() {
+    for (
+      i,
+      TopLevel {
+        name,
+        stmt,
+        written,
+      },
+    ) in self.stmts.iter().enumerate()
+    {
+      let asked_for = written.is_some_and(|w| {
+        let its = self.kept.get(&self.linked[w.module].0);
+        its.is_some_and(|its| w.at.is_some_and(|at| its.contains(&at)))
+      });
       let kept = match stmt {
+        _ if asked_for => true,
         Stmt::FunctionDef { value, .. } => exported.contains(value),
         Stmt::StructDef { .. } => held.contains(name.as_str()),
         _ => false,
@@ -121,7 +140,7 @@ impl Database {
     let mut seen: FxHashSet<&str> = FxHashSet::default();
     let mut names: Vec<&str> = Vec::new();
     while let Some(i) = work.pop() {
-      self.stmt_refs(&self.stmts[i].1, &mut names);
+      self.stmt_refs(&self.stmts[i].stmt, &mut names);
       for name in names.drain(..) {
         if !is_module_item(name) || !seen.insert(name) {
           continue;
@@ -143,7 +162,7 @@ impl Database {
         // A variant's impls are its enum's, and the reverse.
         if let Some(at) = variants.get(enum_name) {
           for &v in at {
-            for &at in impls.get(self.stmts[v].0.as_str()).into_iter().flatten() {
+            for &at in impls.get(self.stmts[v].name.as_str()).into_iter().flatten() {
               if !keep[at] {
                 keep[at] = true;
                 work.push(at);

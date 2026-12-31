@@ -46,6 +46,48 @@ fn run_check(path: &Path, source: &str) -> String {
 const SHAPES: &str =
   "f square(x) = x * x\npub f ring(outer, inner) = square(outer) - square(inner)\n";
 
+/// A file is in the same project whichever way its path is written: from the project's folder, or from
+/// one in it.
+#[test]
+fn a_path_from_the_working_directory_finds_the_project() {
+  let dir = tempfile::tempdir().unwrap();
+  let files = [
+    (
+      "shapes/duckstruct.toml",
+      "name = \"shapes\"\nentrypoint = \"src/lib.ds\"\n",
+    ),
+    ("shapes/src/lib.ds", "pub f square(x: number) = x * x\n"),
+    (
+      "app/duckstruct.toml",
+      "entrypoint = \"src/main.ds\"\n[dependencies]\nshapes = { path = \"../shapes\" }\n",
+    ),
+    (
+      "app/src/main.ds",
+      "use shapes::{ square }\nprint(square(2))\n",
+    ),
+  ];
+  for (path, source) in files {
+    let path = dir.path().join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, source).unwrap();
+  }
+  for (from, path) in [
+    ("app", "src/main.ds"),
+    ("app", "./src/main.ds"),
+    ("app/src", "main.ds"),
+    ("app/src", "./main.ds"),
+    ("", "app/src/main.ds"),
+  ] {
+    let out = Command::new(env!("CARGO_BIN_EXE_ds"))
+      .args(["check", "--json", path])
+      .current_dir(dir.path().join(from))
+      .output()
+      .unwrap();
+    let out = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.trim(), "[]", "{path} from {from}");
+  }
+}
+
 #[test]
 fn a_correct_call_into_a_module_has_no_diagnostics() {
   let d = check(

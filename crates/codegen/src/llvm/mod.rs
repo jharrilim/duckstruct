@@ -11,6 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
 
+use data_structures::{FxHashMap, FxIndexSet};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use tycheck::TyCheck;
@@ -161,23 +162,26 @@ pub struct LlvmGenerator<'tycheck> {
   /// External (stdlib) function names -> param count. These get declared, not defined.
   external_functions: HashMap<String, usize>,
   /// Object layouts seen so far; `Kind::Object(i)` refers to `shapes[i]`.
-  shapes: RefCell<Vec<Shape>>,
+  shapes: RefCell<FxIndexSet<Shape>>,
   /// Function values seen so far; `Kind::Func(i)` refers to `func_shapes[i]`.
-  func_shapes: RefCell<Vec<FuncShape>>,
+  func_shapes: RefCell<FxIndexSet<FuncShape>>,
   /// Array element kinds seen so far; `Kind::Array(i)` holds `arrays[i]`, `None` for an
   /// empty array whose element kind isn't known (`[]`).
-  arrays: RefCell<Vec<Option<Kind>>>,
+  arrays: RefCell<FxIndexSet<Option<Kind>>>,
   /// The kinds of maps' keys and values seen so far; `Kind::Map(i)` holds `maps[i]`, `None`
   /// for an empty map whose kinds aren't known (`[:]`).
-  maps: RefCell<Vec<Option<(Kind, Kind)>>>,
+  maps: RefCell<FxIndexSet<Option<(Kind, Kind)>>>,
   /// Unions seen so far; `Kind::Union(i)` has the member kinds `unions[i]`.
-  unions: RefCell<Vec<Vec<Kind>>>,
+  unions: RefCell<FxIndexSet<Vec<Kind>>>,
   /// What `Kind::Union(i)` has after its tag, for those that were asked about.
   union_slots: RefCell<HashMap<usize, Vec<unions::Slot>>>,
   /// Task result kinds seen so far; `Kind::Task(i)` gives a `tasks[i]`.
-  tasks: RefCell<Vec<Kind>>,
+  tasks: RefCell<FxIndexSet<Kind>>,
   /// What channels carry, seen so far; `Kind::Channel(i)` carries `channels[i]`.
-  channels: RefCell<Vec<Option<Kind>>>,
+  channels: RefCell<FxIndexSet<Option<Kind>>>,
+  /// The kinds of struct types that were asked about, by [`kinds::instance_name`]: a program asks about the
+  /// same ones again and again, and each is worked out from all the structs in it.
+  instance_kinds: RefCell<FxHashMap<String, Kind>>,
   /// The structs `kind_from_ty` is in the middle of, to stop at one that holds itself.
   resolving: RefCell<Vec<String>>,
   /// The kinds the type parameters of the function being lowered stand for in the version
@@ -260,14 +264,15 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     Self {
       tycheck,
       external_functions: HashMap::new(),
-      shapes: RefCell::new(Vec::new()),
-      func_shapes: RefCell::new(Vec::new()),
-      arrays: RefCell::new(Vec::new()),
-      maps: RefCell::new(Vec::new()),
-      unions: RefCell::new(Vec::new()),
+      shapes: RefCell::default(),
+      func_shapes: RefCell::default(),
+      arrays: RefCell::default(),
+      maps: RefCell::default(),
+      unions: RefCell::default(),
       union_slots: RefCell::new(HashMap::new()),
-      tasks: RefCell::new(Vec::new()),
-      channels: RefCell::new(Vec::new()),
+      tasks: RefCell::default(),
+      channels: RefCell::default(),
+      instance_kinds: RefCell::default(),
       resolving: RefCell::new(Vec::new()),
       type_params: RefCell::new(HashMap::new()),
       boxing: RefCell::new(Vec::new()),
