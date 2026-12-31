@@ -101,6 +101,23 @@ the closure's over each other goes through every name both have, hundreds in a l
 Together they take 6.5% off `vector-db`'s instructions, and 3.1% off `api-server`'s. Flattening is 6.5% after. A debug build still compares each scope with
 one flattened frame by frame.
 
+### Keeping the caller's names under a closure's
+
+The above still went through every name of the closure that's called. With thousands at the top level, as `git` in `duckstruct-packages` has (58,000 lines), that was 28% of
+a check. But a closure's names come before its caller's, whatever those are. So they aren't laid over them any more: a flattened frame has the caller's under it (`Frame::under`),
+shared, and only a name that it doesn't have is looked up there. Each is there once, however deep calls are followed.
+
+What a name was before a `let` hid it was worked out when flattening, and that couldn't be kept while a function it named wasn't defined yet. It's the function that's kept now
+(`Frame::plain_later`), so it's its definition once there is one.
+
+| `ds check`, processor time and most memory | Before | After |
+|---|--:|--:|
+| `git` | 8.3 s, 1.4 GB | 6.1 s, 1.0 GB |
+| `vector-db` | 291 ms, 138 MB | 287 ms, 144 MB |
+
+With `DS_CHECK_SCOPES=1`, a debug build compares each flattened scope, and what each name in it means, with one flattened frame by frame. They're the same for 652 test programs,
+`vector-db` and `api-server`.
+
 **Not worth it: flattening only when a function is called.** Of 4,190 scopes put off, 1,846 were flattened after all, and those are the ones that take long: 0.1%.
 
 ## Another allocator

@@ -66,10 +66,115 @@ impl TyCheck {
         && self.says_all(&self.ty_db.expr(param).ty())
         && Self::is_looked_into(&self.ty_db.expr(param).ty())
     });
-    // A shape says what a value has at least, so what's given back may have more. And a function
-    // that's given back is looked into where it's called.
+    written && self.is_result_written(ret)
+  }
+
+  /// Whether the written type `ret` is all there is to know of what's given back. A shape says what a value
+  /// has at least, so that may have more. And a function that's given back is looked into where it's called.
+  fn is_result_written(&self, ret: &Ty) -> bool {
     let more = |part: &Ty| matches!(part, Ty::Object(_) | Ty::Function { .. });
-    written && self.says_all(ret) && !ret.any_part(&more)
+    self.says_all(ret) && !ret.any_part(&more)
+  }
+
+  /// What a call, with `args`, of a function further down gives (a task, for an async one), if it goes by the
+  /// types that the function `value` is written with. It isn't checked ahead then, but where it's defined: what
+  /// calls it needs it, so if it isn't sure to give that, neither is what does.
+  ///
+  /// Where checking it ahead for this call may find something wrong, it doesn't.
+  pub(super) fn gives_as_written_ahead(
+    &mut self,
+    value: &DatabaseIdx,
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Ty> {
+    let hir_db = Rc::clone(&self.hir_db);
+    let Expr::Function {
+      param_types,
+      type_params,
+      ret: Some(ret),
+      ..
+    } = hir_db.get_expr(value)
+    else {
+      return None;
+    };
+    let looks_ahead = self.looks_ahead || follows_all();
+    if !type_params.is_empty() || param_types.len() != args.len() || looks_ahead {
+      return None;
+    }
+    let is_known = |arg: &TypedDatabaseIdx| self.is_all_known(&self.ty_db.expr(arg).ty_ref());
+    if !args.is_empty() && args.iter().all(is_known) {
+      return None;
+    }
+    // (What's wrong with a type is said where it's written.)
+    let reported = self.diagnostics.bundle.items.len();
+    let mut written = |ty: &hir::ty::TypeExpr| self.resolve_type(ty, module_map);
+    let params: Option<Vec<Ty>> = (param_types.iter())
+      .map(|ty| ty.as_ref().map(&mut written))
+      .collect();
+    let gives = written(ret);
+    self.diagnostics.bundle.items.truncate(reported);
+    let params = params?;
+    let holds_function = |ty: &Ty| ty.any_part(&|part| matches!(part, Ty::Function { .. }));
+    let says_all = |ty: &Ty| self.says_all(ty) && !holds_function(ty);
+    let fit = |(param, arg): (&Ty, &TypedDatabaseIdx)| {
+      let given = self.ty_db.expr(arg).ty();
+      let is_known = !given.has_unknown() || self.tells_all(&given);
+      is_known && self.conforms(&given, param, module_map)
+    };
+    let goes = params.iter().all(says_all)
+      && self.is_result_written(&gives)
+      && params.iter().zip(args).all(fit);
+    self.went_ahead += usize::from(goes);
+    goes.then_some(gives)
+  }
+
+  /// Checks `body`, of a function that's written to give `ret`. If there's something wrong with it, and calls in
+  /// it went by the written types of functions further down, that may be why: one that never gives anything
+  /// isn't as it's written. So it's then checked again, with those checked ahead.
+  pub(super) fn infer_body_with_ahead(
+    &mut self,
+    type_params: &FxIndexMap<String, Ty>,
+    scope: &mut Scope,
+    body: &DatabaseIdx,
+    ret: Option<&hir::ty::TypeExpr>,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> (TypedDatabaseIdx, Ty) {
+    let went_ahead = self.went_ahead;
+    let reported = self.diagnostics.bundle.items.len();
+    let errors = self.diagnostics.errors_found;
+    let (shadows, logged) = (self.local_shadows, self.ahead_log.len());
+    let checked = self.infer_body_with(type_params, scope, body, module_map);
+    if self.went_ahead == went_ahead {
+      return checked;
+    }
+    // (Those that were said: some checks are only to see.)
+    let said = &self.diagnostics.bundle.items[reported..];
+    let is_wrong = said.iter().any(|d| d.is_error()) || {
+      let reported = self.diagnostics.bundle.items.len();
+      let before = self.diagnostics.errors_found;
+      let written = ret.map(|ret| self.resolve_type(ret, module_map));
+      self.diagnostics.bundle.items.truncate(reported);
+      self.diagnostics.errors_found = before;
+      let is_async = self.ty_db.contains_await(&checked.0);
+      written.is_some_and(|written| {
+        let written = match written {
+          Ty::Task(value) if is_async => *value,
+          written => written,
+        };
+        !Self::mentions_param(&written) && !self.conforms(&checked.1, &written, module_map)
+      })
+    };
+    if !is_wrong {
+      return checked;
+    }
+    self.diagnostics.bundle.items.truncate(reported);
+    self.diagnostics.errors_found = errors;
+    self.local_shadows = shadows;
+    self.forget_ahead_since(logged);
+    let looks_ahead = std::mem::replace(&mut self.looks_ahead, true);
+    let checked = self.infer_body_with(type_params, scope, body, module_map);
+    self.looks_ahead = looks_ahead;
+    checked
   }
 
   /// Whether `given_do` looks into each function that a parameter of the type `ty` is given. It does into one
@@ -270,7 +375,7 @@ impl TyCheck {
           }
           Standing::TooEarly => return false,
         };
-        if self.unsure.contains(&def) {
+        if self.unsure.contains(&def) || self.isnt_as_written(&def) {
           return false;
         }
         if self.needs.contains_key(&def) && !looked_at.contains(&def) {
@@ -287,6 +392,20 @@ impl TyCheck {
       self.note_needed(need);
     }
     true
+  }
+
+  /// Whether calls of the function `def` from above it may have gone by its written types, and it isn't sure
+  /// to give what's written.
+  fn isnt_as_written(&self, def: &TypedDatabaseIdx) -> bool {
+    let TypedExpr::FunctionDef(FunctionDef { params, ty, .. }) = self.ty_db.expr(def) else {
+      return false;
+    };
+    let never = |ty: &Ty| matches!(ty, Ty::Never);
+    let never_gives = matches!(ty, Ty::Function { ret: Some(ret), .. } if ret.any_part(&never));
+    let declared = self.declared_ret_types.get(def);
+    !self.written_results.contains_key(def)
+      && !never_gives
+      && declared.is_some_and(|ret| self.is_all_written(params, ret))
   }
 
   /// Starts noting what's found of a function while its body is checked, until [`TyCheck::end_checking`].
