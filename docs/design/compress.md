@@ -106,6 +106,10 @@ f main(): Result<number, CompressError> {
      set only when a `ds_compress_*` function is called, and `compress.c` and zlib are
      linked only then (a program using `compress` without one failed to link before).
 
+10. **What zlib works with is kept** from one decompression to the next, for each thread (`inflating` in
+    `compress.c`), and freed when the thread ends. Making it takes 0.2 µs, which matters only to many small
+    streams, as a git pack's: 50 bytes take 0.36 µs rather than 0.6.
+
 ## Steps
 
 1. Done: DEFLATE, zlib and gzip, CRC-32 and Adler-32 (`tests/programs/compress_formats.ds`,
