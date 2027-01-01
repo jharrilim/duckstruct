@@ -71,6 +71,9 @@ f main(): Result<number, CompressError> {
    streams (a git pack's objects are zlib streams back to back). It starts at `limit` if that's
    under a MiB, or 4 KiB with none. A small stream takes 1.3 µs in the middle of 70 MB, all of it
    zlib's own: keeping a `z_stream` for the next one saved 0.1 µs, so each has a new one.
+   **`start_of`** gives only the first bytes of a stream, and stops there. What a git commit leads to is in its first lines,
+   and unpacking no more than those took 40% less time on the commits of QEMU's repository, of 1 KB on average. The price is
+   that what comes after isn't checked, so it's a function of its own rather than a way to call `decompress`.
 8. **Zip is written in Duckstruct**, over `Deflate` and `crc32`: the format is headers to
    read and write, which `read_u16_le` and `to_le_bytes` do, and the compressing is zlib's.
    - **Reading:** `Zip::open` finds the end of central directory record (scanning back over

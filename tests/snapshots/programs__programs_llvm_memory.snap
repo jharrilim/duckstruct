@@ -64,7 +64,7 @@ clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=35 bytes=1708
 closures: live=0 allocations=0 bytes=0
 complex: live=0 allocations=388 bytes=17833
-compress_at: live=0 allocations=2055 bytes=1120203
+compress_at: live=0 allocations=5614 bytes=25402071
 compress_formats: live=0 allocations=1421 bytes=1449377
 compress_reused: live=0 allocations=40461 bytes=7011106
 compress_tar: live=0 allocations=92095 bytes=5137296
@@ -120,10 +120,10 @@ field_named_as_method: live=0 allocations=10 bytes=323
 field_named_proto: live=0 allocations=15 bytes=977
 fields_of_unions: live=0 allocations=9 bytes=744
 fields_on_one_side: live=0 allocations=249 bytes=9007
-file_entries: live=0 allocations=24057 bytes=1784340
+file_entries: live=0 allocations=24027 bytes=1783410
 file_errors: live=0 allocations=287 bytes=12207
 file_open: live=0 allocations=554 bytes=22819
-file_pipes: live=0 allocations=244 bytes=18675
+file_pipes: live=0 allocations=244 bytes=18659
 file_system: live=0 allocations=1307 bytes=55179
 filled_inner_array: live=0 allocations=31 bytes=1352
 flags_optional: live=0 allocations=494 bytes=32872

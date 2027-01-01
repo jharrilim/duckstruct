@@ -39,6 +39,14 @@ f __decoded_at(name: string, data: bytes, at: i64, format: i32, limit: i64): Res
   else { Result::Err(__compress_error(name)) }
 }
 
+// The first `count` bytes of the stream in `format` that starts at `at` in `data`. (`format` and 4 says that.)
+f __start_of(name: string, data: bytes, count: i64, at: i64, format: i32): Result<bytes, CompressError> = {
+  if at < 0 { __stop("compress::" + name + "::start_of takes a position from 0, not " + at) }
+  if count < 0 { __stop("compress::" + name + "::start_of takes a count from 0, not " + count) }
+  let out = __compress_inflate_at(data, at, format + 4, count)
+  if __compress_used() >= 0 { Result::Ok(out) } else { Result::Err(__compress_error(name)) }
+}
+
 // Raw DEFLATE (RFC 1951), with no header or check of its own: what zip files and some
 // other formats hold, inside their own framing.
 pub struct Deflate {}
@@ -55,6 +63,11 @@ impl Deflate {
   // below 0.
   f decompress_at(data: bytes, at: i64 = 0, limit: i64 = -1): Result<Decompressed, CompressError> =
     __decoded_at("Deflate", data, at, 0, limit)
+
+  // The first `count` bytes of the stream that starts at `at` in `data`, or all it has if that's fewer: quicker than
+  // all of it, when that's enough. What comes after those isn't looked at, so nothing is said if it's damaged.
+  f start_of(data: bytes, count: i64, at: i64 = 0): Result<bytes, CompressError> =
+    __start_of("Deflate", data, count, at, 0)
 }
 
 // The zlib format (RFC 1950): DEFLATE with a 2-byte header and an Adler-32 check, as PNG
@@ -74,6 +87,11 @@ impl Zlib {
   // below 0.
   f decompress_at(data: bytes, at: i64 = 0, limit: i64 = -1): Result<Decompressed, CompressError> =
     __decoded_at("Zlib", data, at, 1, limit)
+
+  // The first `count` bytes of the stream that starts at `at` in `data`, or all it has if that's fewer: quicker than
+  // all of it, when that's enough. What comes after those isn't looked at, so nothing is said if it's damaged.
+  f start_of(data: bytes, count: i64, at: i64 = 0): Result<bytes, CompressError> =
+    __start_of("Zlib", data, count, at, 1)
 }
 
 // The gzip format (RFC 1952): DEFLATE with a 10-byte header and a CRC-32 check, as `.gz`
@@ -94,6 +112,11 @@ impl Gzip {
   // below 0.
   f decompress_at(data: bytes, at: i64 = 0, limit: i64 = -1): Result<Decompressed, CompressError> =
     __decoded_at("Gzip", data, at, 2, limit)
+
+  // The first `count` bytes of the stream that starts at `at` in `data`, or all it has if that's fewer: quicker than
+  // all of it, when that's enough. What comes after those isn't looked at, so nothing is said if it's damaged.
+  f start_of(data: bytes, count: i64, at: i64 = 0): Result<bytes, CompressError> =
+    __start_of("Gzip", data, count, at, 2)
 }
 
 // The CRC-32 of `data`, as gzip, zip and PNG check theirs: from 0 to 2^32 - 1.

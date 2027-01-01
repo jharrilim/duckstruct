@@ -148,6 +148,9 @@ void *ds_compress_deflate(const char *data, double level, double format) {
   return block;
 }
 
+/* `format` and this: only the first `limit` bytes (`start_of` in the module's code). */
+enum { ONLY_START = 4 };
+
 static void *failing(buffer *out, const char *why) {
   snprintf(failed, sizeof failed, "%s", why);
   used = CORRUPT;
@@ -216,12 +219,45 @@ void *ds_compress_inflate(const char *data, double format, double limit) {
                 length < 1024 ? 4096 : length * 4, 0);
 }
 
+/* The first `count` bytes of the one stream at `in`, or all of it if it has fewer. Once there are that many, nothing after
+ * them is looked at: not whether it's damaged, nor the check at its end. */
+static void *unpack_start(const unsigned char *in, int64_t length, double format, int64_t count) {
+  int64_t at = 0;
+  z_stream *s = inflating(format);
+  failed[0] = 0;
+  used = 0;
+  if (count <= 0) return ds_compress_block("", 0);
+  buffer out = start(s, count < 1048576 ? count : 1048576);
+  for (;;) {
+    feed(s, in, length, &at);
+    int rc = inflate(s, Z_NO_FLUSH);
+    int64_t written = (int64_t)(s->next_out - out.data);
+    if (written >= count) {
+      s->next_out = out.data + count;
+      break;
+    }
+    if (rc == Z_STREAM_END) break;
+    if (rc == Z_NEED_DICT) return failing(&out, "the data needs a preset dictionary");
+    if (rc == Z_DATA_ERROR) return failing(&out, s->msg ? s->msg : "the data is corrupt");
+    if (rc == Z_MEM_ERROR) must(NULL);
+    if (s->avail_in == 0 && at == length && s->avail_out > 0) {
+      void *none = failing(&out, "the data ends before the compressed stream does");
+      used = CUT_SHORT;
+      return none;
+    }
+    room(&out, s);
+  }
+  return give(&out, s);
+}
+
 /* The stream that starts at `from` in `data`, whatever comes after it. How much does says
  * nothing of how large the stream is, so the room made for it goes by `limit`, which may say
  * exactly, but no more than a MiB of it at first: it may be read from a damaged file. */
 void *ds_compress_inflate_at(const char *data, double from, double format, double limit) {
   int64_t length = length_of(data);
   int64_t at = from < (double)length ? (int64_t)from : length;
+  if (format >= ONLY_START)
+    return unpack_start((const unsigned char *)data + at, length - at, format - ONLY_START, (int64_t)limit);
   int64_t first = limit < 0 ? 4096 : limit < 1048576 ? (int64_t)limit + 1 : 1048576;
   return unpack((const unsigned char *)data + at, length - at, format, limit, first, 1);
 }

@@ -226,10 +226,34 @@ static void link_to(record *r, record *starter) {
   starter->last = r;
 }
 
+/* Records of tasks that have ended, for the next ones: most tasks end right away, and there can be dozens for each
+ * thing a program does. No more are kept than this, as there may have been a great many at once. With a sanitizer it's none,
+ * so that it sees one that's used too late. */
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+enum { MOST_SPARE = 0 };
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+enum { MOST_SPARE = 0 };
+#else
+enum { MOST_SPARE = 1024 };
+#endif
+#else
+enum { MOST_SPARE = 1024 };
+#endif
+static PER_LOOP record *spare;
+static PER_LOOP int spares;
+
 /* A task has been made, by the one that's running. */
 void ds_task_started(void *t) {
-  record *r = calloc(1, sizeof *r);
-  if (!r) abort();
+  record *r = spare;
+  if (r) {
+    spare = r->next;
+    spares--;
+    *r = (record){0};
+  } else {
+    r = calloc(1, sizeof *r);
+    if (!r) abort();
+  }
   r->task = t;
   link_to(r, current);
   *record_of(t) = r;
@@ -328,7 +352,13 @@ void ds_task_ended(void *t) {
   unlink_from_starter(r);
   if (current == r) current = NULL;
   *record_of(t) = NULL;
-  free(r);
+  if (spares >= MOST_SPARE) {
+    free(r);
+    return;
+  }
+  r->next = spare;
+  spare = r;
+  spares++;
 }
 
 /* The running code, with `handle`, is about to wait for `t`, which hasn't ended. */

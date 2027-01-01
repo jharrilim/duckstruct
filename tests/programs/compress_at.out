@@ -26,3 +26,21 @@ goose goose goose goose goose
 Zlib: the data ends before the compressed stream does true
 Zlib: 1 bytes come after the end of the compressed data false
 Zlib: incorrect data check false
+-- only the start
+ok, 0: 
+ok, 1: g
+ok, 5: goose
+ok, 28: goose goose 
+ok, 29: goose goose 
+ok, 29: goose goose 
+ok, 29: goose goose 
+ok, 11: goose goose
+ok, 3: one
+true
+true
+true
+ok, 28: goose goose 
+error: Zlib: incorrect data check (truncated: false)
+error: Zlib: the data ends before the compressed stream does (truncated: true)
+error: Zlib: invalid block type (truncated: false)
+ok, 60: 0,919,838,75
