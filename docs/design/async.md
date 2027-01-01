@@ -157,7 +157,7 @@ and `await`'s result is read out of the task, so it's `dup`ed like a field.
   registers the coroutine on `t`, or queues it at once if `t` is done, and suspends. Once
   resumed it reads `t`'s result. This also makes output order match JavaScript.
 - **Finishing**: the body's value is stored in the task, which is marked done, its
-  waiters are queued, and the coroutine releases its reference and frees its frame.
+  waiters are queued in the order they came, and the coroutine releases its reference and frees its frame.
 - **Ending with itself**: `keep(asks, next).await`, last of all in `keep`, goes back to the
   function's start with those arguments (`loop_awaits` in `mir/recursion.rs`), in any build. As a
   call it left a task and its frame waiting in every round, so one that answers a channel for as
