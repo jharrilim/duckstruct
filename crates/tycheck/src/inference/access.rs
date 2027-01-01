@@ -851,6 +851,22 @@ impl TyCheck {
     if self.ty_db.expr(&typed_object).ty_ref().is_host() {
       return self.host_access(typed_object, field, span, module_map);
     }
+    let ty = self.ty_db.expr(&typed_object).ty();
+    if !self.called_access && self.is_method_only(&ty, field, module_map) {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::uncalled_method",
+          format!("`{}` is a method of `{}`, and not a field", shown_method(field), ty.written()),
+          span,
+        )
+        .with_primary_label("this doesn't call it".to_string())
+        .with_help(format!(
+          "call it, as in `{}.{field}()`, or to pass it on, write a function that does: `f(x) = x.{field}()`",
+          object_name.as_deref().filter(|n| *n != "<anonymous>").unwrap_or("x"),
+        )),
+      );
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
     if let Ty::Instance(name, _, _) = &*self.ty_db.expr(&typed_object).ty_ref() {
       if let Some(module) = self.opaque_elsewhere(name) {
         // A trait method on it (`c.read()`) is the module's to give, so it's fine.
@@ -1270,6 +1286,33 @@ impl TyCheck {
       field: field.to_string(),
       ty: field_ty,
     })
+  }
+
+  /// Whether `ty` has a method `field` and no field, so that there's nothing to read: a method is only there to be called.
+  /// (Of a union, whether one of its types is so.)
+  fn is_method_only(&self, ty: &Ty, field: &str, module_map: Option<&ModuleMap<'_>>) -> bool {
+    match ty {
+      Ty::Instance(name, args, known) => {
+        self.struct_has_trait_method(name, field)
+          && !known.as_ref().is_some_and(|k| k.contains_key(field))
+          && self.instance_field(name, args, field, module_map).is_none()
+      }
+      Ty::Trait(name) => (self.trait_requirements.get(name.as_str()))
+        .is_some_and(|methods| methods.contains_key(field)),
+      Ty::Number(..)
+      | Ty::String(_)
+      | Ty::Bytes(_)
+      | Ty::Boolean(_)
+      | Ty::Array(_)
+      | Ty::Map(..)
+      | Ty::Channel(_) => {
+        let key = Self::receiver_type_key(ty).unwrap_or_default();
+        self.lookup_primitive_descriptor(ty, field).is_some()
+          || self.struct_has_trait_method(&key, field)
+      }
+      Ty::Union(members) => (members.iter()).any(|m| self.is_method_only(m, field, module_map)),
+      _ => false,
+    }
   }
 
   /// Whether `member`, one of a union's types, is known to have no field or method

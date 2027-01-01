@@ -86,6 +86,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::no_value` | Using the result of `print` (and the like) as a value: an argument, a `let` value, a literal's contents, a `match` subject, an operand. |
 | `type::unknown_field` | Reading a field the value doesn't have: a struct, an object literal, a number, string or boolean (which have only trait methods). |
 | `type::unknown_method` | Calling a method the value doesn't have. |
+| `type::uncalled_method` | Reading a method as if it were a field (`duck.age` for `duck.age()`), or taking it out with a pattern. It was only found by the LLVM backend, and gave `undefined` in JavaScript. |
 | `type::missing_field` | `Struct { ... }` without one of its fields. |
 | `type::duplicate_field` | A struct declaring a field twice. |
 | `type::duplicate_type` | A struct, enum or trait with the name of another in the same block (or at the top level), or a top-level one with the name of a `let` or function before it. |

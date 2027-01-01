@@ -1005,6 +1005,26 @@ const MISTAKES: &[(&str, &str)] = &[
     "a declared result that a call doesn't give",
     "f go(p): { x: number } = { ...p, y: 1 }\nlet q = go({ x: \"s\" })",
   ),
+  (
+    "method read as a field",
+    "struct Duck { name: string }\nimpl Duck { f age(self): i32 = 3 }\nlet duck = Duck { name: \"Daisy\" }\nprint(duck.age)",
+  ),
+  (
+    "method taken out as a field",
+    "struct Duck { name: string }\nimpl Duck { f age(self): i32 = 3 }\nlet { name, age } = Duck { name: \"Daisy\" }\nprint(age)",
+  ),
+  (
+    "trait's method read as a field",
+    "trait Loud { f shout(self): string }\nf told(one: Loud) = one.shout\nprint(1)",
+  ),
+  (
+    "built-in method read as a field",
+    "print(\"quack\".length)",
+  ),
+  (
+    "method read as a field in a match",
+    "struct Duck { name: string }\nimpl Duck { f age(self): i32 = 3 }\nf of(duck: Option<Duck>) = match duck { Option::Some(one) => one.age, Option::None => 0 }\nprint(1)",
+  ),
 ];
 
 fn render(code: &str) -> String {
