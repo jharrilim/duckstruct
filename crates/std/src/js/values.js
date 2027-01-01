@@ -176,6 +176,21 @@ Duckstruct.Lib.Values =
       });
     }
 
+    // Waits for each task in `v`, an array or an object, one after another, and gives their values in the same shape.
+    // `task` is the one that waits, in a program that can cancel it. (For `yield*`: see `task`.)
+    function* waitEach(v, task) {
+      var tasks = Duckstruct.Lib.Tasks;
+      var out = Array.isArray(v) ? [] : {};
+      for (var key of Object.keys(v)) {
+        var part = v[key];
+        if (part instanceof Promise) {
+          part = task ? tasks.on(task, yield tasks.wait(task, part)) : yield part;
+        }
+        out[key] = part;
+      }
+      return out;
+    }
+
     // In a blocking version (for `sync`): a task of `v` that's done, which `finished` can read.
     var DONE = Symbol("done");
     function done(v) {
@@ -774,7 +789,36 @@ Duckstruct.Lib.Values =
       return isObject(v) ? text(v) : v;
     }
 
+    // The promise of what the generator function `body` returns, going on with what each promise it gives
+    // does: an async function whose `await`s can be in functions inside it, through `yield*`.
+    // It takes the turns that `await` does.
+    function task(body) {
+      return new Promise(function (done, fail) {
+        var steps = body();
+        function go(how, value) {
+          var step;
+          try {
+            step = steps[how](value);
+          } catch (e) {
+            fail(e);
+            return;
+          }
+          if (step.done) done(step.value);
+          else Promise.resolve(step.value).then(next, thrown);
+        }
+        function next(value) {
+          go("next", value);
+        }
+        function thrown(e) {
+          go("throw", e);
+        }
+        next();
+      });
+    }
+
     return {
+      task: task,
+      waitEach: waitEach,
       equals: equals,
       add: add,
       tuple: tuple,

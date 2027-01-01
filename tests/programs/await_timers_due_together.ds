@@ -1,0 +1,14 @@
+// Of timers that are due together, all that the first one's code does at once comes before the second's, as in JavaScript.
+use time
+f given(n: i32): Task<i32> = if n < 0 { time::sleep(1).await
+ 0 } else { n }
+f late(name: string): Task<i32> {
+  time::sleep(1).await
+  print("${name} woke")
+  let a = given(1).await
+  print("${name} on ${a}")
+  let b = if a > 0 { given(a + 1).await } else { 0 }
+  print("${name} on ${b}")
+  b
+}
+print([late("a"), late("b"), late("c")].await)
