@@ -155,7 +155,7 @@ let encoder = TextEncoder::new()
 let bytes = encoder.encode("é")
 print((
   encoder.encoding,
-  bytes.length,
+  bytes.length(),
   TextDecoder::new().decode(bytes),
   TextDecoder::new("utf-16le", { fatal: true, ignore_bom: true }).encoding,
 ))

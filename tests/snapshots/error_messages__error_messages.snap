@@ -3590,3 +3590,63 @@ error[type::mismatch]: `go` returns the wrong type here
   |         ^^^^^^^^^^^^^^ expected `{ x: number }`, found `{ x: string, y: number }`
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== method read as a field
+error[type::uncalled_method]: `age` is a method of `Duck`, and not a field
+ --> main.ds:4:7
+  |
+4 | print(duck.age)
+  |       ^^^^^^^^ this doesn't call it
+  |
+  = help: call it, as in `duck.age()`, or to pass it on, write a function that does: `f(x) = x.age()`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== method taken out as a field
+error[type::uncalled_method]: `age` is a method of `Duck`, and not a field
+ --> main.ds:3:1
+  |
+3 | let { name, age } = Duck { name: "Daisy" }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this doesn't call it
+  |
+  = help: call it, as in `x.age()`, or to pass it on, write a function that does: `f(x) = x.age()`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== trait's method read as a field
+error[type::uncalled_method]: `shout` is a method of `Loud`, and not a field
+ --> main.ds:2:21
+  |
+2 | f told(one: Loud) = one.shout
+  |                     ^^^^^^^^^ this doesn't call it
+  |
+  = help: call it, as in `one.shout()`, or to pass it on, write a function that does: `f(x) = x.shout()`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== built-in method read as a field
+error[type::uncalled_method]: `length` is a method of `string`, and not a field
+ --> main.ds:1:7
+  |
+1 | print("quack".length)
+  |       ^^^^^^^^^^^^^^ this doesn't call it
+  |
+  = help: call it, as in `x.length()`, or to pass it on, write a function that does: `f(x) = x.length()`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== method read as a field in a match
+error[type::uncalled_method]: `age` is a method of `Duck`, and not a field
+ --> main.ds:3:62
+  |
+3 | f of(duck: Option<Duck>) = match duck { Option::Some(one) => one.age, Option::None => 0 }
+  |                                                              ^^^^^^^ this doesn't call it
+  |
+  = help: call it, as in `one.age()`, or to pass it on, write a function that does: `f(x) = x.age()`
+
+error: could not compile `main.ds` due to 1 error
