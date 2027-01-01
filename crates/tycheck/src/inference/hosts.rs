@@ -971,7 +971,7 @@ impl TyCheck {
     for (i, ty) in types.takes.iter().enumerate() {
       self.check_option_handlers(scope, (args[i], i), ty, ast, module_map);
     }
-    if !self.check_positional_args(&name, &checked, &args, ast, module_map) {
+    if !self.check_positional_args(scope, &name, &checked, &args, ast, module_map) {
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let ty = match &types.gives {

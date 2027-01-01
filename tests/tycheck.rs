@@ -2313,6 +2313,69 @@ mod written_results {
     );
   }
 
+  /// One that's kept in a struct, or given in one, is checked for what its place says it's called with: a
+  /// call of it from there goes by that.
+  #[test]
+  fn whats_wrong_in_a_stored_function_is_found() {
+    let kept = "struct Kept { by: f(i32): i32 }\nf over(n: i32, k: Kept): i32 = k.by(n)";
+    let may = "f over(n: i32, by: Option<f(i32): i32>): i32 = match by {\n\
+               Option::Some(one) => one(n), Option::None => n }";
+    for (body, says) in [
+      ("{ let y = x * 2.5\n 1 }", "don't mix"),
+      ("x / 0", "divides an integer by zero"),
+      ("\"a\"", ""),
+    ] {
+      for (over, call) in [
+        (kept, format!("over(n, Kept {{ by: f(x) = {body} }})")),
+        (may, format!("over(n, Option::Some(f(x) = {body}))")),
+      ] {
+        let errs = errors(&format!("{over}\nf go(n: i32) = {call}"));
+        assert_eq!(errs.len(), 1, "{}: {:?}", call, errs);
+        assert!(errs[0].contains(says), "{}: {:?}", call, errs);
+      }
+    }
+    for (over, call) in [
+      (kept, "over(n, Kept { by: f(x) = x + 1 })"),
+      (may, "over(n, Option::Some(f(x) = x + 1))"),
+      (may, "over(n, Option::None)"),
+    ] {
+      let errs = errors(&format!("{over}\nf go(n: i32) = {call}"));
+      assert_eq!(errs, [""; 0], "{}", call);
+    }
+    // Wherever its type is written.
+    let wrong = "f(x) { let y = x * 2.5\n 1 }";
+    for code in [
+      format!("let fs: [f(i32): i32] = [f(x) = x, {wrong}]"),
+      format!("let by: Map<string, f(i32): i32> = [\"a\": {wrong}]"),
+      format!("let by: (i32, f(i32): i32) = (1, {wrong})"),
+      format!("let by: Option<f(i32): i32> = Option::Some({wrong})"),
+      format!("f made(): {{ by: f(i32): i32 }} = {{ by: {wrong} }}"),
+      format!("f made(): Option<f(i32): i32> = Option::Some({wrong})"),
+      format!("struct Kept {{ by: f(i32): i32 = {wrong} }}"),
+      format!("struct Kept {{ by: Option<f(i32): i32> }}\nlet k = Kept {{ by: Option::Some({wrong}) }}"),
+      format!("struct Box<T> {{ it: T }}\nf open(b: Box<f(i32): i32>, n: i32): i32 {{ let by = b.it\n by(n) }}\n\
+               f go(n: i32) {{ let b = Box {{ it: {wrong} }}\n open(b, n) }}"),
+      format!("enum Op {{ One {{ by: f(i32): i32 }}, Two }}\nlet o = Op::One {{ by: {wrong} }}"),
+      format!("{kept}\nf go(n: i32) = over(n, Kept {{ by: if n > 2 {{ {wrong} }} else {{ f(x) = x }} }})"),
+      // One that's known to be called needs no type for that.
+      format!("f go(n: i32) {{ let fs = [{wrong}, f(x) = x]\n fs[0](n) }}"),
+    ] {
+      let errs = errors(&code);
+      assert_eq!(errs.len(), 1, "{}: {:?}", code, errs);
+      assert!(errs[0].contains("don't mix"), "{}: {:?}", code, errs);
+    }
+    // It has to give what's written for what it's given, and not only for something.
+    let gives = "struct Kept { by: f(i32): string }\nlet k = Kept { by: f(x) = x }";
+    assert_eq!(errors(gives), ["field `by` of `Kept` has the wrong type"]);
+    // Where it may be another that's called, that may be why.
+    let either = "f go(n: i32) { let fs = [f(x) = x + 1, f(s) = s.length()]\n fs[n](n) }";
+    assert_eq!(errors(either), [""; 0]);
+    // It may use what has a value by the time it's called.
+    let later = "f start(n: i32): i32 = start(n)\nlet k = Kept { by: f(x) = below(x) }\n\
+                 let by = start(2)\nf below(n: i32): i32 = n + by\nlet run = over(start(1), k)";
+    assert_eq!(errors(&format!("{kept}\n{later}")), [""; 0]);
+  }
+
   /// Nor is one with anything in it that isn't known: what's wrong with that may be found by a call.
   #[test]
   fn nothing_in_the_definition_is_unknown() {

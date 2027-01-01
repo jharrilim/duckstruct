@@ -31,6 +31,7 @@ mod patterns;
 mod primitives;
 mod ranges;
 mod repeats;
+mod stored;
 mod suspects;
 mod tasks;
 mod traits;
@@ -1274,10 +1275,9 @@ impl TyCheck {
             let actual = self.ty_db.expr(&value).ty();
             // (`let user: User = u`, of a parameter only known by what's read of it.)
             let unknown = matches!(actual, Ty::Generic) || self.may_be_given(&value, &declared);
-            if !unknown
-              && !self.conforms(&actual, &declared, module_map)
-              && !matches!(actual, Ty::Error)
-            {
+            let fits = self.conforms(&actual, &declared, module_map)
+              && self.stored_functions_do(scope, value, &declared, module_map);
+            if !unknown && !fits && !matches!(actual, Ty::Error) {
               // A destructuring `let` is lowered through a hidden variable.
               let (what, title) = if name.starts_with("__ds_destructure") {
                 (
@@ -2833,7 +2833,11 @@ impl TyCheck {
     let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
     let ret = match self.result_through(scope, value_idx, &arg_tys, module_map) {
       Some(ty) if !matches!(ty, Ty::Error) => Some(Box::new(ty)),
-      _ => ret,
+      Some(_) => {
+        self.report_called(scope, value_idx, &arg_tys, module_map);
+        ret
+      }
+      None => ret,
     };
     let call = self.opaque_call(callee, args);
     if let (Some(ret), TypedExpr::FunctionCall { ty, .. }) = (ret, self.ty_db.expr_mut(&call)) {
@@ -3427,7 +3431,7 @@ impl TyCheck {
           self.push_arity(&format!("`{}`", name), params.len(), args.len(), ast.span());
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        if !self.check_positional_args(&name, &params, args, ast, module_map) {
+        if !self.check_positional_args(scope, &name, &params, args, ast, module_map) {
           return self.ty_db.alloc(TypedExpr::Error);
         }
         let call = self.opaque_call(lhs, args);
@@ -3735,6 +3739,22 @@ impl TyCheck {
           // Most arguments fit: how messages name things is only worked out for the rest.
           let has_trait = Self::mentions_trait_anywhere(&required);
           if Ty::assignable_from(&actual, &required) && !has_trait {
+            // (What's given a function itself is followed below, or has looked into it.)
+            let is_function = matches!(required, Ty::Function { .. });
+            if !is_function && !self.stored_functions_do(scope, *arg_idx, &required, module_map) {
+              misfit = true;
+              self.diagnostics.push(
+                Diagnostic::error(
+                  "type::argument",
+                  format!(
+                    "a function in this doesn't fit the `{}` parameter",
+                    param_name
+                  ),
+                  arg_ast.span(),
+                )
+                .with_primary_label(format!("expected `{}`", required.written())),
+              );
+            }
             continue;
           }
           // A parameter whose type is still being learned (`self` in an impl's method, after
