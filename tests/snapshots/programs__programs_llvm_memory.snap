@@ -64,7 +64,7 @@ clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=35 bytes=1708
 closures: live=0 allocations=0 bytes=0
 complex: live=0 allocations=388 bytes=17833
-compress_at: live=0 allocations=2055 bytes=1120203
+compress_at: live=0 allocations=5614 bytes=25402071
 compress_formats: live=0 allocations=1421 bytes=1449377
 compress_reused: live=0 allocations=40461 bytes=7011106
 compress_tar: live=0 allocations=92095 bytes=5137296

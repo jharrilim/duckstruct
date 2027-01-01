@@ -73,3 +73,29 @@ for data in [zl, zl.slice(0, 9), zl + b"!", broken] {
     Result::Err(error) => print("${error.message()} ${error.truncated}"),
   }
 }
+
+print("-- only the start")
+f started(r: Result<bytes, CompressError>): string = match r {
+  Result::Ok(data) => "ok, ${data.length()}: ${data.slice(0, 12).to_text_lossy()}",
+  Result::Err(error) => "error: ${error.message()} (truncated: ${error.truncated})",
+}
+for n in [0i64, 1i64, 5i64, 28i64, 29i64, 30i64, 5000i64] { print(started(Zlib::start_of(zl, n))) }
+print(started(Zlib::start_of(b"abc" + zl + zl, 11, at = 3)))
+print(started(Gzip::start_of(Gzip::compress(b"one") + Gzip::compress(b"two"), 9)))
+// The same as all of it, cut there.
+let mixed = (for i in 0..3000 { "${i * 7919 % 1000}," }).join("") + long
+for level in [0, 1, 9] {
+  let whole = mixed.to_bytes()
+  let (z, d, g) = (Zlib::compress(whole, level), Deflate::compress(whole, level), Gzip::compress(whole, level))
+  print((for k in 0..40 { (k * k * 97) as i64 }).all(f(n) = {
+    let right = Result::Ok(whole.slice(0, n as i32))
+    Zlib::start_of(z, n) == right && Deflate::start_of(d, n) == right && Gzip::start_of(g, n) == right
+  }))
+}
+// What comes after isn't looked at; what's needed is.
+print(started(Zlib::start_of(broken, 28)))
+print(started(Zlib::start_of(broken, 30)))
+print(started(Zlib::start_of(zl.slice(0, 6), 25)))
+print(started(Zlib::start_of(b"x\x9c\x07" + zl, 5)))
+let packed = Deflate::compress(mixed.to_bytes())
+print(started(Deflate::start_of(packed.slice(0, 200) + b"\xff\xff\xff\xff", 60)))

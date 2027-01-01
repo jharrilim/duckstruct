@@ -697,6 +697,12 @@ Duckstruct.Lib.Compress =
       return entry >> 4;
     };
     I.room = function (n) {
+      // (`unpack` sees that there's enough.)
+      if (this.part) {
+        if (this.out.length >= this.limit) throw new Failure("");
+        this.out.need(n);
+        return;
+      }
       if (this.limit >= 0 && this.out.length + n > this.limit) throw new Failure("it decompresses to more than " + this.limit + " bytes");
       this.out.need(n);
     };
@@ -893,24 +899,43 @@ Duckstruct.Lib.Compress =
     // The stream that starts at `at` in `data`, whatever comes after it.
     function inflateAt(data, at, format, limit) {
       limit = Number(limit);
-      return unpack(data.subarray(Number(at)), limit, limit < 0 ? 4096 : 1048576, function (from) {
-        from.one(format);
-      });
+      // (Then it's only the first `limit` bytes: `start_of` in the module's code.)
+      var part = format >= 4;
+      return unpack(
+        data.subarray(Number(at)),
+        limit,
+        limit < 0 ? 4096 : 1048576,
+        function (from) {
+          from.one(part ? format - 4 : format);
+        },
+        part,
+      );
     }
-    function unpack(data, limit, room, read) {
+    function unpack(data, limit, room, read, part) {
       failed = "";
       if (limit >= 0 && room > limit + 1) room = limit + 1;
       var out = new Out(room);
       var from = new Inflater(data, out, limit);
+      from.part = part;
+      if (part && limit === 0) {
+        used = 0;
+        return new Uint8Array(0);
+      }
       try {
         read(from);
       } catch (e) {
         if (!(e instanceof Failure)) throw e;
+        if (part && out.length >= limit) {
+          used = 0;
+          out.length = limit;
+          return out.done();
+        }
         failed = e.why;
         used = e.why === CUT ? -2 : -1;
         return new Uint8Array(0);
       }
       used = from.at;
+      if (part && out.length > limit) out.length = limit;
       return out.done();
     }
 
