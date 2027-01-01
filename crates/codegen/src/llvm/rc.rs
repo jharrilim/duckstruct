@@ -306,7 +306,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// Frees the block whose payload is `p`.
-  fn free(&self, b: &Builder<'ctx>, p: PointerValue<'ctx>) -> Result<(), String> {
+  pub(super) fn free(&self, b: &Builder<'ctx>, p: PointerValue<'ctx>) -> Result<(), String> {
     let block = self.header_ptr(b, p, 0)?;
     let free = self
       .module

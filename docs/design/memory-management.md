@@ -270,6 +270,16 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    (`take_fields`, in `fields.rs`). It's only done just before: an update in between would find a field held
    once while the object still has it, and change it for both.
 
+   **What a `match` takes apart.** `match place_of(id).await { Result::Ok(Option::Some(place)) => place, … }` goes
+   through a task, a `Result` and an `Option`. At each, all that `place` holds was counted up, as it was to be
+   kept, and then down again, as what it was in was dropped. But dropping a variant is dropping what it holds, so that `dup` and
+   that `drop` are both left out (`take_whole`, in `fields.rs`). A task can be held by others. So its `drop` becomes a
+   `take_result`, which asks: if it's only held here, just its block is freed, and otherwise the result is counted as before.
+
+   For a struct with four counted fields, in a `Place` in an `Option` in a `Result` in a task, that's 519 instructions for
+   a call and its `match`, which were 969. In dgit, which passes the results of most functions this way, 20% of
+   what counting a history's commits took was reference counting, and then 8%.
+
    **On the side of an `if` that needs it.** In `if w.seen[at] { w } else { Walk { seen: w.seen.set(at, true),
    best: with(w.best, at) } }`, every field is read ahead of the `if`, so that each can be changed in place. Each was
    `dup`ed there too, and dropped again where `w` is given back as it was. Now a `dup` goes on past what only

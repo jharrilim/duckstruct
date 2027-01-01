@@ -77,6 +77,7 @@ pub(crate) fn insert_rc_program(program: &mut Program, generator: &LlvmGenerator
     }
     super::taken::take_elements(f, &consumed, &held);
     super::fields::dup_late(f);
+    super::fields::take_whole(f);
     super::fields::take_fields(f, |k| generator.counted_parts(k));
     if !lent.is_empty() {
       program.lent.insert(f.name.clone(), lent);

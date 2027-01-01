@@ -115,6 +115,39 @@ impl LlvmGenerator<'_> {
 }
 
 impl<'ctx> Rc<'_, 'ctx> {
+  /// The function that lets go of a finished task of `kind` whose result has been read to be kept (`Op::TakeResult`). If
+  /// nothing else holds the task, only its block is freed, as its result is whoever's that read it.
+  pub(crate) fn take_result(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let Kind::Task(id) = kind else {
+      return Err(format!("LLVM backend: a result taken from {kind}"));
+    };
+    let result = self.generator.task_result(id);
+    let name = format!("ds_take_{}", self.generator.code(kind));
+    let f = self.defined(&name, kind, |rc, b, f| {
+      let task = f.get_nth_param(0).expect("task").into_pointer_value();
+      let (only, shared, end) = (
+        rc.context.append_basic_block(f, "only"),
+        rc.context.append_basic_block(f, "shared"),
+        rc.context.append_basic_block(f, "end"),
+      );
+      e(b.build_conditional_branch(rc.is_unique(b, task)?, only, shared))?;
+      b.position_at_end(only);
+      rc.free(b, task)?;
+      e(b.build_unconditional_branch(end))?;
+      b.position_at_end(shared);
+      if let Some(dup) = rc.dup(result)? {
+        let v = read_result(rc.generator, rc.context, b, task, result)?;
+        e(b.build_call(dup, &[v.into()], ""))?;
+      }
+      let drop = rc.drop(kind)?.expect("a task is counted");
+      e(b.build_call(drop, &[task.into()], ""))?;
+      e(b.build_unconditional_branch(end))?;
+      b.position_at_end(end);
+      Ok(())
+    })?;
+    f.ok_or_else(|| "LLVM backend: a task isn't counted".to_string())
+  }
+
   /// When a task's count reaches 0: its result, if it has one, is released too.
   pub(crate) fn release_task_result(
     &self,
