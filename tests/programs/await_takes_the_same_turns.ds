@@ -1,0 +1,93 @@
+// What waits inside a block, a loop, a `match` or a list takes the same turns on both backends: beside a task that
+// counts its own, each ends after the same one.
+use time
+
+f given(n: i32): Task<i32> = if n < 0 { time::sleep(1).await
+ 0 } else { n }
+
+f steps(): Task<i32> = for i in 0..8 |0| |n| {
+  let m = given(1).await
+  print("step ${i}")
+  n + m
+}
+
+f in_if(n: i32): Task<i32> {
+  let a = if n > 0 { given(n).await } else { 0 }
+  print("if ${a}")
+  a
+}
+f in_loop(n: i32): Task<i32> {
+  let a = for i in 0..3 |0| |s| s + given(n).await
+  print("loop ${a}")
+  a
+}
+f in_match(n: i32): Task<i32> {
+  let a = match given(n).await { 1 => given(5).await, _ => 0 }
+  print("match ${a}")
+  a
+}
+f in_block(n: i32): Task<i32> {
+  let a = given({ let b = given(n).await
+    b + 1 }).await
+  print("block ${a}")
+  a
+}
+f in_while(n: i32): Task<i32> {
+  let a = while (s < 3) |0| |s| { s + given(n).await }
+  print("while ${a}")
+  a
+}
+f in_list(n: i32): Task<i32> {
+  let all = [given(n), given(2), given(3), given(4)].await
+  print("list ${all[3]}")
+  all[3]
+}
+f in_object(n: i32): Task<i32> {
+  let all = { a: given(n), b: given(2), c: 7 }.await
+  print("object ${all.a + all.b + all.c}")
+  all.b
+}
+f in_lambda(n: i32): Task<i32> {
+  let g = f(x: i32) = { let y = given(x).await
+    if y > 0 { given(y).await } else { 0 } }
+  let a = g(n).await
+  print("lambda ${a}")
+  a
+}
+f gives_up(n: i32): Task<Result<i32, string>> {
+  let a = if n > 0 { let m = given(n).await
+    Result::Err("no ${m}")? } else { 0 }
+  a
+}
+f in_try(n: i32): Task<i32> = match gives_up(n).await {
+  Result::Ok(a) => a,
+  Result::Err(why) => { print("try ${why}")
+    1 },
+}
+
+for one in [in_if, in_loop, in_match, in_block, in_while, in_list, in_object, in_lambda, in_try] {
+  let beside = steps()
+  let task = one(1)
+  print("= ${task.await} ${beside.await}")
+}
+
+// Names inside that are also outside.
+f shadows(x: i32): Task<i32> {
+  let y = { let y = given(x).await
+    let x = y + 1
+    x * 10 }
+  let sums = for i in 0..3 |0| |s| {
+    let inner = for j in 0..3 |0| |s| s + given(j + i).await
+    s + (for j in 0..2 |0| |s| s + given(j).await) + inner
+  }
+  let made = for i in 0..3 { let i = given(i + y).await
+    f() = i }
+  let m = match given(x).await { 1 => match given(2).await { 2 => given(y).await, _ => 1 }, _ => 0 }
+  let n = while (s < 3) |0| |s| { let t = while (s < 2) |0| |s| { s + given(1).await }
+    s + t }
+  y + sums * 100 + made[2]() + m + n
+}
+print(shadows(1).await)
+// And where only a function can hold it: inside another expression.
+f inside(x: i32): Task<i32> = given(1 + (if x > 0 { given(x).await } else { 0 })).await + (for i in 0..3 |0| |s| s + given(i).await)
+print(inside(4).await)

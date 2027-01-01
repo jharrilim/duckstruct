@@ -52,6 +52,14 @@ const MATH_RUNTIME_ID: &str = "math";
 /// The runtime of tasks that can be cancelled, and the running one in an async function.
 const TASKS: &str = "Duckstruct.Lib.Tasks";
 const TASK: &str = "__ds_task";
+
+/// What's written for the keyword an `await` starts with, until the function it's in is ([`JsGenerator::pausing`]).
+const PAUSE: &str = "\u{1c}pause ";
+/// The start and end of a part of such a function that's a function of its own in the output, and pauses it all.
+const PART: &str = "\u{1c}part(yield* (function* (";
+/// What marks one, and any other generator that's gone through there.
+const IN_PARTS: &str = "\u{1c}part";
+const PART_BODY: &str = ") { ";
 const VALUES: &str = "Duckstruct.Lib.Values";
 
 /// `s` as a JavaScript string literal in `quote`s, with the quote, backslashes and
@@ -372,6 +380,8 @@ pub struct JsGenerator<'tycheck> {
   within_options: RefCell<Vec<String>>,
   /// How many `with let` bodies are around what's being generated.
   closing_depth: Cell<usize>,
+  /// How many labelled statements what's being written is in (see `statements`).
+  labels: Cell<usize>,
   /// How many functions have their own tokens, for naming them.
   own_counter: Cell<usize>,
   /// Trait methods called on a value whose type is only known at run time
@@ -474,6 +484,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       owned_self_calls: RefCell::new(HashMap::new()),
       own_counter: Cell::new(0),
       closing_depth: Cell::new(0),
+      labels: Cell::new(0),
       cancels: Cell::new(false),
       let_go: RefCell::new(std::collections::HashSet::new()),
       awaited: Cell::new(None),
@@ -591,23 +602,519 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
         format!("{{ {} }}", parts.join(" "))
       }
-      _ => step(&self.generate_expr(e)),
+      _ => self.statements(e, step),
     }
   }
 
-  ///
-  /// It gives `of`'s value, as what `body` returns through [`Self::kept`] where it pauses.
-  fn iife(
+  /// A `match`, a loop or a `with`: what it's done with and the name that has there, and the statements that do it. `give`
+  /// writes what's done with its value, which goes no further in them.
+  fn compound(
     &self,
-    of: &TypedDatabaseIdx,
-    awaits: bool,
-    params: &str,
-    body: &str,
-    args: &str,
-  ) -> String {
+    expr_idx: &TypedDatabaseIdx,
+    give: &dyn Fn(&str) -> String,
+  ) -> (&'static str, String, String) {
+    match self.tycheck.ty_db.expr(expr_idx) {
+      TypedExpr::Match {
+        subject,
+        cases,
+        fallback,
+        ..
+      } => {
+        let mut body = String::new();
+        for case in cases {
+          let binding = case
+            .binding
+            .as_ref()
+            .map(|name| format!("const {} = __ds_m; ", js_name(name)))
+            .unwrap_or_default();
+          // The guard is checked after the names are bound; when false, the next case.
+          let returned = self.written_out(&case.body, give);
+          let mut inner = match &case.guard {
+            Some(g) => format!("if ({}) {{ {} }}", self.generate_expr(g), returned),
+            None => returned,
+          };
+          // A pattern's names and tests, in order: a test that fails goes on to the next
+          // case, so the steps after it go inside its `if`.
+          for step in case.steps.iter().rev() {
+            inner = match step {
+              TypedCaseStep::Let(stmt @ TypedStmt::VariableDef { name, .. }) => {
+                format!("{} {}", self.generate_stmt(name, stmt), inner)
+              }
+              TypedCaseStep::Let(_) => inner,
+              TypedCaseStep::Check(check) | TypedCaseStep::Is { check, .. } => {
+                format!("if ({}) {{ {} }}", self.generate_expr(check), inner)
+              }
+            };
+          }
+          let value = format!("{}{}", binding, inner);
+          let mut tests: Vec<String> = Vec::new();
+          if !case.tests.is_empty() {
+            let any: Vec<String> = case
+              .tests
+              .iter()
+              .map(|t| self.type_test("__ds_m", t))
+              .collect();
+            tests.push(format!("({})", any.join(" || ")));
+          }
+          // A literal case: equal to one of its literals.
+          let equal: Vec<String> = case
+            .literals
+            .iter()
+            .map(|lit| {
+              if matches!(self.tycheck.ty_db.expr(lit).ty(), Ty::Bytes(_)) {
+                self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+                format!("{}.equals(__ds_m, {})", VALUES, self.generate_expr(lit))
+              } else {
+                format!("__ds_m === {}", self.generate_expr(lit))
+              }
+            })
+            .collect();
+          match equal.as_slice() {
+            [] => {}
+            [one] => tests.push(one.clone()),
+            _ => tests.push(format!("({})", equal.join(" || "))),
+          }
+          // An array pattern matches only arrays with at least that many elements (`[]`:
+          // exactly none).
+          if let Some(n) = case.min_len {
+            let op = if case.exact_len { "===" } else { ">=" };
+            tests.push(format!("__ds_m.length {} {}", op, n));
+          }
+          if tests.is_empty() {
+            body.push_str(&format!("{{ {} }}", value));
+          } else {
+            body.push_str(&format!("if ({}) {{ {} }} ", tests.join(" && "), value));
+          }
+        }
+        if *fallback {
+          body.push_str("throw new Error(\"no case of this `match` matches the value\");");
+        }
+        ("__ds_m", self.generate_expr(subject), body)
+      }
+      TypedExpr::For {
+        binding,
+        iterable,
+        where_clause,
+        acc_init,
+        from_first,
+        fold_acc,
+        fold_index,
+        body,
+        ..
+      } => {
+        // Over a range written there (`0..n`), the loop counts from one end to the other,
+        // rather than going through an array of every number in it: `__ds_iter` is the two
+        // ends, and the element `__ds_x` counts as the range would (`++`, so an `i64`'s
+        // `BigInt`s count too).
+        let range = match self.tycheck.ty_db.expr(iterable) {
+          TypedExpr::Range {
+            start,
+            end,
+            inclusive,
+            ..
+          } => Some((*start, *end, *inclusive)),
+          _ => None,
+        };
+        let iter_e = match range {
+          Some((start, end, _)) => format!(
+            "[{}, {}]",
+            self.generate_expr(&start),
+            self.generate_expr(&end)
+          ),
+          None => self.generate_expr(iterable),
+        };
+        let element = if range.is_some() {
+          "__ds_x"
+        } else {
+          "__ds_iter[__ds_k]"
+        };
+        // One whose type isn't known may be a map, whose entries it goes through.
+        let is_map = |t: &Ty| matches!(t, Ty::Map(..));
+        let iter_e = if range.is_some() {
+          iter_e
+        } else if self.has_maps && may_be(&self.tycheck.ty_db.expr(iterable).ty(), is_map) {
+          self
+            .used_runtime_ids
+            .borrow_mut()
+            .insert(builtins::MAP_RUNTIME_ID);
+          format!("{}.items({})", MAPS, iter_e)
+        } else {
+          iter_e
+        };
+        let where_guard = match where_clause.as_ref() {
+          Some(w) => {
+            let w_e = self.generate_expr(w);
+            format!("if (!({})) continue;\n          ", w_e)
+          }
+          None => String::new(),
+        };
+        // Pushes in the body that may append in place, with a token of this run of the
+        // loop to mark the arrays it makes.
+        let mut own_setup = String::new();
+        if let (Some(acc), Some(init)) = (fold_acc, acc_init) {
+          let acc_ty = self.tycheck.ty_db.expr(init).ty();
+          let pushes = owned::owned_pushes(
+            &self.tycheck.ty_db,
+            &|t| self.tycheck.holds_no_array(t),
+            body,
+            acc,
+            &acc_ty,
+          );
+          if !pushes.is_empty() {
+            // A fold the enclosing loop hands its array to builds it under that loop's
+            // token (see `owned::owned_pushes`).
+            let handed = self.owned_pushes.borrow().get(expr_idx).cloned();
+            let token = handed.unwrap_or_else(|| {
+              let token = format!("__ds_own{}", self.owned_pushes.borrow().len());
+              own_setup = format!("const {} = {{}};\n        ", token);
+              token
+            });
+            let mut owned = self.owned_pushes.borrow_mut();
+            for p in pushes {
+              owned.insert(p, token.clone());
+            }
+          }
+        }
+        // A body whose `break`s are all where it gives its value is written as statements,
+        // each `break` a `return` of the loop's value (see `breaks_at_tails`); others throw.
+        let tail_breaks = self.tycheck.ty_db.contains_break(body) && self.breaks_at_tails(body);
+        let body_e = if tail_breaks || self.awaits(body) {
+          String::new()
+        } else {
+          self.generate_expr(body)
+        };
+        // A plain loop builds an array of its body's values, unless nothing uses it or the
+        // body gives nothing.
+        let maps = fold_acc.is_none()
+          && !self.discarded.borrow().contains(expr_idx)
+          && !matches!(self.tycheck.ty_db.expr(expr_idx).ty(), Ty::Void);
+        // The loop counts in `__ds_k` and keeps what it's building in `__ds_acc` (or
+        // `__ds_out`, with no accumulator). Each iteration names the element, then the
+        // accumulator, then the index, as the checker does: a later name shadows an earlier
+        // one it shares (in `for i in xs |0| |acc, i|`, `i` is the index), so an earlier
+        // one is only declared when nothing shadows it.
+        let (setup, ret_name) = if from_first.is_some() {
+          // `__ds_has`: whether an element has started the accumulator yet.
+          (
+            "let __ds_acc;\n        let __ds_has = false;".to_string(),
+            "__ds_acc".to_string(),
+          )
+        } else if fold_acc.is_some() {
+          let init_e = acc_init
+            .as_ref()
+            .map(|i| self.generate_expr(i))
+            .unwrap_or_else(|| "undefined".to_string());
+          (
+            format!("let __ds_acc = {};", init_e),
+            "__ds_acc".to_string(),
+          )
+        } else if maps {
+          // A plain loop: an array of the body's values.
+          ("const __ds_out = [];".to_string(), "__ds_out".to_string())
+        } else {
+          // One whose value nothing uses, or whose body gives nothing: just the body.
+          (String::new(), "undefined".to_string())
+        };
+        let mut names = String::new();
+        let shadowed = |name: &str, later: &[Option<&String>]| {
+          later.iter().any(|l| l.map(String::as_str) == Some(name))
+        };
+        if !shadowed(binding, &[fold_acc.as_ref(), fold_index.as_ref()]) {
+          names += &format!("const {} = {};\n          ", js_name(binding), element);
+        }
+        if let Some(acc_n) = fold_acc
+          .as_ref()
+          .filter(|a| !shadowed(a, &[fold_index.as_ref()]))
+        {
+          names += &format!("const {} = __ds_acc;\n          ", js_name(acc_n));
+        }
+        if let Some(idx_n) = fold_index {
+          names += &format!("const {} = __ds_k;\n          ", js_name(idx_n));
+        }
+        // With no starting value, the first element kept starts the accumulator.
+        let start_here = if from_first.is_some() {
+          format!(
+            "if (!__ds_has) {{ __ds_acc = {}; __ds_has = true; continue; }}\n          ",
+            element
+          )
+        } else {
+          String::new()
+        };
+        let step_with = |v: &str| {
+          if fold_acc.is_some() {
+            format!("{} = {};", ret_name, v)
+          } else if maps {
+            format!("{}.push({});", ret_name, v)
+          } else {
+            format!("{};", v)
+          }
+        };
+        let header = match range {
+          Some((_, _, inclusive)) => format!(
+            "for (let __ds_k = 0, __ds_x = __ds_iter[0]; __ds_x {} __ds_iter[1]; __ds_k++, __ds_x++)",
+            if inclusive { "<=" } else { "<" }
+          ),
+          None => "for (let __ds_k = 0; __ds_k < __ds_iter.length; __ds_k++)".to_string(),
+        };
+        // What the loop gives: with no starting value, `Option::Some` of it, or
+        // `Option::None` when no element started it.
+        let (some, none) = if let Some(option) = from_first {
+          self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+          (
+            format!("{}.tag({{ 0: ", TRAITS),
+            format!(" }}, {})", js_string(&format!("{option}::Some"), '"')),
+          )
+        } else {
+          (String::new(), String::new())
+        };
+        let gives = |v: &str| format!("{}{}{}", some, v, none);
+        let finished = if let Some(option) = from_first {
+          format!(
+            "__ds_has ? {} : {}.tag({{}}, {})",
+            gives(&ret_name),
+            TRAITS,
+            js_string(&format!("{option}::None"), '"')
+          )
+        } else {
+          ret_name.to_string()
+        };
+        let step = if tail_breaks {
+          self.tail_statements(body, &step_with, &|v: Option<&str>| {
+            give(&gives(v.unwrap_or(&ret_name)))
+          })
+        } else if self.awaits(body) {
+          self.statements(body, &step_with)
+        } else {
+          step_with(&body_e)
+        };
+        let for_loop = format!(
+          "{} {{\n          {}{}{}{}\n        }}",
+          header, names, where_guard, start_here, step,
+        );
+        // Otherwise a `break` in the body is thrown (it may be inside the functions blocks
+        // and `match`es are generated as) and caught here: the innermost loop catches
+        // first, and it's the one a `break` ends. A bare one keeps the value so far.
+        let for_loop = if !tail_breaks && self.tycheck.ty_db.contains_break(body) {
+          format!(
+            "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) {{ {} }} throw __ds_e; }}",
+            for_loop,
+            give(&gives(&format!("(\"value\" in __ds_e ? __ds_e.value : {})", ret_name)))
+          )
+        } else {
+          for_loop
+        };
+        let loop_body = format!(
+          "\n        {}{}\n        {}\n        {}\n      ",
+          own_setup,
+          setup,
+          for_loop,
+          give(&finished),
+        );
+        ("__ds_iter", iter_e, loop_body)
+      }
+      TypedExpr::Closing { body, close, .. } => {
+        let depth = self.closing_depth.get();
+        self.closing_depth.set(depth + 1);
+        let value = self.written_out(body, give);
+        self.closing_depth.set(depth);
+        let close = self.statements(close, &|v| format!("{v};"));
+        // A `?` at the top level that fails in it ends the program, once all it's in has
+        // been closed (see `generate_try`).
+        let ends = if depth == 0 && self.ends_program_in(body) {
+          "catch (__ds_e) { if (__ds_e && __ds_e.__ds_end !== undefined) __ds_end = __ds_e.__ds_end; else throw __ds_e; } "
+        } else {
+          ""
+        };
+        let code = format!("try {{ {} }} {}finally {{ {} }}", value, ends, close);
+        let code = if ends.is_empty() {
+          code
+        } else {
+          format!("let __ds_end; {} {};", code, self.stop("__ds_end"))
+        };
+        ("", String::new(), code)
+      }
+      TypedExpr::While {
+        condition,
+        state,
+        init,
+        body,
+        ..
+      } => {
+        let condition_e = self.generate_expr(condition);
+        let breaks = self.tycheck.ty_db.contains_break(body);
+        let Some(name) = state else {
+          let lp = format!(
+            "while ({}) {{ {} }}",
+            condition_e,
+            self.statements(body, &|v| format!("{v};"))
+          );
+          let lp = if breaks {
+            format!(
+              "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) {{ {} }} throw __ds_e; }}",
+              lp,
+              give("undefined")
+            )
+          } else {
+            lp
+          };
+          return ("", String::new(), lp);
+        };
+        // Pushes onto the state that may append in place, as in a fold.
+        let mut own_setup = String::new();
+        if init.is_some() {
+          let ty = self.tycheck.ty_db.expr(expr_idx).ty();
+          let pushes = owned::owned_pushes(
+            &self.tycheck.ty_db,
+            &|t| self.tycheck.holds_no_array(t),
+            body,
+            name,
+            &ty,
+          );
+          if !pushes.is_empty() {
+            let token = format!("__ds_own{}", self.owned_pushes.borrow().len());
+            own_setup = format!("const {} = {{}};\n        ", token);
+            let mut owned = self.owned_pushes.borrow_mut();
+            for p in pushes {
+              owned.insert(p, token.clone());
+            }
+          }
+        }
+        let init_e = init
+          .as_ref()
+          .map(|i| self.generate_expr(i))
+          .unwrap_or_else(|| "undefined".to_string());
+        let body_e = self.statements(body, &|v| format!("__ds_state = {v};"));
+        // The state is in `__ds_state`; each time round it's named afresh, so a function
+        // made in the body keeps the value it had then.
+        let lp = format!(
+          "while (true) {{\n          const {} = __ds_state;\n          if (!({})) break;\n          {}\n        }}",
+          js_name(name), condition_e, body_e
+        );
+        let lp = if breaks {
+          format!(
+            "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) {{ {} }} throw __ds_e; }}",
+            lp,
+            give("\"value\" in __ds_e ? __ds_e.value : __ds_state")
+          )
+        } else {
+          lp
+        };
+        let loop_body = format!(
+          "\n        {}{}\n        {}\n      ",
+          own_setup,
+          lp,
+          give("__ds_state")
+        );
+        ("__ds_state", init_e, loop_body)
+      }
+      e => unreachable!("not a `match`, a loop or a `with`: {e:?}"),
+    }
+  }
+
+  /// `e` as statements, and then what `give` writes for what's done with its value. What doesn't pause is an expression in
+  /// them, as anywhere. What does has its parts written out, so that the function they're in can `await` there.
+  fn statements(&self, e: &TypedDatabaseIdx, give: &dyn Fn(&str) -> String) -> String {
+    if !self.is_written_out(e) {
+      return give(&self.generate_expr(e));
+    }
+    // What returns it, or drops it, can do so inside. Anything else may be to a name that means something else there, so it
+    // has one of its own until the end, by how deep it is: what does the same has to be written the same.
+    let inside = give("");
+    if inside.starts_with("return") || inside == ";" {
+      return self.written_out(e, give);
+    }
+    let depth = self.labels.get();
+    self.labels.set(depth + 1);
+    let value = format!("__ds_value{depth}");
+    let code = self.written_out(e, &|v| format!("{value} = {v};"));
+    self.labels.set(depth);
+    // (A `var`, as there can be several in a row. Each is read before the next is set.)
+    format!("var {value}; {code} {}", give(&value))
+  }
+
+  /// [`Self::statements`] of what has parts to write out, with `give` in each place that has its value.
+  fn written_out(&self, e: &TypedDatabaseIdx, give: &dyn Fn(&str) -> String) -> String {
+    if !self.is_written_out(e) {
+      return give(&self.generate_expr(e));
+    }
+    match self.tycheck.ty_db.expr(e) {
+      TypedExpr::Conditional {
+        condition,
+        then_branch,
+        else_branch,
+        ..
+      } => format!(
+        "if ({}) {{ {} }} else {{ {} }}",
+        self.generate_expr(condition),
+        self.written_out(then_branch, give),
+        self.written_out(else_branch, give)
+      ),
+      TypedExpr::Block { stmts, .. } => {
+        let mut parts = self.versions_of_locals(stmts);
+        for (i, stmt) in stmts.iter().enumerate() {
+          match stmt {
+            TypedStmt::Expr(last) if i + 1 == stmts.len() => {
+              parts.push(self.written_out(last, give));
+              return format!("{{ {} }}", parts.join(" "));
+            }
+            TypedStmt::VariableDef { name, .. } | TypedStmt::FunctionDef { name, .. } => {
+              parts.push(self.generate_stmt(name, stmt))
+            }
+            _ => parts.push(self.generate_stmt("", stmt)),
+          }
+        }
+        parts.push(give("undefined"));
+        format!("{{ {} }}", parts.join(" "))
+      }
+      TypedExpr::Match { .. }
+      | TypedExpr::For { .. }
+      | TypedExpr::Closing { .. }
+      | TypedExpr::While { .. } => {
+        // (Named by how deep they are, as what does the same has to be written the same.)
+        let depth = self.labels.get();
+        self.labels.set(depth + 1);
+        let label = format!("__ds_out{depth}");
+        let returns = give("").starts_with("return");
+        let (param, args, body) = self.compound(e, &|v| match returns {
+          true => give(v),
+          false => format!("{} break {label};", give(v)),
+        });
+        self.labels.set(depth);
+        let named = match param {
+          "" => String::new(),
+          _ => format!("let {param} = {args}; "),
+        };
+        let label = if returns {
+          String::new()
+        } else {
+          format!("{label}: ")
+        };
+        format!("{label}{{ {named}{body} }}")
+      }
+      _ => give(&self.generate_expr(e)),
+    }
+  }
+
+  /// Whether [`Self::statements`] writes `e` as more than an expression.
+  fn is_written_out(&self, e: &TypedDatabaseIdx) -> bool {
+    self.awaits(e)
+      && matches!(
+        self.tycheck.ty_db.expr(e),
+        TypedExpr::Conditional { .. }
+          | TypedExpr::Block { .. }
+          | TypedExpr::Match { .. }
+          | TypedExpr::For { .. }
+          | TypedExpr::Closing { .. }
+          | TypedExpr::While { .. }
+      )
+  }
+
+  ///
+  /// One that `awaits` is a generator, which the function around it goes through (see [`Self::pausing`]). An `async` function
+  /// would be a task of its own, and going on after it take a turn that the program doesn't have there.
+  fn iife(&self, awaits: bool, params: &str, body: &str, args: &str) -> String {
     if awaits {
-      let promise = format!("(async ({}) => {{ {} }})({})", params, body, args);
-      self.given(&self.tycheck.ty_db.expr(of).ty(), self.going_on(promise))
+      format!("{PART}{params}{PART_BODY}{body} }})({args}))")
     } else {
       format!("(({}) => {{ {} }})({})", params, body, args)
     }
@@ -643,15 +1150,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
     format!("{}.kept({})", self.values_runtime(), js)
   }
 
-  /// What makes a value that's returned in `e`'s [`Self::iife`] what it returns.
-  fn returned_in(&self, e: &TypedDatabaseIdx) -> impl Fn(&str) -> String + '_ {
-    let ty = self.awaits(e).then(|| self.tycheck.ty_db.expr(e).ty());
-    move |js| match &ty {
-      Some(ty) => self.kept(ty, js),
-      None => js.to_string(),
-    }
-  }
-
   /// `js`, what a promise of a value of type `ty` gave, as the value.
   fn given(&self, ty: &Ty, js: String) -> String {
     if !self.is_waited_for(ty) {
@@ -660,22 +1158,29 @@ impl<'tycheck> JsGenerator<'tycheck> {
     format!("{}.given({})", self.values_runtime(), js)
   }
 
-  /// `await` of the JavaScript `promise` of a block: part of the same task, which goes on
-  /// after it.
-  fn going_on(&self, promise: String) -> String {
-    if self.cancels.get() {
-      format!("{}.on({}, await {})", TASKS, TASK, promise)
-    } else {
-      format!("(await {})", promise)
-    }
+  /// The async function with these `params` and `body`, whose `await`s are written as [`PAUSE`]. JavaScript only has
+  /// `await` in the function itself. So one with parts that are functions ([`Self::iife`]) is a generator that gives each promise
+  /// it waits for, and `Values.task` does the waiting, which takes as many turns as `await`.
+  fn pausing(&self, head: &str, params: &str, body: &str, arrow: bool) -> String {
+    let (head, body) = match body.contains(IN_PARTS) {
+      true => {
+        let body = body.replace(PAUSE, "yield ").replace(IN_PARTS, "");
+        let values = self.values_runtime();
+        let body = format!("return {values}.task(function* () {{ {body} }});");
+        (head.to_string(), body)
+      }
+      false => (format!("async {head}"), body.replace(PAUSE, "await ")),
+    };
+    let arrow = if arrow { " =>" } else { "" };
+    format!("{head}({params}){arrow} {{ {body} }}")
   }
 
   /// `await` of a task's JavaScript `promise`, which a cancelled task leaves at.
   fn waiting(&self, promise: String) -> String {
     if self.cancels.get() {
-      self.going_on(format!("{}.wait({}, {})", TASKS, TASK, promise))
+      format!("{TASKS}.on({TASK}, {PAUSE}{TASKS}.wait({TASK}, {promise}))")
     } else {
-      format!("(await {})", promise)
+      format!("({PAUSE}{promise})")
     }
   }
 
@@ -683,13 +1188,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// tasks, runs its body as one.
   fn function(&self, is_async: bool, name: &str, params: &str, body: &str) -> String {
     if is_async && self.cancels.get() {
-      format!(
-        "function {}({}) {{ return {}.run(async ({}) => {{ {} }}); }}",
-        name, params, TASKS, TASK, body
-      )
+      let run = self.pausing("", TASK, body, true);
+      format!("function {name}({params}) {{ return {TASKS}.run({run}); }}")
+    } else if is_async {
+      self.pausing(&format!("function {name}"), params, body, false)
     } else {
-      let keyword = if is_async { "async " } else { "" };
-      format!("{}function {}({}) {{ {} }}", keyword, name, params, body)
+      format!("function {}({}) {{ {} }}", name, params, body)
     }
   }
 
@@ -725,15 +1229,22 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       ty => !self.is_waited_for(ty),
     };
+    // (One after another, as natively, so that it takes as many turns.)
+    let each_in = || {
+      let task = if self.cancels.get() {
+        format!(", {TASK}")
+      } else {
+        String::new()
+      };
+      format!(
+        "{IN_PARTS}(yield* {}.waitEach({inner}{task}))",
+        self.values_runtime()
+      )
+    };
     match &ty {
-      Ty::Array(ArrayTy::Of(of)) if each(of) => self.waiting(format!("Promise.all({})", inner)),
-      Ty::Array(ArrayTy::Elements(of)) if of.iter().all(each) => {
-        self.waiting(format!("Promise.all({})", inner))
-      }
-      Ty::Object(Some(fields)) if fields.values().all(each) => self.waiting(format!(
-        "((o) => Promise.all(Object.values(o)).then((vs) => Object.fromEntries(Object.keys(o).map((k, i) => [k, vs[i]]))))({})",
-        inner
-      )),
+      Ty::Array(ArrayTy::Of(of)) if each(of) => each_in(),
+      Ty::Array(ArrayTy::Elements(of)) if of.iter().all(each) => each_in(),
+      Ty::Object(Some(fields)) if fields.values().all(each) => each_in(),
       Ty::Task(of) => self.given(of, self.waiting(inner)),
       ty if self.is_waited_for(ty) || self.tycheck.holds_task(ty) => {
         let values = self.values_runtime();
@@ -926,10 +1437,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// compare them with: writing one may need more. How many have been written.
   fn write_versions(&self, from: usize) -> usize {
     let write = |body: &TypedDatabaseIdx, blocking: bool| {
-      self.in_mode(blocking, false, || {
-        let js = self.generate_expr(body);
-        self.returning(body, &js)
-      })
+      self.in_mode(blocking, false, || self.returning(body))
     };
     let write = |body: &TypedDatabaseIdx, blocking: bool| {
       let js = write(body, blocking);
@@ -992,10 +1500,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
     else {
       return String::new();
     };
-    let (body_js, is_async) = self.in_mode(false, false, || {
-      let js = self.generate_expr(body);
-      (self.returning(body, &js), self.awaits(body))
-    });
+    let (body_js, is_async) =
+      self.in_mode(false, false, || (self.returning(body), self.awaits(body)));
     self.function(is_async, name, &js_params(params.keys()), &body_js)
   }
 
@@ -1362,13 +1868,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
       Some(js) => format!("Array.isArray({}) ? {} : {}", r, js, otherwise),
       None => otherwise,
     };
-    // The arguments are evaluated inside; when one pauses, the function must be async.
+    // The arguments are evaluated inside, where one may pause.
     let awaits = args.iter().any(|a| self.awaits(a));
-    let body = match awaits {
-      true => self.kept(&self.tycheck.ty_db.expr(call).ty(), &body),
-      false => body,
-    };
-    Some(self.iife(call, awaits, r, &format!("return {};", body), recv))
+    Some(self.iife(awaits, r, &format!("return {};", body), recv))
   }
 
   /// The built-in `method` of a receiver of type `receiver_ty`, as JavaScript, recording
@@ -1584,9 +2086,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
       let all: Vec<String> = registrations.into_iter().chain(body).collect();
       let all = all.join("\n");
       stmts.push(if self.cancels.get() {
-        format!("{}.top(async ({}) => {{\n{}\n}});", TASKS, TASK, all)
+        format!(
+          "{TASKS}.top({});",
+          self.pausing("", TASK, &format!("\n{all}\n"), true)
+        )
       } else {
-        format!("(async () => {{\n{}\n}})();", all)
+        format!("({})();", self.pausing("", "", &format!("\n{all}\n"), true))
       });
     } else {
       stmts.extend(registrations);
@@ -1900,22 +2405,20 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// A function body's statements returning `body_js`: when it uses `?`, inside a `try`
   /// that returns what a `?` gave up with (thrown as `{ __ds_bail: value }`, since blocks
   /// and `match`es inside are functions of their own).
-  fn returning(&self, body: &TypedDatabaseIdx, body_js: &str) -> String {
-    let kept;
-    let body_js = match self.awaits(body) {
-      true => {
-        kept = self.kept(&self.tycheck.ty_db.expr(body).ty(), body_js);
-        kept.as_str()
-      }
-      false => body_js,
+  fn returning(&self, body: &TypedDatabaseIdx) -> String {
+    let statements = if self.awaits(body) {
+      let ty = self.tycheck.ty_db.expr(body).ty();
+      self.statements(body, &|v| format!("return {};", self.kept(&ty, v)))
+    } else {
+      format!("return {};", self.generate_expr(body))
     };
     if self.tycheck.ty_db.contains_try(body) {
       format!(
-        "try {{ return {}; }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_bail !== undefined) return __ds_e.__ds_bail; throw __ds_e; }}",
-        body_js
+        "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_bail !== undefined) return __ds_e.__ds_bail; throw __ds_e; }}",
+        statements
       )
     } else {
-      format!("return {};", body_js)
+      statements
     }
   }
 
@@ -1966,35 +2469,27 @@ impl<'tycheck> JsGenerator<'tycheck> {
     // `x => ...` for one parameter, `(a, b) => ...` / `() => ...` otherwise; `async`
     // when the body pauses.
     let awaits = self.awaits(body);
-    let body_str = self.generate_expr(body);
-    if awaits && self.cancels.get() {
-      return format!(
-        "{} => {}.run(async ({}) => {{ {} }})",
-        params_str,
-        TASKS,
-        TASK,
-        self.returning(body, &body_str)
-      );
+    if awaits {
+      let params = js_params(params.keys());
+      let body = self.returning(body);
+      return match self.cancels.get() {
+        true => {
+          let run = self.pausing("", TASK, &body, true);
+          format!("({params}) => {TASKS}.run({run})")
+        }
+        false => self.pausing("", &params, &body, true),
+      };
     }
-    let params_str = if awaits {
-      format!("async {}", params_str)
-    } else {
-      params_str
-    };
     let body_ty = self.tycheck.ty_db.expr(body).ty();
 
     if self.tycheck.ty_db.contains_try(body) {
-      format!(
-        "{} => {{ {} }}",
-        params_str,
-        self.returning(body, &body_str)
-      )
-    } else if awaits && self.is_waited_for(&body_ty) {
-      format!("{} => {}", params_str, self.kept(&body_ty, &body_str))
-    } else if let Ty::Object(_) = body_ty {
-      format!("{} => ({})", params_str, body_str)
+      format!("{} => {{ {} }}", params_str, self.returning(body))
     } else {
-      format!("{} => {}", params_str, body_str)
+      let body = self.generate_expr(body);
+      match body_ty {
+        Ty::Object(_) => format!("{} => ({})", params_str, body),
+        _ => format!("{} => {}", params_str, body),
+      }
     }
   }
 
@@ -2101,10 +2596,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     else {
       return String::new();
     };
-    let body_js = self.in_mode(true, false, || {
-      let js = self.generate_expr(body);
-      self.returning(body, &js)
-    });
+    let body_js = self.in_mode(true, false, || self.returning(body));
     format!(
       "function {}__sync({}) {{ {} }}",
       name,
@@ -2118,8 +2610,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let name = js_name(name);
     match stmt {
       TypedStmt::VariableDef { value, .. } => {
-        let value = self.generate_expr(value);
-        format!("const {} = {};", name, value)
+        self.statements(value, &|v| format!("const {name} = {v};"))
       }
       TypedStmt::StructDef { .. } => String::new(),
       TypedStmt::TraitDef { .. } => String::new(),
@@ -2169,14 +2660,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
           own = Some((token, own_body));
         }
         let params = js_params(params.iter());
-        let body_js = self.generate_expr(body);
+        let body_js = self.returning(body);
         for p in &found.pushes {
           self.owned_pushes.borrow_mut().remove(p);
         }
         for c in &found.self_calls {
           self.owned_self_calls.borrow_mut().remove(c);
         }
-        let body_js = self.returning(body, &body_js);
         let body_js = match own {
           Some((token, own_body)) => format!(
             "const {} = {{}}; const {} = ({}) => {{ {} }}; return {}({});",
@@ -2188,6 +2678,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       TypedStmt::Expr(expr) => {
         self.discard(*expr);
+        if self.is_written_out(expr) {
+          return self.statements(expr, &|v| format!("{v};"));
+        }
         let expr = self.generate_expr(expr);
         if expr.starts_with('{') {
           format!("({});", expr)
@@ -2279,89 +2772,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       // A function of the value, so it's evaluated once: the first case whose tests it
       // passes gives the result, binding its name, if any, to the value.
-      TypedExpr::Match {
-        subject,
-        cases,
-        fallback,
-        ..
-      } => {
-        let returned = self.returned_in(expr_idx);
-        let mut body = String::new();
-        for case in cases {
-          let binding = case
-            .binding
-            .as_ref()
-            .map(|name| format!("const {} = __ds_m; ", js_name(name)))
-            .unwrap_or_default();
-          // The guard is checked after the names are bound; when false, the next case.
-          let returned = format!("return {};", returned(&self.generate_expr(&case.body)));
-          let mut inner = match &case.guard {
-            Some(g) => format!("if ({}) {{ {} }}", self.generate_expr(g), returned),
-            None => returned,
-          };
-          // A pattern's names and tests, in order: a test that fails goes on to the next
-          // case, so the steps after it go inside its `if`.
-          for step in case.steps.iter().rev() {
-            inner = match step {
-              TypedCaseStep::Let(stmt @ TypedStmt::VariableDef { name, .. }) => {
-                format!("{} {}", self.generate_stmt(name, stmt), inner)
-              }
-              TypedCaseStep::Let(_) => inner,
-              TypedCaseStep::Check(check) | TypedCaseStep::Is { check, .. } => {
-                format!("if ({}) {{ {} }}", self.generate_expr(check), inner)
-              }
-            };
-          }
-          let value = format!("{}{}", binding, inner);
-          let mut tests: Vec<String> = Vec::new();
-          if !case.tests.is_empty() {
-            let any: Vec<String> = case
-              .tests
-              .iter()
-              .map(|t| self.type_test("__ds_m", t))
-              .collect();
-            tests.push(format!("({})", any.join(" || ")));
-          }
-          // A literal case: equal to one of its literals.
-          let equal: Vec<String> = case
-            .literals
-            .iter()
-            .map(|lit| {
-              if matches!(self.tycheck.ty_db.expr(lit).ty(), Ty::Bytes(_)) {
-                self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
-                format!("{}.equals(__ds_m, {})", VALUES, self.generate_expr(lit))
-              } else {
-                format!("__ds_m === {}", self.generate_expr(lit))
-              }
-            })
-            .collect();
-          match equal.as_slice() {
-            [] => {}
-            [one] => tests.push(one.clone()),
-            _ => tests.push(format!("({})", equal.join(" || "))),
-          }
-          // An array pattern matches only arrays with at least that many elements (`[]`:
-          // exactly none).
-          if let Some(n) = case.min_len {
-            let op = if case.exact_len { "===" } else { ">=" };
-            tests.push(format!("__ds_m.length {} {}", op, n));
-          }
-          if tests.is_empty() {
-            body.push_str(&format!("{{ {} }}", value));
-          } else {
-            body.push_str(&format!("if ({}) {{ {} }} ", tests.join(" && "), value));
-          }
-        }
-        if *fallback {
-          body.push_str("throw new Error(\"no case of this `match` matches the value\");");
-        }
-        self.iife(
-          expr_idx,
-          self.awaits(expr_idx),
-          "__ds_m",
-          &body,
-          &self.generate_expr(subject),
-        )
+      TypedExpr::Match { .. }
+      | TypedExpr::For { .. }
+      | TypedExpr::Closing { .. }
+      | TypedExpr::While { .. } => {
+        let awaits = self.awaits(expr_idx);
+        let (param, args, body) = self.compound(expr_idx, &|v| format!("return {v};"));
+        self.iife(awaits, param, &body, &args)
       }
       TypedExpr::FunctionCall {
         def,
@@ -2963,12 +3380,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::Block { stmts, .. } => {
         // An IIFE that runs the statements in order and returns the last one when it is an
         // expression (a block's value is its last expression).
-        let returned = self.returned_in(expr_idx);
         let mut parts = self.versions_of_locals(stmts);
         for (i, stmt) in stmts.iter().enumerate() {
           match stmt {
             TypedStmt::Expr(e) if i + 1 == stmts.len() => {
-              parts.push(format!("return {};", returned(&self.generate_expr(e))));
+              parts.push(format!("return {};", self.generate_expr(e)));
             }
             TypedStmt::VariableDef { name, .. } | TypedStmt::FunctionDef { name, .. } => {
               parts.push(self.generate_stmt(name, stmt));
@@ -2976,7 +3392,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
             _ => parts.push(self.generate_stmt("", stmt)),
           }
         }
-        self.iife(expr_idx, self.awaits(expr_idx), "", &parts.join(" "), "")
+        self.iife(self.awaits(expr_idx), "", &parts.join(" "), "")
       }
       TypedExpr::FunctionDef(FunctionDef {
         name,
@@ -3062,229 +3478,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("({{ {} }})", fields)
         }
       }
-      TypedExpr::For {
-        binding,
-        iterable,
-        where_clause,
-        acc_init,
-        from_first,
-        fold_acc,
-        fold_index,
-        body,
-        ..
-      } => {
-        // Over a range written there (`0..n`), the loop counts from one end to the other,
-        // rather than going through an array of every number in it: `__ds_iter` is the two
-        // ends, and the element `__ds_x` counts as the range would (`++`, so an `i64`'s
-        // `BigInt`s count too).
-        let range = match self.tycheck.ty_db.expr(iterable) {
-          TypedExpr::Range {
-            start,
-            end,
-            inclusive,
-            ..
-          } => Some((*start, *end, *inclusive)),
-          _ => None,
-        };
-        let iter_e = match range {
-          Some((start, end, _)) => format!(
-            "[{}, {}]",
-            self.generate_expr(&start),
-            self.generate_expr(&end)
-          ),
-          None => self.generate_expr(iterable),
-        };
-        let element = if range.is_some() {
-          "__ds_x"
-        } else {
-          "__ds_iter[__ds_k]"
-        };
-        // One whose type isn't known may be a map, whose entries it goes through.
-        let is_map = |t: &Ty| matches!(t, Ty::Map(..));
-        let iter_e = if range.is_some() {
-          iter_e
-        } else if self.has_maps && may_be(&self.tycheck.ty_db.expr(iterable).ty(), is_map) {
-          self
-            .used_runtime_ids
-            .borrow_mut()
-            .insert(builtins::MAP_RUNTIME_ID);
-          format!("{}.items({})", MAPS, iter_e)
-        } else {
-          iter_e
-        };
-        let where_guard = match where_clause.as_ref() {
-          Some(w) => {
-            let w_e = self.generate_expr(w);
-            format!("if (!({})) continue;\n          ", w_e)
-          }
-          None => String::new(),
-        };
-        // Pushes in the body that may append in place, with a token of this run of the
-        // loop to mark the arrays it makes.
-        let mut own_setup = String::new();
-        if let (Some(acc), Some(init)) = (fold_acc, acc_init) {
-          let acc_ty = self.tycheck.ty_db.expr(init).ty();
-          let pushes = owned::owned_pushes(
-            &self.tycheck.ty_db,
-            &|t| self.tycheck.holds_no_array(t),
-            body,
-            acc,
-            &acc_ty,
-          );
-          if !pushes.is_empty() {
-            // A fold the enclosing loop hands its array to builds it under that loop's
-            // token (see `owned::owned_pushes`).
-            let handed = self.owned_pushes.borrow().get(expr_idx).cloned();
-            let token = handed.unwrap_or_else(|| {
-              let token = format!("__ds_own{}", self.owned_pushes.borrow().len());
-              own_setup = format!("const {} = {{}};\n        ", token);
-              token
-            });
-            let mut owned = self.owned_pushes.borrow_mut();
-            for p in pushes {
-              owned.insert(p, token.clone());
-            }
-          }
-        }
-        // A body whose `break`s are all where it gives its value is written as statements,
-        // each `break` a `return` of the loop's value (see `breaks_at_tails`); others throw.
-        let tail_breaks = self.tycheck.ty_db.contains_break(body) && self.breaks_at_tails(body);
-        let body_e = if tail_breaks {
-          String::new()
-        } else {
-          self.generate_expr(body)
-        };
-        // A plain loop builds an array of its body's values, unless nothing uses it or the
-        // body gives nothing.
-        let maps = fold_acc.is_none()
-          && !self.discarded.borrow().contains(expr_idx)
-          && !matches!(self.tycheck.ty_db.expr(expr_idx).ty(), Ty::Void);
-        // The loop counts in `__ds_k` and keeps what it's building in `__ds_acc` (or
-        // `__ds_out`, with no accumulator). Each iteration names the element, then the
-        // accumulator, then the index, as the checker does: a later name shadows an earlier
-        // one it shares (in `for i in xs |0| |acc, i|`, `i` is the index), so an earlier
-        // one is only declared when nothing shadows it.
-        let (setup, ret_name) = if from_first.is_some() {
-          // `__ds_has`: whether an element has started the accumulator yet.
-          (
-            "let __ds_acc;\n        let __ds_has = false;".to_string(),
-            "__ds_acc".to_string(),
-          )
-        } else if fold_acc.is_some() {
-          let init_e = acc_init
-            .as_ref()
-            .map(|i| self.generate_expr(i))
-            .unwrap_or_else(|| "undefined".to_string());
-          (
-            format!("let __ds_acc = {};", init_e),
-            "__ds_acc".to_string(),
-          )
-        } else if maps {
-          // A plain loop: an array of the body's values.
-          ("const __ds_out = [];".to_string(), "__ds_out".to_string())
-        } else {
-          // One whose value nothing uses, or whose body gives nothing: just the body.
-          (String::new(), "undefined".to_string())
-        };
-        let mut names = String::new();
-        let shadowed = |name: &str, later: &[Option<&String>]| {
-          later.iter().any(|l| l.map(String::as_str) == Some(name))
-        };
-        if !shadowed(binding, &[fold_acc.as_ref(), fold_index.as_ref()]) {
-          names += &format!("const {} = {};\n          ", js_name(binding), element);
-        }
-        if let Some(acc_n) = fold_acc
-          .as_ref()
-          .filter(|a| !shadowed(a, &[fold_index.as_ref()]))
-        {
-          names += &format!("const {} = __ds_acc;\n          ", js_name(acc_n));
-        }
-        if let Some(idx_n) = fold_index {
-          names += &format!("const {} = __ds_k;\n          ", js_name(idx_n));
-        }
-        // With no starting value, the first element kept starts the accumulator.
-        let start_here = if from_first.is_some() {
-          format!(
-            "if (!__ds_has) {{ __ds_acc = {}; __ds_has = true; continue; }}\n          ",
-            element
-          )
-        } else {
-          String::new()
-        };
-        let step_with = |v: &str| {
-          if fold_acc.is_some() {
-            format!("{} = {};", ret_name, v)
-          } else if maps {
-            format!("{}.push({});", ret_name, v)
-          } else {
-            format!("{};", v)
-          }
-        };
-        let header = match range {
-          Some((_, _, inclusive)) => format!(
-            "for (let __ds_k = 0, __ds_x = __ds_iter[0]; __ds_x {} __ds_iter[1]; __ds_k++, __ds_x++)",
-            if inclusive { "<=" } else { "<" }
-          ),
-          None => "for (let __ds_k = 0; __ds_k < __ds_iter.length; __ds_k++)".to_string(),
-        };
-        // What the loop gives: with no starting value, `Option::Some` of it, or
-        // `Option::None` when no element started it.
-        let (some, none) = if let Some(option) = from_first {
-          self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
-          (
-            format!("{}.tag({{ 0: ", TRAITS),
-            format!(" }}, {})", js_string(&format!("{option}::Some"), '"')),
-          )
-        } else {
-          (String::new(), String::new())
-        };
-        let returned = self.returned_in(expr_idx);
-        let gives = |v: &str| returned(&format!("{}{}{}", some, v, none));
-        let finished = if let Some(option) = from_first {
-          format!(
-            "__ds_has ? {} : {}.tag({{}}, {})",
-            gives(&ret_name),
-            TRAITS,
-            js_string(&format!("{option}::None"), '"')
-          )
-        } else {
-          returned(&ret_name)
-        };
-        let step = if tail_breaks {
-          self.tail_statements(body, &step_with, &|v: Option<&str>| {
-            format!("return {};", gives(v.unwrap_or(&ret_name)))
-          })
-        } else {
-          step_with(&body_e)
-        };
-        let for_loop = format!(
-          "{} {{\n          {}{}{}{}\n        }}",
-          header, names, where_guard, start_here, step,
-        );
-        // Otherwise a `break` in the body is thrown (it may be inside the functions blocks
-        // and `match`es are generated as) and caught here: the innermost loop catches
-        // first, and it's the one a `break` ends. A bare one keeps the value so far.
-        let for_loop = if !tail_breaks && self.tycheck.ty_db.contains_break(body) {
-          format!(
-            "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) return {}; throw __ds_e; }}",
-            for_loop,
-            gives(&format!("(\"value\" in __ds_e ? __ds_e.value : {})", ret_name))
-          )
-        } else {
-          for_loop
-        };
-        let loop_body = format!(
-          "\n        {}{}\n        {}\n        return {};\n      ",
-          own_setup, setup, for_loop, finished,
-        );
-        self.iife(
-          expr_idx,
-          self.awaits(expr_idx),
-          "__ds_iter",
-          &loop_body,
-          &iter_e,
-        )
-      }
       // A program with an `extern` block isn't compiled to JavaScript (`ffi::native_only`).
       TypedExpr::Foreign { symbol, .. } => format!(
         "(() => {{ throw new Error({:?}); }})()",
@@ -3293,112 +3486,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::Unsafe { body, .. } => self.generate_expr(body),
       TypedExpr::CMemory { .. } => {
         "(() => { throw new Error(\"C's memory can't be read from JavaScript\"); })()".to_string()
-      }
-      TypedExpr::Closing { body, close, .. } => {
-        let depth = self.closing_depth.get();
-        self.closing_depth.set(depth + 1);
-        let value = self.generate_expr(body);
-        self.closing_depth.set(depth);
-        let close = self.generate_expr(close);
-        // A `?` at the top level that fails in it ends the program, once all it's in has
-        // been closed (see `generate_try`).
-        let ends = if depth == 0 && self.ends_program_in(body) {
-          "catch (__ds_e) { if (__ds_e && __ds_e.__ds_end !== undefined) __ds_end = __ds_e.__ds_end; else throw __ds_e; } "
-        } else {
-          ""
-        };
-        let code = format!(
-          "try {{ return {}; }} {}finally {{ {}; }}",
-          self.returned_in(expr_idx)(&value),
-          ends,
-          close
-        );
-        let code = if ends.is_empty() {
-          code
-        } else {
-          format!("let __ds_end; {} {};", code, self.stop("__ds_end"))
-        };
-        self.iife(expr_idx, self.awaits(expr_idx), "", &code, "")
-      }
-      TypedExpr::While {
-        condition,
-        state,
-        init,
-        body,
-        ..
-      } => {
-        let condition_e = self.generate_expr(condition);
-        let breaks = self.tycheck.ty_db.contains_break(body);
-        let Some(name) = state else {
-          let lp = format!(
-            "while ({}) {{ {}; }}",
-            condition_e,
-            self.generate_expr(body)
-          );
-          let lp = if breaks {
-            format!(
-              "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) return; throw __ds_e; }}",
-              lp
-            )
-          } else {
-            lp
-          };
-          return self.iife(expr_idx, self.awaits(expr_idx), "", &lp, "");
-        };
-        // Pushes onto the state that may append in place, as in a fold.
-        let mut own_setup = String::new();
-        if init.is_some() {
-          let ty = self.tycheck.ty_db.expr(expr_idx).ty();
-          let pushes = owned::owned_pushes(
-            &self.tycheck.ty_db,
-            &|t| self.tycheck.holds_no_array(t),
-            body,
-            name,
-            &ty,
-          );
-          if !pushes.is_empty() {
-            let token = format!("__ds_own{}", self.owned_pushes.borrow().len());
-            own_setup = format!("const {} = {{}};\n        ", token);
-            let mut owned = self.owned_pushes.borrow_mut();
-            for p in pushes {
-              owned.insert(p, token.clone());
-            }
-          }
-        }
-        let init_e = init
-          .as_ref()
-          .map(|i| self.generate_expr(i))
-          .unwrap_or_else(|| "undefined".to_string());
-        let body_e = self.generate_expr(body);
-        let returned = self.returned_in(expr_idx);
-        // The state is in `__ds_state`; each time round it's named afresh, so a function
-        // made in the body keeps the value it had then.
-        let lp = format!(
-          "while (true) {{\n          const {} = __ds_state;\n          if (!({})) break;\n          __ds_state = {};\n        }}",
-          js_name(name), condition_e, body_e
-        );
-        let lp = if breaks {
-          format!(
-            "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) return {}; throw __ds_e; }}",
-            lp,
-            returned("\"value\" in __ds_e ? __ds_e.value : __ds_state")
-          )
-        } else {
-          lp
-        };
-        let loop_body = format!(
-          "\n        {}{}\n        return {};\n      ",
-          own_setup,
-          lp,
-          returned("__ds_state")
-        );
-        self.iife(
-          expr_idx,
-          self.awaits(expr_idx),
-          "__ds_state",
-          &loop_body,
-          &init_e,
-        )
       }
       TypedExpr::Await { expr, .. } => self.generate_await(expr),
       // Caught by the loop it ends (see `TypedExpr::For`).
@@ -3410,7 +3497,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           ),
           None => "throw { __ds_break: true };".to_string(),
         };
-        self.iife(expr_idx, self.awaits(expr_idx), "", &thrown, "")
+        self.iife(self.awaits(expr_idx), "", &thrown, "")
       }
       TypedExpr::Try {
         expr,

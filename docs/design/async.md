@@ -75,7 +75,7 @@ let big = await job
   function that ends with a task it doesn't await gives a `Task<Task<T>>`, whose `await` gives the
   `Task<T>`.
   - `await` on an array of tasks waits for all of them and gives an array of their
-    values, in order (`Promise.all`); on an object, an object of their values under the
+    values, in order; on an object, an object of their values under the
     same keys. Arrays and objects in it are waited for too, however deep; a struct or a tuple
     isn't. Values that aren't tasks pass through unchanged.
   - `await` on something that can't be a task warns: "this isn't a `Task`; `await` does
@@ -131,8 +131,17 @@ written `let _ = ...`. Scopes that wait for and fail with their tasks are still 
   program uses `sync` on it (a module emits one for each of its async functions). Only a
   named top-level function has one: running an async function *value* (a parameter, a
   closure) blocking throws when the program runs.
-- An immediately-called function the output uses to evaluate statements inside an
-  expression (a block, `match`, `for`) is `async` and awaited when its body pauses.
+- **What pauses is written as statements** (`statements` in `js/mod.rs`): a block, `if`, `match` or loop whose value is
+  returned, named or given to another of those. Elsewhere such an expression is a function that's called at once, and
+  JavaScript only has `await` in the function itself. An `async` one that's awaited did, but going on after it takes another
+  turn, so programs printed in another order than natively. It also took nearly twice as long.
+- **Inside another expression**, as in `g(if c { f().await } else { 0 })`, it still has to be a function. Then it's a
+  generator, which the one it's in goes through with `yield*`, and that takes no turn. The one it's in is a generator too,
+  and `Values.task` awaits what it gives. That takes some 7 times as long for a call, so it's only done there.
+- **An array or object of tasks** is awaited one after another, as natively (`Values.waitEach`). `Promise.all` takes as
+  many turns for two tasks as for ten.
+- In a program that can cancel tasks (`time::within`, `task::race`), an `await` takes two turns in JavaScript, and what
+  ends a `within` comes sooner than natively. So their output can still differ in order.
 - The file leaves are module-private built-ins of `file` (`__io_read`, `__io_write`),
   which `read` and `write` await; backends implement them by name.
 
@@ -176,6 +185,8 @@ and `await`'s result is read out of the task, so it's `dup`ed like a field.
   queue of coroutine handles ready to resume. A top level that awaits is itself a
   coroutine (`ds_top`); `main` starts it, then runs the queue until it's empty (`ds_run`),
   so the program ends when every task has.
+- **What the system has finished** (timers, reads) is handed over one at a time, and the queue runs in between. Of two
+  timers that are due, all that the first one's code does at once comes before the second's, as in JavaScript.
 - **`sync`** calls the blocking version of an async function (`name__sync`), lowered with
   `await` taking values directly, as on JavaScript. A task that reaches blocking code
   anyway (from a non-async function that returns one) is waited for by running the queue
