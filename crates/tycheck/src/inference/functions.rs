@@ -531,6 +531,7 @@ impl TyCheck {
       let given = self.value_of(body_idx);
       let fits =
         self.conforms(&body_ty, &declared, module_map) || self.may_be_given(&given, &declared);
+      let fits = fits && self.stored_functions_do(scope, body_idx, &declared, module_map);
       if !fits && !matches!(body_ty, Ty::Error) {
         let what = name
           .as_deref()

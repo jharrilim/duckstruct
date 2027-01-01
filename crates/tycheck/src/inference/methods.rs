@@ -393,7 +393,7 @@ impl TyCheck {
           .collect();
         let args = &args;
         let shown = super::access::shown_method(method);
-        let fit = self.check_positional_args(shown, &params, args, ast, module_map);
+        let fit = self.check_positional_args(scope, shown, &params, args, ast, module_map);
         // The product of two arrays, one of which doesn't say what it holds, is what the other
         // holds.
         let other = match method {
@@ -491,7 +491,7 @@ impl TyCheck {
           self.push_arity(&field, params.len(), args.len(), ast.span());
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        if !self.check_positional_args(method, &params, args, ast, module_map) {
+        if !self.check_positional_args(scope, method, &params, args, ast, module_map) {
           return self.ty_db.alloc(TypedExpr::Error);
         }
         let call = self.make_dynamic_method_call(object, method, args, None);
@@ -568,6 +568,7 @@ impl TyCheck {
   /// position. Whether all fit.
   pub(super) fn check_positional_args(
     &mut self,
+    scope: &Scope,
     method: &str,
     params: &[Ty],
     args: &[TypedDatabaseIdx],
@@ -583,7 +584,8 @@ impl TyCheck {
       // `ps: [P]`), which its fields alone don't say, and a number one of `number` even
       // when `number` has trait methods.
       let own = self.ty_db.expr(arg_idx).ty();
-      if self.conforms(&own, formal, module_map) || self.may_be_given(arg_idx, formal) {
+      let fits = self.conforms(&own, formal, module_map) || self.may_be_given(arg_idx, formal);
+      if fits && self.stored_functions_do(scope, *arg_idx, formal, module_map) {
         continue;
       }
       // Otherwise a shape-typed parameter sees its fields and trait methods.

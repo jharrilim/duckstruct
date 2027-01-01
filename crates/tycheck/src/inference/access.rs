@@ -438,6 +438,7 @@ impl TyCheck {
           let actual = self.ty_db.expr(&typed).ty();
           let fits = self.conforms(&actual, declared_ty, module_map)
             || self.may_be_given(&typed, declared_ty);
+          let fits = fits && self.stored_functions_do(scope, typed, declared_ty, module_map);
           if !fits && !matches!(actual, Ty::Error) {
             self.diagnostics.push_labeled(
               "type::mismatch",

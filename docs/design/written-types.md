@@ -137,6 +137,20 @@ For any other that can't be looked into, such as one that a call gives, `over` i
 
 A function that can be looked into counts as known: `over(3, f(x) = x * 2)` is still `7` while compiling.
 
+### Functions that are stored
+
+```duckstruct nocheck
+struct Kept { by: f(i32): i32 }
+Kept { by: f(x) = x * 2.5 }     // wrong for the `i32` that it's called with
+```
+
+A call of `k.by(n)` goes by the field's type, as nothing says which function that is. One that leaves out its parameters' types fits any,
+so it's **checked where it's stored, for the types that are written there** (`stored_functions_do`, in `stored.rs`): in a struct's field, in a value with others in it
+(`Option::Some(f(x) = ...)`, an array, a map) that's given to a parameter with a type, and in what a `let` or a function with a type gives. What's wrong in it is said there.
+
+That it uses something which has no value yet isn't, as it's called later. And a function that's added to an array (`fs.push(f(x) = ...)`) is only checked if
+the array's own type says what its functions take.
+
 ## How it's chosen
 
 There's no new syntax: the types are the choice. A script without types has all that the checker can find out, and a large
