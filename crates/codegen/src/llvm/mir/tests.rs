@@ -1963,7 +1963,7 @@ fn what_is_only_read_is_not_counted() {
     (0, 0, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => 1 + go(left, xs) + go(right, xs) }"),
     (0, 0, "(for x in xs |0| |n| if x == xs[0] { n } else { n + x.length() })"),
     // A name that's kept: the function owns the tree it's from, and counts all that it reads.
-    (3, 7, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => [name, \"a\"].join(\"\").length() }"),
+    (2, 6, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => [name, \"a\"].join(\"\").length() }"),
   ] {
     let source = format!(
       "enum Tree {{ Leaf, Node {{ left: Tree, name: string, right: Tree }} }}
@@ -2077,6 +2077,30 @@ fn fields_are_taken_from_what_is_dropped() {
 
 /// A field isn't taken from an object that's dropped later on, after an update: that would find it held
 /// once, and change what the object still has.
+#[test]
+fn what_a_match_takes_apart_is_taken() {
+  // `name` is given back, out of a variant in a variant in a task: each was `dup`ed, and then what it was in dropped.
+  let mir = mir_rc_for(
+    "f given(n: i32): Task<i32> = if n < 0 { given(n + 1).await } else { n }
+enum Found { At { name: string }, Nowhere }
+f found(n: i32): Task<Result<Found, string>> {
+  let n = given(n).await
+  if n == 1 { Result::Err(\"no\")? }
+  if n == 2 { Found::Nowhere } else { Found::At { name: \"a${n}\" } }
+}
+f name_of(n: i32): Task<string> = match found(n).await {
+  Result::Ok(Found::At { name }) => name,
+  _ => \"\",
+}
+print(name_of(3).await)",
+  );
+  let start = mir.find("f_name_of").expect("the function");
+  let body = &mir[start..];
+  let body = &body[..body.find("\n}").expect("its end")];
+  assert!(body.contains("take_result"), "{body}");
+  assert!(!body.contains("dup "), "{body}");
+}
+
 #[test]
 fn a_field_is_only_taken_just_before() {
   for (between, dups) in [(false, 0), (true, 1)] {

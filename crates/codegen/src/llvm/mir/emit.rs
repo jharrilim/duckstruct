@@ -2805,6 +2805,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
         Some(agg.into_struct_value().into())
       }
+      Op::TakeResult { task, .. } => {
+        let take = self.rc().take_result(func.kind(*task))?;
+        e(builder.build_call(take, &[value(task).into()], ""))?;
+        None
+      }
       Op::Dup(v) | Op::Drop(v) => {
         let rc = self.rc();
         let f = match op {

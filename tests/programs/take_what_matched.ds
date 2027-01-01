@@ -1,0 +1,59 @@
+// What a `match` takes out of a variant, or out of a finished task, is taken with no counting if nothing else holds it.
+// What's held elsewhere stays as it was.
+use time
+
+struct Pack { path: string, all: [i32], more: { text: string, list: [string] } }
+enum Place { Packed { pack: Pack, at: i32 }, Loose { folder: string }, Nowhere }
+
+f given(n: i32): Task<i32> = if n < 0 { time::sleep(1).await
+ 0 } else { n }
+
+f pack(n: i32): Pack =
+  Pack { path: "p${n}", all: for i in 0..3 { i * n }, more: { text: "t${n}", list: ["a${n}", "b${n}"] } }
+
+f place_of(n: i32): Task<Result<Option<Place>, string>> {
+  let m = given(n).await
+  if m == 1 { Result::Err("none ${m}")? }
+  if m == 2 { Option::None }
+  else if m == 3 { Option::Some(Place::Loose { folder: "f${m}" }) }
+  else if m == 4 { Option::Some(Place::Nowhere) }
+  else { Option::Some(Place::Packed { pack: pack(m), at: m }) }
+}
+
+// Changed after it's taken: in place if it's the only one, and a copy otherwise.
+f changed(place: Result<Option<Place>, string>): string = match place {
+  Result::Ok(Option::Some(Place::Packed { pack, at })) => {
+    let more = { ...pack, all: pack.all.push(at), path: pack.path + "!" }
+    "${more.path} ${for x in more.all |0| |s| s * 100 + x} ${more.more.list.join("+")}"
+  },
+  Result::Ok(Option::Some(Place::Loose { folder })) => folder + "?",
+  Result::Ok(Option::Some(Place::Nowhere)) => "nowhere",
+  Result::Ok(Option::None) => "nothing",
+  Result::Err(why) => why + ".",
+}
+
+f waits(name: string, place: Task<Result<Option<Place>, string>>): Task<string> {
+  let text = changed(place.await)
+  "${name}: ${text}"
+}
+
+for n in 1..7 { print(changed(place_of(n).await)) }
+
+// A task that's held by others, and one that's awaited again.
+for n in 1..7 {
+  let place = place_of(n)
+  print([waits("a", place), waits("b", place)].await)
+  print(changed(place.await))
+  print(changed(place.await))
+}
+
+// A variant that's used again after.
+for n in [3, 5] {
+  let place = place_of(n).await
+  print(changed(place))
+  print(match place {
+    Result::Ok(Option::Some(Place::Packed { pack, at })) => "${pack.path} ${pack.all.length()} ${at}",
+    Result::Ok(Option::Some(Place::Loose { folder })) => folder,
+    _ => "other",
+  })
+}

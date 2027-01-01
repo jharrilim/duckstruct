@@ -115,6 +115,39 @@ impl LlvmGenerator<'_> {
 }
 
 impl<'ctx> Rc<'_, 'ctx> {
+  /// The function that lets go of a finished task of `kind` whose result has been read to be kept (`Op::TakeResult`). If
+  /// nothing else holds the task, only its block is freed, as its result is whoever's that read it.
+  pub(crate) fn take_result(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let Kind::Task(id) = kind else {
+      return Err(format!("LLVM backend: a result taken from {kind}"));
+    };
+    let result = self.generator.task_result(id);
+    let name = format!("ds_take_{}", self.generator.code(kind));
+    let f = self.defined(&name, kind, |rc, b, f| {
+      let task = f.get_nth_param(0).expect("task").into_pointer_value();
+      let (only, shared, end) = (
+        rc.context.append_basic_block(f, "only"),
+        rc.context.append_basic_block(f, "shared"),
+        rc.context.append_basic_block(f, "end"),
+      );
+      e(b.build_conditional_branch(rc.is_unique(b, task)?, only, shared))?;
+      b.position_at_end(only);
+      rc.free(b, task)?;
+      e(b.build_unconditional_branch(end))?;
+      b.position_at_end(shared);
+      if let Some(dup) = rc.dup(result)? {
+        let v = read_result(rc.generator, rc.context, b, task, result)?;
+        e(b.build_call(dup, &[v.into()], ""))?;
+      }
+      let drop = rc.drop(kind)?.expect("a task is counted");
+      e(b.build_call(drop, &[task.into()], ""))?;
+      e(b.build_unconditional_branch(end))?;
+      b.position_at_end(end);
+      Ok(())
+    })?;
+    f.ok_or_else(|| "LLVM backend: a task isn't counted".to_string())
+  }
+
   /// When a task's count reaches 0: its result, if it has one, is released too.
   pub(crate) fn release_task_result(
     &self,
@@ -607,9 +640,35 @@ impl<'ctx> Tasks<'_, 'ctx> {
       e(b.build_store(task, i64_t.const_int(state, false)))?;
       let waiters_ptr =
         unsafe { e(b.build_gep(i64_t, task, &[i64_t.const_int(1, false)], "waiters_ptr"))? };
-      let first = e(b.build_load(t.ptr_t(), waiters_ptr, "first"))?.into_pointer_value();
+      let last = e(b.build_load(t.ptr_t(), waiters_ptr, "last"))?;
       e(b.build_store(waiters_ptr, t.ptr_t().const_null()))?;
+      // The one that came last is first in the list: turned around, they go on in the order they came.
+      let node_t = t.node_type();
       let entry = b.get_insert_block().expect("positioned");
+      let (turn, turning, turned) = (
+        t.context.append_basic_block(f, "turn"),
+        t.context.append_basic_block(f, "turning"),
+        t.context.append_basic_block(f, "turned"),
+      );
+      e(b.build_unconditional_branch(turn))?;
+      b.position_at_end(turn);
+      let left = e(b.build_phi(t.ptr_t(), "left"))?;
+      let first = e(b.build_phi(t.ptr_t(), "first"))?;
+      left.add_incoming(&[(&last, entry)]);
+      first.add_incoming(&[(&t.ptr_t().const_null(), entry)]);
+      let node = left.as_basic_value().into_pointer_value();
+      let none = e(b.build_is_null(node, "none"))?;
+      e(b.build_conditional_branch(none, turned, turning))?;
+      b.position_at_end(turning);
+      let next_ptr = e(b.build_struct_gep(node_t, node, 1, "n"))?;
+      let next = e(b.build_load(t.ptr_t(), next_ptr, "next"))?;
+      e(b.build_store(next_ptr, first.as_basic_value()))?;
+      left.add_incoming(&[(&next, turning)]);
+      first.add_incoming(&[(&node, turning)]);
+      e(b.build_unconditional_branch(turn))?;
+      b.position_at_end(turned);
+      let first = first.as_basic_value().into_pointer_value();
+      let entry = turned;
       let (head, body, done) = (
         t.context.append_basic_block(f, "head"),
         t.context.append_basic_block(f, "wake"),
@@ -623,7 +682,6 @@ impl<'ctx> Tasks<'_, 'ctx> {
       let end = e(b.build_is_null(nv, "end"))?;
       e(b.build_conditional_branch(end, done, body))?;
       b.position_at_end(body);
-      let node_t = t.node_type();
       let next_ptr = e(b.build_struct_gep(node_t, nv, 1, "n"))?;
       let next = e(b.build_load(t.ptr_t(), next_ptr, "next"))?;
       e(b.build_store(next_ptr, t.ptr_t().const_null()))?;

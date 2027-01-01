@@ -2073,6 +2073,12 @@ pub(crate) enum Op {
   TaskResult(Var),
   /// Nobody will wait for this task: it isn't cancelled with the one that started it.
   LetGo(Var),
+  /// Keeps `result`, which was just read from `task`, and lets go of the task: with nothing else holding that, what it
+  /// held is ours now, and nothing is counted.
+  TakeResult {
+    task: Var,
+    result: Var,
+  },
   /// The running task takes this one as one it started, so cancelling it cancels this one:
   /// for a task that only converts this one's result (`convert_task`).
   Adopt(Var),
@@ -2394,6 +2400,7 @@ macro_rules! operands_of {
       | Op::ReleaseHandle(v, _)
       | Op::IsNull(v)
       | Op::FileErrorKind { path: v, .. } => vec![$var!(v)],
+      Op::TakeResult { task, result } => vec![$var!(task), $var!(result)],
       Op::Choose(c, a, b) => vec![$var!(c), $var!(a), $var!(b)],
       Op::Arith(_, a, b)
       | Op::ArithOk(_, a, b)

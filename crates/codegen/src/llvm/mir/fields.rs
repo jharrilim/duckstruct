@@ -253,6 +253,59 @@ fn leave_out_pairs(insts: &mut Vec<Inst>) {
   }
 }
 
+/// Has what a variant holds taken from it where it's `dup`ed just before that is dropped, with neither: dropping the
+/// variant is dropping what it holds. (It's known to be that one by then, or it couldn't be read.) So is a task's
+/// result, if nothing else holds the task when it comes to that ([`Op::TakeResult`]).
+///
+/// What a `match` takes apart is counted at each layer otherwise: in `Result::Ok(Option::Some(place))`, all that the
+/// place holds, twice.
+pub(super) fn take_whole(func: &mut Function) {
+  let insts = func.blocks.iter().flat_map(|b| &b.insts);
+  let held_by: HashMap<Var, Var> = insts
+    .filter_map(|i| match i.op {
+      Op::UnionMember(from, _)
+      | Op::Await(from)
+      | Op::TaskResult(from)
+      | Op::AwaitBlocking(from) => Some((i.dest?, from)),
+      _ => None,
+    })
+    .collect();
+  for b in 0..func.blocks.len() {
+    let insts = &mut func.blocks[b].insts;
+    let mut at = 0;
+    while at < insts.len() {
+      let Op::Drop(whole) = insts[at].op else {
+        at += 1;
+        continue;
+      };
+      let before = insts[..at].iter().enumerate().rev();
+      let mut near = before.take_while(|(_, i)| only_reads(&i.op) || is_part(&i.op));
+      let dup = near.find_map(|(n, i)| match i.op {
+        Op::Dup(v) if held_by.get(&v) == Some(&whole) => Some((n, v)),
+        _ => None,
+      });
+      let Some((n, result)) = dup else {
+        at += 1;
+        continue;
+      };
+      if matches!(func.vars[whole.0 as usize].kind, Kind::Task(_)) {
+        insts[at].op = Op::TakeResult {
+          task: whole,
+          result,
+        };
+      } else {
+        insts.remove(at);
+      }
+      insts.remove(n);
+      at = n;
+    }
+  }
+}
+
+fn is_part(op: &Op) -> bool {
+  matches!(op, Op::UnionMember(..))
+}
+
 /// Has the fields that are `dup`ed just before the object they're in is dropped taken from it, with neither.
 /// `counted_parts` gives an object's counted fields: which they are, and their kinds.
 ///

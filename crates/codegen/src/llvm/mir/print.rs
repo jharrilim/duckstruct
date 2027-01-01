@@ -182,6 +182,7 @@ impl Display for Op {
       Op::Stopped(t) => write!(f, "stopped {}", t),
       Op::TaskResult(t) => write!(f, "task_result {}", t),
       Op::LetGo(t) => write!(f, "let_go {}", t),
+      Op::TakeResult { task, result } => write!(f, "take_result {} {}", task, result),
       Op::Adopt(t) => write!(f, "adopt {}", t),
       Op::Within { ms, task } => write!(f, "within {} {}", ms, task),
       Op::Race => write!(f, "race"),

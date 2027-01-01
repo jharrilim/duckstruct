@@ -1,0 +1,28 @@
+none 1.
+nothing
+f3?
+nowhere
+p5! 51005 a5+b5
+p6! 61206 a6+b6
+["a: none 1.", "b: none 1."]
+none 1.
+none 1.
+["a: nothing", "b: nothing"]
+nothing
+nothing
+["a: f3?", "b: f3?"]
+f3?
+f3?
+["a: nowhere", "b: nowhere"]
+nowhere
+nowhere
+["a: p5! 51005 a5+b5", "b: p5! 51005 a5+b5"]
+p5! 51005 a5+b5
+p5! 51005 a5+b5
+["a: p6! 61206 a6+b6", "b: p6! 61206 a6+b6"]
+p6! 61206 a6+b6
+p6! 61206 a6+b6
+f3?
+f3
+p5! 51005 a5+b5
+p5 3 5

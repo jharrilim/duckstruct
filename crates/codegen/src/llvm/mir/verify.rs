@@ -656,6 +656,9 @@ fn check_kinds(
     | Op::AwaitBlocking(t) => {
       expect(*t, "a task", |k| matches!(k, Kind::Task(_)));
     }
+    Op::TakeResult { task, .. } => {
+      expect(*task, "a task", |k| matches!(k, Kind::Task(_)));
+    }
     Op::Within { ms, task } => {
       expect(*ms, "a number", |k| k == Kind::Number);
       expect(*task, "a task", |k| matches!(k, Kind::Task(_)));

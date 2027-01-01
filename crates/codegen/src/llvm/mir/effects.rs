@@ -277,6 +277,7 @@ impl Effects {
       | Op::Stopped(_)
       | Op::TaskResult(_)
       | Op::LetGo(_)
+      | Op::TakeResult { .. }
       | Op::Adopt(_)
       | Op::Within { .. }
       | Op::Race
