@@ -29,6 +29,7 @@ audio_wav: live=0 allocations=551 bytes=69389
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1533
 await_in_order: live=0 allocations=118 bytes=4292
 await_nested: live=0 allocations=249 bytes=11001
+await_timers_due_together: live=0 allocations=64 bytes=2480
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6591
 base64: live=0 allocations=136317 bytes=7574474

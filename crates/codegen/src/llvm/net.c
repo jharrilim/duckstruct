@@ -2920,30 +2920,35 @@ void ds_net_drop(void *task) {
 }
 #endif
 
-/* Hands every result over. The list is taken first: a task's finishing may run code that
- * calls the leaves, which add to a new one. */
+/* The results that are being handed over, each in a turn of its own (`ds_net_wait`). */
+static PER_LOOP done *giving;
+
+/* Hands over the first of them. */
+static int give_one(void) {
+  done *d = giving;
+  if (!d) return 0;
+  /* (Taken off first: a task's finishing may run code that calls the leaves.) */
+  giving = d->next;
+  void *data = d->block ? d->block : ds_net_block(d->data ? d->data : "", d->len);
+  if (d->block) ds_net_mapped(d->block);
+  const char *said = d->from ? d->from : d->code;
+  void *text = ds_net_block(said, (int64_t)strlen(said));
+  pending--;
+  settled--;
+  ds_net_finish(d->task, d->ok, d->n, data, text);
+  free(d->data);
+  free(d->from);
+  free(d);
+  return 1;
+}
+
+/* Hands over the first result there is. The others that are there by now come next, before anything else is looked for, but
+ * what goes on with this one runs first: of two timers that are due, all that the first one's code starts at once comes
+ * before the second's, as in JavaScript. */
 static int deliver(void) {
-  int any = 0;
-  while (ready_head) {
-    done *d = ready_head;
-    ready_head = ready_tail = NULL;
-    while (d) {
-      done *next = d->next;
-      void *data = d->block ? d->block : ds_net_block(d->data ? d->data : "", d->len);
-      if (d->block) ds_net_mapped(d->block);
-      const char *said = d->from ? d->from : d->code;
-      void *text = ds_net_block(said, (int64_t)strlen(said));
-      pending--;
-      settled--;
-      ds_net_finish(d->task, d->ok, d->n, data, text);
-      free(d->data);
-      free(d->from);
-      free(d);
-      d = next;
-      any = 1;
-    }
-  }
-  return any;
+  giving = ready_head;
+  ready_head = ready_tail = NULL;
+  return give_one();
 }
 
 #ifdef DS_THREADS
@@ -2991,6 +2996,7 @@ static int wait_on(struct pollfd *fds, nfds_t n, int ms) {
  * whether any task may have gone on. */
 int ds_net_wait(void) {
   setup();
+  if (give_one()) return 1;
 #ifdef DS_CANCEL
   /* A `within` whose time is up, but that a result may have been on its way to. Results go
    * first, for as many waits as it may take to reach it through others inside it; but not
